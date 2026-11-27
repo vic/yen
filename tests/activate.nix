@@ -209,6 +209,26 @@ let
       yen.aspects.needEmail.settings.email = types.str;
     }
   );
+
+  # `at = yen.root` must match ONLY the root scope, never child scopes!
+  rootOnly = yen.eval (
+    { yen, reduce, ... }:
+    {
+      yen.kinds.root = {
+        spawns.host = _: yen.host;
+        sinks.marks = {
+          reduce = reduce.list;
+          into.out = { marks, ... }: { inherit marks; };
+        };
+      };
+      yen.kinds.host = { };
+      yen.host.h1 = { };
+      yen.aspects.root-only = {
+        at = yen.root;
+        marks = { scope, ... }: scope.id;
+      };
+    }
+  );
 in
 {
   fleet-ok = yes fleet.ok;
@@ -240,4 +260,5 @@ in
   neg-cycle-fails-closed = no negCycle.ok;
   where-typo-caught = yes (hasCode typoWhere "unknown-field");
   missing-setting-caught = yes (hasCode missingSetting "missing-setting");
+  root-only-selector = eq rootOnly.out.marks [ "root" ];
 }

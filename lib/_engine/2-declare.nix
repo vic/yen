@@ -807,7 +807,7 @@ let
           inherit (decl) labels;
           lib = self.api;
         }
-        // h.genAttrs topKinds (
+        // h.genAttrs (b.filter (tk: tk != "root") topKinds) (
           tk: h.genAttrs (shallowSectionKeys mods tk) (n: mkInstRefWith (instData.${tk}.${n} or { }) [ tk ] n)
         )
       )
