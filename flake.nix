@@ -17,5 +17,31 @@
         cycle
         ;
       tests = import ./tests.nix;
+      templates = {
+        default = {
+          path = ./templates/minimal;
+          description = "Minimal Yen + std NixOS & Home Manager fleet";
+        };
+        minimal = {
+          path = ./templates/minimal;
+          description = "Minimal Yen + std NixOS & Home Manager fleet";
+        };
+        noflake = {
+          path = ./templates/noflake;
+          description = "Pure-Nix Yen fleet without flakes";
+        };
+        multi-platform = {
+          path = ./templates/multi-platform;
+          description = "Multi-platform NixOS + nix-darwin + walled standalone Home Manager fleet";
+        };
+        kits-homelab = {
+          path = ./templates/kits-homelab;
+          description = "Composable homelab kits & assemblies with pure-Nix Datalog invariants";
+        };
+        non-nixos = {
+          path = ./templates/non-nixos;
+          description = "Non-NixOS typed service manifest generation in pure Yen";
+        };
+      };
     };
 }

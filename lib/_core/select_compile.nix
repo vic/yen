@@ -427,7 +427,7 @@ let
                     auxName
                     (body.scope or (v "S"))
                   ];
-                  pos = map d.atom (body.pos or [ ]) ++ joinAtoms;
+                  pos = map d.atom ((body.pos or [ ]) ++ (body.when or [ ])) ++ joinAtoms;
                   neg = map d.atom (body.neg or [ ]);
                   aggs = body.aggs or [ ];
                 }
@@ -444,7 +444,7 @@ let
       )
         "${prefix}_rul_${toString id}"
     )
-      (fn (b.mapAttrs (x: _: v x) (b.functionArgs fn)));
+      (fn (b.mapAttrs (x: _: d.mkVar x) (b.functionArgs fn)));
 
   compileAxis =
     prefix: id: rootV: curV: node:

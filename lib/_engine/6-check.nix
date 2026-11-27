@@ -7,8 +7,6 @@ let
   d = self._core.datalog;
   d2 = self._engine."2-declare";
 
-  v = name: { var = name; };
-
   # ── Dead-sink diagnostics (`warnings`): sinks with >= 1 emitter and 0 readers/forwards/`out` consumers ──
   readSinksOf =
     decl:
@@ -123,14 +121,17 @@ let
             ++ h.toList body.bad
           else
             d.atom body.head;
-        pos = map (x: x.atom) posLits ++ b.concatMap (x: x.join) (posLits ++ negLits);
+        pos =
+          map (x: x.atom) posLits
+          ++ map d.atom (body.when or [ ])
+          ++ b.concatMap (x: x.join) (posLits ++ negLits);
         neg = map (x: x.atom) negLits;
         aggs = body.aggs or [ ];
       })
         (b.genList (i: expandLit i (b.elemAt (body.pos or [ ]) i)) (b.length (body.pos or [ ])))
         (b.genList (i: expandLit (i + 1000) (b.elemAt (body.neg or [ ]) i)) (b.length (body.neg or [ ])))
     )
-      (ruleFn (b.mapAttrs (x: _: v x) (b.functionArgs ruleFn)));
+      (ruleFn (b.mapAttrs (x: _: d.mkVar x) (b.functionArgs ruleFn)));
 
   invShapeErrors =
     invs:

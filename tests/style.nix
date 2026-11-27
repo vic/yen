@@ -32,10 +32,21 @@ let
   testFiles = nixFilesIn "tests" ../tests;
   stdFiles = if b.pathExists ../std then nixFilesIn "std" ../std else [ ];
   agentFiles = if b.pathExists ../agent then nixFilesIn "agent" ../agent else [ ];
+  docsFiles = if b.pathExists ../docs then nixFilesIn "docs" ../docs else [ ];
+  templateFiles = if b.pathExists ../templates then nixFilesIn "templates" ../templates else [ ];
 
   isEntrypoint = p: p == "tests/_run.nix" || b.match ".*/(flake|default)\\.nix" p != null;
 
   linesOf = text: b.filter b.isString (b.split "\n" text);
+  stripIndented =
+    text:
+    (
+      parts:
+      b.concatStringsSep "\"\"" (
+        b.genList (i: if i / 2 * 2 == i then b.elemAt parts i else "") (b.length parts)
+      )
+    )
+      (b.filter b.isString (b.split "''" (b.replaceStrings [ "'''" "''\$" ] [ "" "" ] text)));
   isCommentLine = line: b.match "[[:space:]]*#.*" line != null;
   stripComment = line: if isCommentLine line then "" else b.head (b.split "#.*" line);
   stripQuotes =
@@ -61,11 +72,14 @@ let
   };
 
   checkOneFile =
-    allowImport: f: checkCleanLines allowImport f.path (map cleanLine (linesOf (b.readFile f.file)));
+    allowImport: f:
+    checkCleanLines allowImport f.path (map cleanLine (linesOf (stripIndented (b.readFile f.file))));
 
   libResults = map (checkOneFile false) libFiles;
   testResults = map (checkOneFile false) (b.filter (f: !(isEntrypoint f.path)) testFiles);
-  subflakeResults = map (f: checkOneFile (isEntrypoint f.path) f) (stdFiles ++ agentFiles);
+  subflakeResults = map (f: checkOneFile (isEntrypoint f.path) f) (
+    stdFiles ++ agentFiles ++ docsFiles ++ templateFiles
+  );
   styleViolations = b.filter (r: r.lets > 1 || r.bad != [ ]) (
     libResults ++ testResults ++ subflakeResults
   );

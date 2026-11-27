@@ -510,7 +510,7 @@ let
       name = instName;
     };
 
-  # Zero-boilerplate curried Relation Ref: works for ANY arity (`reaches A B`, `exposed S`, or `at = exposed`!).
+  # Zero-boilerplate curried Relation Ref: works for ANY arity (`reaches A B`, `reaches S yen.node.c`, or `at = exposed`!).
   mkRelRef = name: {
     __rel = "rel:${name}";
     __arity = 0;
@@ -518,11 +518,30 @@ let
     join = [ ];
     __functor =
       selfRel: arg:
-      selfRel
-      // {
-        atom = selfRel.atom ++ [ arg ];
-        __arity = selfRel.__arity + 1;
-      };
+      if h.isInstRef arg then
+        (
+          jv:
+          selfRel
+          // {
+            atom = selfRel.atom ++ [ jv ];
+            join = selfRel.join ++ [
+              [
+                "nodeOf"
+                jv
+                (h.renderKind arg.__inst.kind)
+                arg.__inst.name
+              ]
+            ];
+            __arity = selfRel.__arity + 1;
+          }
+        )
+          { var = "#r${toString selfRel.__arity}_"; }
+      else
+        selfRel
+        // {
+          atom = selfRel.atom ++ [ arg ];
+          __arity = selfRel.__arity + 1;
+        };
   };
 
   # Ref-typed `yen.facts` Datalog literal builders (zero string tags!).

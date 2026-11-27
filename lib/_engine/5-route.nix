@@ -445,15 +445,18 @@ let
                           } ev
                         ) (h.toList sinkOut.emit)
                       else
-                        unpackEmission {
-                          sink = sk;
-                          from = scope;
-                          aspect = aKey;
-                          aspectRef = asp.ref;
-                          origin = "aspect:${aKey}";
-                          fileIdx = ri;
-                          multiIdx = 0;
-                        } sinkOut.${sk}
+                        [
+                          {
+                            sink = sk;
+                            from = scope;
+                            aspect = aKey;
+                            aspectRef = asp.ref;
+                            origin = "aspect:${aKey}";
+                            fileIdx = ri;
+                            multiIdx = 0;
+                            value = sinkOut.${sk};
+                          }
+                        ]
                     ) (h.names sinkOut)
                   )
                     (if b.isAttrs run.sinks then run.sinks else { })
@@ -553,16 +556,32 @@ let
                             sk:
                             if sk == "tree" || sk == "errors" || sk == "exports" then
                               [ ]
+                            else if sk == "emit" then
+                              b.concatMap (
+                                ev:
+                                unpackEmission {
+                                  sink = "";
+                                  from = m;
+                                  aspect = "arole:${m.assemblyName}:${m.roleName}";
+                                  aspectRef = m.asmRoleRef;
+                                  origin = "assembly:${m.assemblyName}.${m.roleName}";
+                                  fileIdx = ri;
+                                  multiIdx = 0;
+                                } ev
+                              ) (h.toList rn.sinks.emit)
                             else
-                              unpackEmission {
-                                sink = sk;
-                                from = m;
-                                aspect = "arole:${m.assemblyName}:${m.roleName}";
-                                aspectRef = m.asmRoleRef;
-                                origin = "assembly:${m.assemblyName}.${m.roleName}";
-                                fileIdx = ri;
-                                multiIdx = 0;
-                              } rn.sinks.${sk}
+                              [
+                                {
+                                  sink = sk;
+                                  from = m;
+                                  aspect = "arole:${m.assemblyName}:${m.roleName}";
+                                  aspectRef = m.asmRoleRef;
+                                  origin = "assembly:${m.assemblyName}.${m.roleName}";
+                                  fileIdx = ri;
+                                  multiIdx = 0;
+                                  value = rn.sinks.${sk};
+                                }
+                              ]
                           ) (h.names (if b.isAttrs rn.sinks then rn.sinks else { }))
                         )
                           (b.elemAt allRuns ri)
@@ -807,9 +826,8 @@ let
                 (mkForwards: mkForwards false (sDecl.into or { }) ++ mkForwards true (sDecl.intoParent or { })) (
                   strictParent: fwdMap:
                   b.concatLists (
-                    h.mapAttrsToList (
-                      targetSink: fn:
-                      unpackEmission {
+                    h.mapAttrsToList (targetSink: fn: [
+                      {
                         sink = targetSink;
                         from = if strictParent && scObj.parent != null then scObj.parent else scObj;
                         forwardFrom = scObj.id;
@@ -827,8 +845,9 @@ let
                         fileIdx = 0;
                         multiIdx = 0;
                         isForward = true;
-                      } (fillElement false sources fn)
-                    ) fwdMap
+                        value = fillElement false sources fn;
+                      }
+                    ]) fwdMap
                   )
                 )
               )
@@ -847,6 +866,10 @@ let
       "fwd:${routed.elem.fromSink}@${routed.elem.forwardFrom}->${routed.elem.sink}@${routed.receiver.id}#${toString routed.elem.multiIdx}"
     else
       "dir:${routed.elem.aspect}#${toString routed.elem.fileIdx}#${toString routed.elem.multiIdx}@${routed.elem.from.id}->${routed.elem.sink}@${routed.receiver.id}";
+
+  expandRouted =
+    routedItems:
+    b.concatMap (x: map (e: x // { elem = e; }) (unpackEmission x.elem x.elem.value)) routedItems;
 
   reduceReceiver =
     decl: sn: recv: routedItems:
@@ -893,7 +916,7 @@ let
               ) deduped
           )
       )
-        (h.uniqBy dedupKey routedItems)
+        (h.uniqBy dedupKey (expandRouted routedItems))
     )
       decl.kinds.${recv.kindKey}.sinks.${sn};
 
@@ -963,7 +986,7 @@ let
                         (
                           b.concatMap (
                             x:
-                            if x.receiver != null || x.blocked then
+                            if x.receiver != null || x.blocked || x.elem.value == null then
                               [ ]
                             else if !(b.elem x.elem.sink decl.allSinkNames) then
                               [

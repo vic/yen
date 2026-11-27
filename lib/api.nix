@@ -192,33 +192,49 @@ in
   reduce = reducePublic;
   #: yen.graphs :: Attrs -- graph algorithms (`fromEdges`, `nodesOf`, `reverseGraph`, `reachFrom`, `cycles`, `topo`, `sccs`, `waves`)
   graphs = {
-    inherit (g)
-      fromEdges
-      nodesOf
-      reverseGraph
-      reachFrom
-      cycles
-      topo
-      sccs
-      waves
-      ;
+    #: yen.graphs.fromEdges :: [ Edge ] -> Graph -- build adjacency map from edge list `{ from; to; }`
+    inherit (g) fromEdges;
+    #: yen.graphs.nodesOf :: Graph -> [ str ] -- list all vertices in a graph
+    inherit (g) nodesOf;
+    #: yen.graphs.reverseGraph :: Graph -> Graph -- transpose all directed edges
+    inherit (g) reverseGraph;
+    #: yen.graphs.reachFrom :: Graph -> str -> [ str ] -- all vertices reachable from a starting vertex
+    inherit (g) reachFrom;
+    #: yen.graphs.cycles :: Graph -> [ [ str ] ] -- list strongly connected cycles in a graph
+    inherit (g) cycles;
+    #: yen.graphs.topo :: Graph -> [ str ] -- deterministic topological order of an acyclic graph
+    inherit (g) topo;
+    #: yen.graphs.sccs :: Graph -> [ [ str ] ] -- Kosaraju strongly connected components in reverse topological order
+    inherit (g) sccs;
+    #: yen.graphs.waves :: Graph -> [ [ str ] ] -- group DAG nodes into parallel dependency waves
+    inherit (g) waves;
   };
   #: yen.datalog :: Attrs -- Tupu-inspired semi-naive stratified + WFS Datalog solver, aggregates, certificate verifier, and proof explorer
   datalog = {
-    inherit (d)
-      solveRules
-      solveProgram
-      solveProgramWith
-      verifyCertificate
-      why
-      proof
-      whyNot
-      judge
-      count
-      sum
-      min
-      max
-      ;
+    #: yen.datalog.solveRules :: [ Rule ] -> [ Atom ] -> Result -- solve raw Datalog rules over ground facts
+    inherit (d) solveRules;
+    #: yen.datalog.solveProgram :: [ Rule ] -> [ Atom ] -> Result -- plan, stratify, and solve a Datalog program with default options
+    inherit (d) solveProgram;
+    #: yen.datalog.solveProgramWith :: Attrs -> [ Rule ] -> [ Atom ] -> Result -- solve a Datalog program with custom options (`ext`, `budget`)
+    inherit (d) solveProgramWith;
+    #: yen.datalog.verifyCertificate :: [ Rule ] -> [ Atom ] -> Cert -> bool -- independently verify a WFS/stratified certificate
+    inherit (d) verifyCertificate;
+    #: yen.datalog.why :: [ Rule ] -> Model -> Atom -> [ Proof ] -- return derivation justifications for a true atom
+    inherit (d) why;
+    #: yen.datalog.proof :: [ Rule ] -> Model -> Cert -> Atom -> Proof -- return full proof tree for a derived atom
+    inherit (d) proof;
+    #: yen.datalog.whyNot :: [ Rule ] -> Model -> Atom -> [ Reason ] -- explain why an atom was not derived
+    inherit (d) whyNot;
+    #: yen.datalog.judge :: Model -> Atom -> Atom -> str -- classify two competing atoms (`pos`, `neg`, `both`, `neither`)
+    inherit (d) judge;
+    #: yen.datalog.count :: AggSpec -> Agg -- Datalog count aggregate
+    inherit (d) count;
+    #: yen.datalog.sum :: AggSpec -> Agg -- Datalog sum aggregate
+    inherit (d) sum;
+    #: yen.datalog.min :: AggSpec -> Agg -- Datalog minimum aggregate
+    inherit (d) min;
+    #: yen.datalog.max :: AggSpec -> Agg -- Datalog maximum aggregate
+    inherit (d) max;
   };
   #: yen.same :: a -> a -> bool -- structural ref identity comparison (never use raw string comparisons)
   inherit (h) same;

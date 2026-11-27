@@ -52,11 +52,66 @@ let
         (b.elemAt ts 0);
   };
 
+  # ── Fluent Datalog variable builder (zero strings: `R.lt 2`, `X.neq Y`, `Name.matches "^prod"`) ──
+  mkVar =
+    name:
+    (
+      base:
+      base
+      // {
+        eq = y: [
+          "eq"
+          base
+          y
+        ];
+        neq = y: [
+          "neq"
+          base
+          y
+        ];
+        lt = y: [
+          "lt"
+          base
+          y
+        ];
+        lte = y: [
+          "lte"
+          base
+          y
+        ];
+        gt = y: [
+          "gt"
+          base
+          y
+        ];
+        gte = y: [
+          "gte"
+          base
+          y
+        ];
+        matches = re: [
+          "matches"
+          base
+          re
+        ];
+        hasInfix = sub: [
+          "hasInfix"
+          base
+          sub
+        ];
+        nonEmpty = [
+          "nonEmpty"
+          base
+        ];
+      }
+    )
+      { var = name; };
+
   # ── Canonical term normalization (Yen refs -> JSON-safe ground terms) ──
   term =
     x:
     if plan.isVar x then
-      x
+      { inherit (x) var; }
     else if b.isList x then
       map term x
     else if h.isScope x then
@@ -871,6 +926,7 @@ let
 in
 {
   inherit
+    mkVar
     comparisons
     term
     atom

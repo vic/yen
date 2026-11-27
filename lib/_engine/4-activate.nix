@@ -39,16 +39,21 @@ let
     relName: ruleFn:
     (
       body:
-      (posLits: negLits: {
-        head = d.atom body.head;
-        pos = map (x: x.atom) posLits ++ b.concatMap (x: x.join) (posLits ++ negLits);
+      (headLit: posLits: negLits: {
+        head = d.atom headLit.atom;
+        pos =
+          map (x: x.atom) posLits
+          ++ map d.atom (body.when or [ ])
+          ++ headLit.join
+          ++ b.concatMap (x: x.join) (posLits ++ negLits);
         neg = map (x: x.atom) negLits;
         aggs = body.aggs or [ ];
       })
+        (expandLit 9000 body.head)
         (b.genList (i: expandLit i (b.elemAt (body.pos or [ ]) i)) (b.length (body.pos or [ ])))
         (b.genList (i: expandLit (i + 1000) (b.elemAt (body.neg or [ ]) i)) (b.length (body.neg or [ ])))
     )
-      (ruleFn (b.mapAttrs (x: _: v x) (b.functionArgs ruleFn)));
+      (ruleFn (b.mapAttrs (x: _: d.mkVar x) (b.functionArgs ruleFn)));
 
   compileAllRelations =
     relations:

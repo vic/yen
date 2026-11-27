@@ -1,0 +1,69 @@
+{
+  inputs,
+  yen,
+  at,
+  ...
+}:
+let
+  std = inputs.yen-std;
+in
+{
+  imports = [ std.modules.all ];
+
+  yen.user.alice = {
+    email = "alice@example.org";
+    groups = [ "wheel" ];
+  };
+
+  yen.host.laptop = {
+    system = yen.system.x86_64-linux;
+    workstation = true;
+    owner = yen.user.alice;
+    users = [ yen.user.alice ];
+  };
+
+  yen.aspects.base-os = {
+    at = yen.kinds.host;
+    nixos =
+      { host, ... }:
+      {
+        networking.hostName = host.name;
+        system.stateVersion = "25.05";
+      };
+  };
+
+  yen.aspects.alice-home = {
+    at = yen.user.alice;
+    nixos =
+      { user, ... }:
+      {
+        users.users.${user.name} = {
+          isNormalUser = true;
+          extraGroups = user.groups;
+        };
+      };
+    hm =
+      { user, ... }:
+      {
+        home.username = user.name;
+        home.homeDirectory = "/home/${user.name}";
+        home.stateVersion = "25.05";
+      };
+  };
+
+  yen.kinds.user.sinks.hm.intoParent.nixos = std.lib.hmIntoHost {
+    from = yen.kinds.user.sinks.hm;
+  };
+
+  yen.kinds.host.sinks.nixos.into.out = std.lib.nixos {
+    from = yen.kinds.host.sinks.nixos;
+    builder = inputs.nixpkgs.lib.nixosSystem;
+  };
+
+  yen.aspects.hm-module = {
+    at = yen.kinds.host.where {
+      users = at.nonEmpty;
+    };
+    nixos = inputs.home-manager.nixosModules.home-manager;
+  };
+}
