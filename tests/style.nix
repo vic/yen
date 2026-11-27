@@ -30,6 +30,10 @@ let
 
   libFiles = nixFilesIn "lib" ../lib;
   testFiles = nixFilesIn "tests" ../tests;
+  stdFiles = if b.pathExists ../std then nixFilesIn "std" ../std else [ ];
+  agentFiles = if b.pathExists ../agent then nixFilesIn "agent" ../agent else [ ];
+
+  isEntrypoint = p: p == "tests/_run.nix" || b.match ".*/(flake|default)\\.nix" p != null;
 
   linesOf = text: b.filter b.isString (b.split "\n" text);
   isCommentLine = line: b.match "[[:space:]]*#.*" line != null;
@@ -60,8 +64,11 @@ let
     allowImport: f: checkCleanLines allowImport f.path (map cleanLine (linesOf (b.readFile f.file)));
 
   libResults = map (checkOneFile false) libFiles;
-  testResults = map (checkOneFile false) (b.filter (f: f.path != "tests/_run.nix") testFiles);
-  styleViolations = b.filter (r: r.lets > 1 || r.bad != [ ]) (libResults ++ testResults);
+  testResults = map (checkOneFile false) (b.filter (f: !(isEntrypoint f.path)) testFiles);
+  subflakeResults = map (f: checkOneFile (isEntrypoint f.path) f) (stdFiles ++ agentFiles);
+  styleViolations = b.filter (r: r.lets > 1 || r.bad != [ ]) (
+    libResults ++ testResults ++ subflakeResults
+  );
 
   apiText = b.readFile ../lib/api.nix;
   apiDocCount = b.length (
