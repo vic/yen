@@ -1,0 +1,439 @@
+# Tests for Tupu-inspired Datalog engine (semi-naive stratification, aggregates, safety, budget,
+# unstratified WFS fallback, certificates, and end-to-end fleet `relations`, `at.rule`, & `invariants`).
+self:
+let
+  b = builtins;
+  inherit (self.tests._shared)
+    yen
+    eq
+    yes
+    no
+    hasCode
+    firstCode
+    ;
+  d = self._core.datalog;
+
+  # 1. Stratified recursive transitive closure (semi-naive fast path!)
+  tcRules = [
+    {
+      head = [
+        "reach"
+        { var = "X"; }
+        { var = "Y"; }
+      ];
+      pos = [
+        [
+          "edge"
+          { var = "X"; }
+          { var = "Y"; }
+        ]
+      ];
+      neg = [ ];
+    }
+    {
+      head = [
+        "reach"
+        { var = "X"; }
+        { var = "Z"; }
+      ];
+      pos = [
+        [
+          "reach"
+          { var = "X"; }
+          { var = "Y"; }
+        ]
+        [
+          "edge"
+          { var = "Y"; }
+          { var = "Z"; }
+        ]
+      ];
+      neg = [ ];
+    }
+  ];
+  tcFacts = [
+    [
+      "edge"
+      "a"
+      "b"
+    ]
+    [
+      "edge"
+      "b"
+      "c"
+    ]
+    [
+      "edge"
+      "c"
+      "d"
+    ]
+  ];
+  tcSolved = d.solveProgram { } tcRules tcFacts;
+
+  # 2. Aggregates (`count`, `sum`, `min`, `max`) in higher stratum
+  aggRules = [
+    {
+      head = [
+        "clusterStats"
+        { var = "C"; }
+        { var = "N"; }
+        { var = "Tot"; }
+      ];
+      pos = [
+        [
+          "cluster"
+          { var = "C"; }
+        ]
+      ];
+      neg = [ ];
+      aggs = [
+        (d.count {
+          out = {
+            var = "N";
+          };
+          pos = [
+            [
+              "mem"
+              { var = "C"; }
+              { var = "H"; }
+              { var = "R"; }
+            ]
+          ];
+        })
+        (d.sum {
+          out = {
+            var = "Tot";
+          };
+          expr = {
+            var = "R";
+          };
+          pos = [
+            [
+              "mem"
+              { var = "C"; }
+              { var = "H"; }
+              { var = "R"; }
+            ]
+          ];
+        })
+      ];
+    }
+  ];
+  aggFacts = [
+    [
+      "cluster"
+      "prod"
+    ]
+    [
+      "mem"
+      "prod"
+      "h1"
+      16
+    ]
+    [
+      "mem"
+      "prod"
+      "h2"
+      32
+    ]
+    [
+      "mem"
+      "prod"
+      "h3"
+      64
+    ]
+  ];
+  aggSolved = d.solveProgram { } aggRules aggFacts;
+
+  # 3. Static safety (`unsafe-rule`) & aggregate cycle (`agg-cycle`) & budget guard
+  unsafeSolved =
+    d.solveProgram { }
+      [
+        {
+          head = [
+            "bad"
+            { var = "Unbound"; }
+          ];
+          pos = [
+            [
+              "ok"
+              "x"
+            ]
+          ];
+          neg = [ ];
+        }
+      ]
+      [
+        [
+          "ok"
+          "x"
+        ]
+      ];
+
+  aggCycleSolved =
+    d.solveProgram { }
+      [
+        {
+          head = [
+            "cnt"
+            { var = "N"; }
+          ];
+          pos = [ ];
+          neg = [ ];
+          aggs = [
+            (d.count {
+              out = {
+                var = "N";
+              };
+              pos = [
+                [
+                  "cnt"
+                  { var = "X"; }
+                ]
+              ];
+            })
+          ];
+        }
+      ]
+      [ ];
+
+  budgetSolved = d.solveProgramWith { budget = 2; } tcRules tcFacts;
+
+  # 4. Unstratified negation cycle -> exact VRS 3-valued WFS fallback -> `undefined`
+  wfsSolved =
+    d.solveProgram { }
+      [
+        {
+          head = [ "p" ];
+          pos = [ ];
+          neg = [ [ "q" ] ];
+        }
+        {
+          head = [ "q" ];
+          pos = [ ];
+          neg = [ [ "p" ] ];
+        }
+        {
+          head = [ "good" ];
+          pos = [ [ "seed" ] ];
+          neg = [ ];
+        }
+      ]
+      [ [ "seed" ] ];
+
+  tamperedCert = tcSolved.certificate // {
+    true = [
+      {
+        atom = [
+          "reach"
+          "a"
+          "bogus"
+        ];
+        stage = 1;
+        rule = {
+          head = [
+            "reach"
+            "a"
+            "bogus"
+          ];
+          pos = [ ];
+          neg = [ ];
+        };
+      }
+    ];
+  };
+
+  # 5. End-to-end Yen fleet: recursive `yen.relations`, `at.rule`, 1-ary relation as `at`, and `yen.invariants`!
+  netFleet = yen.eval (
+    {
+      yen,
+      at,
+      types,
+      ...
+    }:
+    {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.host = {
+        fields = {
+          peers = types.opt (types.listOf yen.kinds.host) [ ];
+          internet = types.opt types.bool false;
+          ram = types.opt types.int 8;
+        };
+        sinks.tags = {
+          reduce = yen.lib.reduce.set;
+          into.out = { host, tags, ... }: { byHost.${host.name} = tags; };
+        };
+      };
+
+      yen.host.edge = {
+        internet = true;
+        peers = [ yen.host.app ];
+        ram = 16;
+      };
+      yen.host.app = {
+        peers = [ yen.host.db ];
+        ram = 32;
+      };
+      yen.host.db = {
+        ram = 64;
+      };
+      yen.host.airgap = {
+        ram = 8;
+      };
+
+      # Recursive transitive reachability relation (ZERO strings — pure Nix refs!)
+      yen.relations.reaches = [
+        ({ A, B }: {
+          head = yen.relations.reaches A B;
+          pos = [ (yen.facts.host.peers A B) ];
+        })
+        (
+          {
+            A,
+            B,
+            C,
+          }:
+          {
+            head = yen.relations.reaches A C;
+            pos = [
+              (yen.relations.reaches A B)
+              (yen.facts.host.peers B C)
+            ];
+          }
+        )
+      ];
+
+      # 1-ary derived relation used DIRECTLY as `at`!
+      yen.relations.exposed = [
+        ({ S }: {
+          head = yen.relations.exposed S;
+          pos = [ (yen.facts.host.internet S true) ];
+        })
+        ({ E, S }: {
+          head = yen.relations.exposed S;
+          pos = [
+            (yen.facts.host.internet E true)
+            (yen.relations.reaches E S)
+          ];
+        })
+      ];
+
+      yen.aspects.hardened = {
+        at = yen.relations.exposed;
+        tags = "hardened";
+      };
+
+      yen.aspects.deep-hop = {
+        at = at.rule (
+          { E, S }: {
+            scope = S;
+            pos = [
+              (yen.facts.host.internet E true)
+              (yen.relations.reaches E S)
+            ];
+            neg = [ (yen.facts.host.internet S true) ];
+          }
+        );
+        tags = "behind-edge";
+      };
+
+      # Invariant: no airgapped host should receive `hardened`
+      yen.invariants.airgap-clean = { H }: {
+        bad = H;
+        pos = [
+          (yen.facts.instance H yen.host.airgap)
+          (yen.facts.has yen.aspects.hardened H)
+        ];
+      };
+    }
+  );
+
+  # Violating fleet fails closed!
+  badFleet = yen.eval (
+    { yen, types, ... }:
+    {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.host.fields.port = types.int;
+      yen.host.a.port = 80;
+      yen.host.b.port = 80;
+      yen.invariants.unique-port =
+        {
+          A,
+          B,
+          P,
+        }:
+        {
+          bad = [
+            A
+            B
+          ];
+          pos = [
+            (yen.facts.host.port A P)
+            (yen.facts.host.port B P)
+            (yen.facts.lt A B)
+          ];
+        };
+    }
+  );
+in
+{
+  tc-derived-transitive = yes (
+    tcSolved.model.holds [
+      "reach"
+      "a"
+      "d"
+    ]
+  );
+  tc-cert-valid = yes (d.verifyCertificate tcSolved.rules tcSolved.certificate);
+  tc-cert-mutant-fails = no (d.verifyCertificate tcSolved.rules tamperedCert);
+  tc-proof-exists =
+    eq
+      (d.proof tcSolved.rules tcSolved.model tcSolved.certificate [
+        "reach"
+        "a"
+        "d"
+      ]).atom
+      [
+        "reach"
+        "a"
+        "d"
+      ];
+
+  agg-count-and-sum = yes (
+    aggSolved.model.holds [
+      "clusterStats"
+      "prod"
+      3
+      112
+    ]
+  );
+  unsafe-rule-caught = eq (firstCode unsafeSolved.errors) "unsafe-rule";
+  agg-cycle-caught = eq (firstCode aggCycleSolved.errors) "agg-cycle";
+  budget-guard-caught = eq (firstCode budgetSolved.errors) "datalog-budget";
+
+  wfs-seed-true = yes (wfsSolved.model.holds [ "good" ]);
+  wfs-neg-cycle-undefined = eq wfsSolved.model.undefined [
+    [ "p" ]
+    [ "q" ]
+  ];
+  wfs-judge-unknown = eq (d.judge wfsSolved.model [ "p" ] [ "good" ]) "refuted";
+
+  # End-to-end Datalog-in-`at` + recursive `yen.relations` + invariants!
+  fleet-ok = yes netFleet.ok;
+  fleet-rel-at-transitive = eq netFleet.out.byHost {
+    edge = [ "hardened" ];
+    app = [
+      "behind-edge"
+      "hardened"
+    ];
+    db = [
+      "behind-edge"
+      "hardened"
+    ];
+  };
+  fleet-certified = yes netFleet.check.certified;
+
+  bad-fleet-fails-closed = no badFleet.ok;
+  bad-fleet-violation-count = eq (b.length badFleet.check.violations) 1;
+  bad-fleet-flake-gated = yes (badFleet.flake ? invalid-flake-errors);
+}

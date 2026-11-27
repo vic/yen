@@ -1,0 +1,146 @@
+# Model tests: kinds, `extends` inheritance, nested kinds, field/sink refs, `pointing`, `matching`,
+# `spawn-stratification`, `derive`, `combine`, implicit root `out`, and `two-answers`.
+self:
+let
+  b = builtins;
+  inherit (self.tests._shared)
+    yen
+    eq
+    yes
+    no
+    hasCode
+    ;
+
+  # Inheritance + ref-only enums + nested kind + derive + pointing + matching!
+  fleet = yen.eval (
+    {
+      yen,
+      at,
+      types,
+      reduce,
+      ...
+    }:
+    {
+      # Data-only enum kinds (ZERO string tags!)
+      yen.kinds.gpu = { };
+      yen.gpu.nvidia = { };
+      yen.gpu.amd = { };
+
+      yen.kinds.env = { };
+      yen.env.prod = { };
+      yen.env.dev = { };
+
+      yen.kinds.place.fields = {
+        env = types.opt yen.kinds.env yen.env.dev;
+        fqdn = types.derive types.str (inst: "${inst.name}.lan");
+      };
+
+      yen.kinds.machine = {
+        extends = yen.kinds.place;
+        fields.gpu = types.maybe yen.kinds.gpu;
+        sinks.notes = {
+          reduce = reduce.list;
+          into.out = { machine, notes, ... }: { notes.${machine.name} = notes; };
+        };
+      };
+
+      yen.kinds.host = {
+        extends = yen.kinds.machine;
+        spawns = {
+          guest = yen.lib.pointing yen.kinds.guest.fields.on yen.guest;
+          user = yen.lib.matching yen.kinds.user.fields.hosts yen.user;
+        };
+        kinds.disk.fields.size = types.int;
+      };
+
+      yen.kinds.guest = {
+        extends = yen.kinds.machine;
+        fields.on = yen.kinds.host;
+      };
+
+      yen.kinds.user.fields = {
+        hosts = types.opt types.selector at.none;
+        shell = types.combine reduce.last (types.opt types.str "bash");
+      };
+
+      yen.kinds.root.spawns.host = _: yen.host;
+
+      yen.host.frodo = {
+        env = yen.env.prod;
+        gpu = yen.gpu.nvidia;
+        disk.nvme.size = 1000;
+      };
+      yen.host.bilbo = {
+        env = yen.env.dev;
+        fqdn = "custom.bilbo";
+      };
+      yen.guest.vm1 = {
+        on = yen.host.frodo;
+        env = yen.env.prod;
+      };
+      yen.user.alice = {
+        hosts = yen.kinds.host.where { env = yen.env.prod; };
+      };
+
+      # `at = kinds.machine` matches BOTH `host` and `guest` via `extends`, and `{ machine, place, ... }:` works!
+      yen.aspects.describe = {
+        at = yen.kinds.machine;
+        notes = { machine, place, ... }: "${machine.name}@${place.fqdn}";
+      };
+      yen.aspects.disk-size = {
+        at = yen.kinds.host.disk;
+        notes = { disk, ... }: "disk:${disk.name}:${toString disk.size}";
+      };
+    }
+  );
+
+  # Spawn stratification MUST catch downward axis (`has`) inside `spawns` selector!
+  badStrat = yen.eval (
+    { yen, types, ... }:
+    {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.host.spawns.user = yen.lib.matching yen.kinds.user.fields.hosts yen.user;
+      yen.kinds.user.fields.hosts = types.selector;
+      yen.host.a = { };
+      yen.user.bad = {
+        hosts = yen.kinds.host.has yen.kinds.user;
+      };
+    }
+  );
+
+  # Multi-file conflict emits `two-answers`
+  twoAns = yen.eval [
+    ({ yen, types, ... }: {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.host.fields.ip = types.str;
+      yen.host.a.ip = "10.0.0.1";
+    })
+    ({ yen, ... }: {
+      yen.host.a.ip = "10.0.0.2";
+    })
+  ];
+
+  # Cyclic `extends` caught cleanly
+  badExtends = yen.eval (
+    { yen, ... }:
+    {
+      yen.kinds.a.extends = yen.kinds.b;
+      yen.kinds.b.extends = yen.kinds.a;
+    }
+  );
+in
+{
+  fleet-ok = yes fleet.ok;
+  extends-matches-host-and-guest = eq fleet.out.notes.vm1 [ "vm1@vm1.lan" ];
+  derive-and-override-work = eq fleet.out.notes.bilbo [ "bilbo@custom.bilbo" ];
+  nested-kind-uniform-path-and-routing = eq fleet.out.notes.frodo [
+    "frodo@frodo.lan"
+    "disk:nvme:1000"
+  ];
+  matching-spawns-alice-only-on-prod = eq (map (s: s.id) (
+    b.filter (s: s.kind == [ "user" ]) fleet.scopes
+  )) [ "host:frodo/user:alice" ];
+  spawn-stratification-caught = yes (hasCode badStrat "spawn-stratification");
+  two-answers-caught = yes (hasCode twoAns "two-answers");
+  extends-cycle-caught = yes (hasCode badExtends "extends-cycle");
+}

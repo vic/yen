@@ -1,0 +1,233 @@
+# Cycle.js reactive fixpoint & interception tests:
+# - `cycle = sources: sinks` with Tree Driver (`tree.select` + `sinks.tree` + `reads`)
+# - `yen.cycle.wrap`, `interceptTree` (env isolation!), `isolateSink`, `redirect`, `wall` + `passUp`
+# - Kind-level `intercept` and `wall`
+# - Structural dedup (static values across 3 scopes arrive 3 times with ZERO dummy args)
+# - `raw = true` / `yen.lit` raw functions (nixpkgs overlay pattern) & `__functionArgs` partial apply
+self:
+let
+  b = builtins;
+  inherit (self.tests._shared)
+    yen
+    eq
+    yes
+    no
+    hasCode
+    ;
+
+  # 1. Cycle.js Tree Driver + reactive fixpoint + `interceptTree` env isolation + `wall` + `redirect`!
+  reactiveFleet = yen.eval (
+    {
+      yen,
+      types,
+      reduce,
+      cycle,
+      ...
+    }:
+    {
+      yen.kinds.env = {
+        spawns.host = yen.lib.pointing yen.kinds.host.fields.env yen.host;
+        # Cycle.js Tree Driver interceptor on `env`: scopes ANY `{ instances = host; }` query to THIS env!
+        intercept = [
+          (cycle.interceptTree {
+            onResponse =
+              req: ans:
+              if b.isAttrs req && req ? instances && b.isList ans then
+                b.filter (h: h.env != null && h.env.name == "prod") ans
+              else
+                ans;
+          })
+        ];
+      };
+
+      yen.kinds.host = {
+        fields.env = types.maybe yen.kinds.env;
+        spawns = {
+          guest = yen.lib.pointing yen.kinds.guest.fields.on yen.guest;
+          home = yen.lib.pointing yen.kinds.home.fields.on yen.home;
+        };
+        sinks = {
+          bridges = {
+            reduce = reduce.list;
+            into.out = { host, bridges, ... }: { bridges.${host.name} = bridges; };
+          };
+          ports = {
+            reduce = reduce.set;
+            into.out = { host, ports, ... }: { ports.${host.name} = ports; };
+          };
+          overlays = {
+            raw = true;
+            reduce = reduce.list;
+            into.out = { host, overlays, ... }: { overlayCount.${host.name} = b.length overlays; };
+          };
+          vmConfigs = {
+            reduce = reduce.list;
+            into.out = { host, vmConfigs, ... }: { vmConfigs.${host.name} = vmConfigs; };
+          };
+          constantCount = {
+            reduce = reduce.list;
+            into.out = { host, constantCount, ... }: { consts.${host.name} = constantCount; };
+          };
+          nixos = {
+            reduce = reduce.modules;
+            into.out = { host, nixos, ... }: { nixosMods.${host.name} = nixos; };
+          };
+        };
+      };
+
+      # `guest` intercepts its own `nixos` sink and redirects it to parent host's `vmConfigs`!
+      yen.kinds.guest = {
+        fields.on = yen.kinds.host;
+        intercept = [
+          (cycle.redirect yen.kinds.host.sinks.nixos yen.kinds.host.sinks.vmConfigs (
+            ctx: val: {
+              vm = ctx.scope.name;
+              cfg = val;
+            }
+          ))
+        ];
+      };
+
+      # `home` has a `wall = true` with `passUp = [ root.sinks.out ]`: blocks `ports` from leaking to host!
+      yen.kinds.home = {
+        fields.on = yen.kinds.host;
+        wall = true;
+        passUp = [ yen.kinds.root.sinks.out ];
+        sinks.homeCfg = {
+          reduce = reduce.list;
+          into.out = { home, homeCfg, ... }: { homes.${home.name} = homeCfg; };
+        };
+      };
+
+      yen.kinds.root.spawns.env = _: yen.env;
+
+      yen.env.prod = { };
+      yen.env.dev = { };
+      yen.host.web = {
+        env = yen.env.prod;
+      };
+      yen.host.api = {
+        env = yen.env.prod;
+      };
+      yen.host.sandbox = {
+        env = yen.env.dev;
+      };
+      yen.guest.g1 = {
+        on = yen.host.web;
+      };
+      yen.guest.g2 = {
+        on = yen.host.web;
+      };
+      yen.home.vicHome = {
+        on = yen.host.web;
+      };
+
+      # Reactive `cycle` aspect asking Tree Driver for guest children AND all host instances!
+      yen.aspects.vm-bridges = {
+        at = yen.kinds.host.has yen.kinds.guest;
+        cycle =
+          { tree, ... }:
+          {
+            tree = [
+              { children = yen.kinds.guest; }
+              { instances = yen.kinds.host; }
+            ];
+            bridges = yen.lib.many (map (g: "br-${g.name}") (tree.select { children = yen.kinds.guest; }));
+            out.prodVisible = map (h: h.name) (tree.select { instances = yen.kinds.host; });
+          };
+      };
+
+      # Guest emits to `nixos` -> intercepted & redirected to `vmConfigs`!
+      yen.aspects.guest-svc = {
+        at = yen.kinds.guest;
+        nixos = { guest, ... }: "svc-${guest.name}";
+        # Static constant emitted by 2 guests -> structural dedup delivers BOTH (zero dummy args!)
+        constantCount = "ping";
+      };
+
+      # Home emits `homeCfg` (lands on home) AND `ports` (blocked by `home.wall` -> NEVER leaks to host!)
+      yen.aspects.home-stuff = {
+        at = yen.kinds.home;
+        homeCfg = "my-home";
+        ports = 9999;
+      };
+
+      # Aspect with `wrap` middleware transforming outgoing `ports`!
+      yen.aspects.web-port = {
+        at = yen.host.web;
+        ports = 80;
+        wrap = [
+          (cycle.isolateSink yen.kinds.host.sinks.ports (_: p: p + 8000))
+        ];
+      };
+
+      # Raw overlay function passed verbatim (`raw = true`) — NEVER invoked by Yen arg filler!
+      yen.aspects.my-overlay = {
+        at = yen.host.web;
+        overlays = final: prev: { hello = prev; };
+      };
+
+      # Partial arg filling: fills `host` from Yen, leaves `pkgs` open in `__functionArgs` for NixOS!
+      yen.aspects.partial-mod = {
+        at = yen.host.web;
+        nixos = { host, pkgs, ... }: {
+          hostName = host.name;
+          hasPkgs = pkgs.ok;
+        };
+      };
+    }
+  );
+
+  # Verify partial module functor actually works like `nixpkgs.lib.evalModules` expects!
+  partialMod = b.head (b.head reactiveFleet.out.nixosMods.web).imports;
+
+  # Unknown tree request fails with `tree-request`
+  badReq = yen.eval (
+    { yen, ... }:
+    {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.host = { };
+      yen.host.h1 = { };
+      yen.aspects.bad = {
+        at = yen.kinds.host;
+        cycle = _: { tree = [ { bogusRequest = true; } ]; };
+      };
+    }
+  );
+in
+{
+  reactive-ok = yes reactiveFleet.ok;
+  tree-children-bridges = eq reactiveFleet.out.bridges.web [
+    "br-g1"
+    "br-g2"
+  ];
+  tree-intercept-scoped-to-prod = eq reactiveFleet.out.prodVisible [
+    "api"
+    "web"
+  ];
+  tree-reads-recorded-in-graph = yes (b.length reactiveFleet.graph.reads == 2);
+  redirect-guest-nixos-to-vmconfigs = eq reactiveFleet.out.vmConfigs.web [
+    {
+      vm = "g1";
+      cfg = "svc-g1";
+    }
+    {
+      vm = "g2";
+      cfg = "svc-g2";
+    }
+  ];
+  structural-dedup-keeps-both-static-pings = eq reactiveFleet.out.consts.web [
+    "ping"
+    "ping"
+  ];
+  wall-blocks-home-port-from-host = eq (reactiveFleet.out.ports.web or [ ]) [ 8080 ];
+  wall-allows-home-out-passup = eq reactiveFleet.out.homes.vicHome [ "my-home" ];
+  wrap-isolate-sink-shifted-port = eq reactiveFleet.out.ports.web [ 8080 ];
+  raw-overlay-not-invoked = eq reactiveFleet.out.overlayCount.web 1;
+  partial-mod-preserves-pkgs-arg = eq (b.attrNames partialMod.__functionArgs) [ "pkgs" ];
+  partial-mod-evaluates-cleanly = eq (partialMod { pkgs.ok = true; }) {
+    hostName = "web";
+    hasPkgs = true;
+  };
+  unknown-tree-request-caught = yes (hasCode badReq "tree-request");
+}

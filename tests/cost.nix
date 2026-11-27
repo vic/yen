@@ -1,0 +1,129 @@
+# Scaling and pay-per-use cost oracle tests:
+# - 30-level aspect diamond (must deduplicate and stay linear)
+# - 100-host fan-in sink reduction
+# - 120-host `targetOf` reverse-ref relational join via Tupu indexed Datalog
+# - 0-invariant fleet incurs zero Datalog invariant work (`certificate == null`)
+self:
+let
+  b = builtins;
+  inherit (self.tests._shared) yen eq yes;
+  h = self._core.helpers;
+
+  # 30-level aspect diamond: a_i uses [ a_{i+1}, b_{i+1} ], b_i uses [ a_{i+1}, b_{i+1} ]
+  diamond =
+    k:
+    yen.eval (
+      { yen, reduce, ... }:
+      {
+        yen.kinds.root.spawns.host = _: yen.host;
+        yen.kinds.host.sinks.items = {
+          reduce = reduce.list;
+          into.out = { host, items, ... }: { items.${host.name} = items; };
+        };
+        yen.host.h0.use = [ yen.aspects.a0 ];
+        yen.aspects =
+          b.listToAttrs (
+            b.concatLists (
+              b.genList (i: [
+                {
+                  name = "a${toString i}";
+                  value.use = [
+                    yen.aspects."a${toString (i + 1)}"
+                    yen.aspects."b${toString (i + 1)}"
+                  ];
+                }
+                {
+                  name = "b${toString i}";
+                  value.use = [
+                    yen.aspects."a${toString (i + 1)}"
+                    yen.aspects."b${toString (i + 1)}"
+                  ];
+                }
+              ]) k
+            )
+          )
+          // {
+            "a${toString k}".items = "leaf-a";
+            "b${toString k}".items = "leaf-b";
+          };
+      }
+    );
+
+  # 100-host fan-in to root sink
+  fanin =
+    n:
+    yen.eval (
+      { yen, reduce, ... }:
+      {
+        yen.kinds.root = {
+          spawns.host = _: yen.host;
+          sinks.allHosts = {
+            reduce = reduce.list;
+            into.out = { allHosts, ... }: { count = b.length allHosts; };
+          };
+        };
+        yen.kinds.host = { };
+        yen.host = b.listToAttrs (
+          b.genList (i: {
+            name = "h${toString i}";
+            value = { };
+          }) n
+        );
+        yen.aspects.reg = {
+          at = yen.kinds.host;
+          allHosts = { host, ... }: host.name;
+        };
+      }
+    );
+
+  # 120-host `targetOf` reverse-ref relational join!
+  revJoin =
+    n:
+    yen.eval (
+      {
+        yen,
+        types,
+        reduce,
+        ...
+      }:
+      {
+        yen.kinds.root.spawns.host = _: yen.host;
+        yen.kinds.host = {
+          fields.db = types.maybe yen.kinds.host;
+          sinks.tags = {
+            reduce = reduce.set;
+            into.out = { host, tags, ... }: { tags.${host.name} = tags; };
+          };
+        };
+        yen.host = {
+          db0 = { };
+        }
+        // b.listToAttrs (
+          b.genList (i: {
+            name = "app${toString i}";
+            value.db = yen.host.db0;
+          }) n
+        );
+        yen.aspects.is-db = {
+          at = yen.kinds.host.targetOf yen.kinds.host.fields.db yen.kinds.host;
+          tags = "db";
+        };
+      }
+    );
+
+  d30 = diamond 30;
+  f100 = fanin 100;
+  r120 = revJoin 120;
+in
+{
+  diamond-30-ok = yes d30.ok;
+  diamond-30-exact-leaves = eq d30.out.items.h0 [
+    "leaf-a"
+    "leaf-b"
+  ];
+  fanin-100-ok = yes f100.ok;
+  fanin-100-count = eq f100.out.count 100;
+  revjoin-120-ok = yes r120.ok;
+  revjoin-120-found-db0 = eq r120.out.tags.db0 [ "db" ];
+  pay-per-use-zero-invariants-skips-cert = eq f100.check.certificate null;
+}

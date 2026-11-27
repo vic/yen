@@ -1,0 +1,76 @@
+# Mechanical style enforcement across ALL Yen source and test Nix files:
+# - <= 1 `let` per file (at top)
+# - Zero `with`, `rec`, `throw`, `abort`, `assert`, `import` across `lib/` (and test suites)
+# - Every public symbol in `lib/api.nix` carries a `#:` documentation comment
+self:
+let
+  b = builtins;
+  inherit (self.tests._shared) eq yes;
+
+  nixFilesIn =
+    rel: dir:
+    b.concatLists (
+      b.attrValues (
+        b.mapAttrs (
+          name: kind:
+          if kind == "directory" then
+            nixFilesIn "${rel}/${name}" (dir + "/${name}")
+          else if b.match ".*\\.nix" name != null then
+            [
+              {
+                path = "${rel}/${name}";
+                file = dir + "/${name}";
+              }
+            ]
+          else
+            [ ]
+        ) (b.readDir dir)
+      )
+    );
+
+  libFiles = nixFilesIn "lib" ../lib;
+  testFiles = nixFilesIn "tests" ../tests;
+
+  linesOf = text: b.filter b.isString (b.split "\n" text);
+  isCommentLine = line: b.match "[[:space:]]*#.*" line != null;
+  stripComment = line: if isCommentLine line then "" else b.head (b.split "#.*" line);
+  stripQuotes =
+    s: b.concatStringsSep "\"\"" (b.filter b.isString (b.split "\"([^\"\\\\]|\\\\.)*\"" s));
+  cleanLine = line: stripQuotes (stripComment line);
+
+  hasToken = tok: line: b.match "(^|.*[^[:alnum:]_-])${tok}([^[:alnum:]_-].*|$)" line != null;
+  countToken = tok: lines: b.length (b.filter (hasToken tok) lines);
+
+  checkCleanLines = allowImport: path: lines: {
+    inherit path;
+    lets = countToken "let" lines;
+    bad = b.filter (tok: countToken tok lines > 0) (
+      [
+        "with"
+        "rec"
+        "throw"
+        "abort"
+        "assert"
+      ]
+      ++ (if allowImport then [ ] else [ "import" ])
+    );
+  };
+
+  checkOneFile =
+    allowImport: f: checkCleanLines allowImport f.path (map cleanLine (linesOf (b.readFile f.file)));
+
+  libResults = map (checkOneFile false) libFiles;
+  testResults = map (checkOneFile false) (b.filter (f: f.path != "tests/_run.nix") testFiles);
+  styleViolations = b.filter (r: r.lets > 1 || r.bad != [ ]) (libResults ++ testResults);
+
+  apiText = b.readFile ../lib/api.nix;
+  apiDocCount = b.length (
+    b.filter (line: b.match "[[:space:]]*#:[[:space:]]+yen\\..*" line != null) (linesOf apiText)
+  );
+  publicNames = b.attrNames self.api;
+in
+{
+  zero-style-violations = eq styleViolations [ ];
+  api-docs-present = yes (apiDocCount >= b.length publicNames);
+  checked-lib-file-count = yes (b.length libFiles >= 17);
+}

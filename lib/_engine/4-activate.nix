@@ -1,0 +1,783 @@
+# Stage 4: Unified Tupu-inspired Datalog activation solver (`at` + `at.rule` + `use` + `drop` + `on`
+# + `yen.relations` + kit `roleMatch`), automatic `_member` scope spawning, role cardinality checks,
+# ranked `settings` resolution (`reduce.layers`), and proof-backed `explain`.
+self:
+let
+  b = builtins;
+  h = self._core.helpers;
+  t = self._core.types;
+  r = self._core.reduce;
+  d = self._core.datalog;
+  sc = self._core.select_compile;
+  d2 = self._engine."2-declare";
+  t3 = self._engine."3-tree";
+
+  v = name: { var = name; };
+
+  # ── Compile user `yen.relations` rules (zero strings, curried relation refs + ref-field joins!) ──
+  ownVar =
+    i: term:
+    if b.isAttrs term && term ? var && h.hasPrefix "#" term.var then
+      { var = "${term.var}${toString i}"; }
+    else
+      term;
+
+  expandLit =
+    i: l:
+    if b.isAttrs l && l ? atom then
+      {
+        atom = map (ownVar i) l.atom;
+        join = map (map (ownVar i)) (l.join or [ ]);
+      }
+    else
+      {
+        atom = l;
+        join = [ ];
+      };
+
+  compileUserRule =
+    relName: ruleFn:
+    (
+      body:
+      (posLits: negLits: {
+        head = d.atom body.head;
+        pos = map (x: x.atom) posLits ++ b.concatMap (x: x.join) (posLits ++ negLits);
+        neg = map (x: x.atom) negLits;
+        aggs = body.aggs or [ ];
+      })
+        (b.genList (i: expandLit i (b.elemAt (body.pos or [ ]) i)) (b.length (body.pos or [ ])))
+        (b.genList (i: expandLit (i + 1000) (b.elemAt (body.neg or [ ]) i)) (b.length (body.neg or [ ])))
+    )
+      (ruleFn (b.mapAttrs (x: _: v x) (b.functionArgs ruleFn)));
+
+  compileAllRelations =
+    relations:
+    b.concatLists (
+      h.mapAttrsToList (
+        relName: rDecl: map (compileUserRule relName) (b.filter b.isFunction (h.toList rDecl))
+      ) relations
+    );
+
+  # ── Compile aspect `at`, `use`, `drop`, and assembly `role.at` into ONE unified Datalog program! ──
+  unwrapUseRef = u: if b.isAttrs u && u ? __yenBind then u.__yenBind else u;
+
+  aspectKeyOf =
+    ref:
+    if h.isAspectRef ref then
+      "aspect:${h.renderKind ref.__aspect.path}"
+    else if h.isKitRoleRef ref then
+      "krole:${ref.__kitRole.kit}:${ref.__kitRole.role}"
+    else if h.isAssemblyRoleRef ref then
+      "arole:${ref.__assemblyRole.assembly}:${ref.__assemblyRole.role}"
+    else
+      null;
+
+  compileAspectRules =
+    decl:
+    b.foldl'
+      (
+        acc: aKey:
+        (
+          asp:
+          (
+            fullKey:
+            (
+              atComp:
+              (
+                useRules:
+                (
+                  dropSelfRules:
+                  (dropSubRules: {
+                    rules = acc.rules ++ atComp.rules ++ useRules ++ dropSelfRules ++ dropSubRules;
+                    exts = acc.exts // atComp.exts;
+                  })
+                    (
+                      b.concatMap (
+                        dr:
+                        (
+                          dk:
+                          h.optional (dk != null) {
+                            head = [
+                              "droppedSubtree"
+                              dk
+                              (v "S")
+                            ];
+                            pos = [
+                              [
+                                "has"
+                                fullKey
+                                (v "S")
+                              ]
+                            ];
+                            neg = [ ];
+                          }
+                        )
+                          (aspectKeyOf dr)
+                      ) asp.dropSubtree
+                    )
+                )
+                  (
+                    b.concatMap (
+                      dr:
+                      (
+                        dk:
+                        h.optional (dk != null) {
+                          head = [
+                            "dropped"
+                            dk
+                            (v "S")
+                          ];
+                          pos = [
+                            [
+                              "has"
+                              fullKey
+                              (v "S")
+                            ]
+                          ];
+                          neg = [ ];
+                        }
+                      )
+                        (aspectKeyOf dr)
+                    ) asp.dropSelf
+                  )
+              )
+                (
+                  b.concatMap (
+                    u:
+                    (
+                      uk:
+                      h.optional (uk != null) {
+                        head = [
+                          "requested"
+                          uk
+                          (v "S")
+                        ];
+                        pos = [
+                          [
+                            "has"
+                            fullKey
+                            (v "S")
+                          ]
+                        ];
+                        neg = [ ];
+                      }
+                    )
+                      (aspectKeyOf (unwrapUseRef u))
+                  ) asp.use
+                )
+            )
+              (
+                if asp.hasExplicitAt then
+                  sc.compile "at_${aKey}" [ "requested" fullKey ] asp.at
+                else
+                  {
+                    rules = [ ];
+                    exts = { };
+                  }
+              )
+          )
+            "aspect:${aKey}"
+        )
+          decl.aspects.${aKey}
+      )
+      {
+        rules = [ ];
+        exts = { };
+      }
+      (h.names decl.aspects);
+
+  compileAssemblyRoleRules =
+    decl:
+    b.foldl'
+      (
+        acc: asmName:
+        (
+          asm:
+          b.foldl' (
+            a2: roleName:
+            (
+              roleObj:
+              (comp: {
+                rules =
+                  a2.rules
+                  ++ comp.rules
+                  ++ [
+                    {
+                      head = [
+                        "has"
+                        "arole:${asmName}:${roleName}"
+                        (v "S")
+                      ];
+                      pos = [
+                        [
+                          "roleMatch"
+                          asmName
+                          roleName
+                          (v "S")
+                        ]
+                      ];
+                      neg = [ ];
+                    }
+                    {
+                      head = [
+                        "has"
+                        "krole:${asm.kit}:${roleName}"
+                        (v "S")
+                      ];
+                      pos = [
+                        [
+                          "roleMatch"
+                          asmName
+                          roleName
+                          (v "S")
+                        ]
+                      ];
+                      neg = [ ];
+                    }
+                  ];
+                exts = a2.exts // comp.exts;
+              })
+                (sc.compile "role_${asmName}_${roleName}" [ "roleMatch" asmName roleName ] roleObj.at)
+            )
+              asm.roles.${roleName}
+          ) acc (h.names asm.roles)
+        )
+          decl.assemblies.${asmName}
+      )
+      {
+        rules = [ ];
+        exts = { };
+      }
+      (h.names decl.assemblies);
+
+  # Scope-level `use` and `drop` EDB facts from declared instances
+  normScopeDrop =
+    dr:
+    if b.isAttrs dr && (dr ? self || dr ? subtree) then
+      {
+        self = h.toList (dr.self or [ ]);
+        subtree = h.toList (dr.subtree or [ ]);
+      }
+    else
+      {
+        self = h.toList dr;
+        subtree = [ ];
+      };
+
+  scopeControlFacts =
+    scopes:
+    b.concatMap (
+      scObj:
+      (
+        dNorm:
+        b.concatMap (
+          u:
+          (
+            uk:
+            h.optional (uk != null) [
+              "requested"
+              uk
+              scObj.id
+            ]
+          )
+            (aspectKeyOf (unwrapUseRef u))
+        ) scObj.use
+        ++ b.concatMap (
+          dr:
+          (
+            dk:
+            h.optional (dk != null) [
+              "dropped"
+              dk
+              scObj.id
+            ]
+          )
+            (aspectKeyOf dr)
+        ) dNorm.self
+        ++ b.concatMap (
+          dr:
+          (
+            dk:
+            h.optional (dk != null) [
+              "droppedSubtree"
+              dk
+              scObj.id
+            ]
+          )
+            (aspectKeyOf dr)
+        ) dNorm.subtree
+      )
+        (normScopeDrop scObj.drop)
+    ) scopes;
+
+  # Core bidirectional activation laws (push + pull + exclude + subtree exclude)
+  activationLaws = [
+    {
+      head = [
+        "dropped"
+        (v "A")
+        (v "S")
+      ];
+      pos = [
+        [
+          "ancestor"
+          (v "S")
+          (v "Anc")
+        ]
+        [
+          "droppedSubtree"
+          (v "A")
+          (v "Anc")
+        ]
+      ];
+      neg = [ ];
+    }
+    {
+      head = [
+        "has"
+        (v "A")
+        (v "S")
+      ];
+      pos = [
+        [
+          "requested"
+          (v "A")
+          (v "S")
+        ]
+      ];
+      neg = [
+        [
+          "dropped"
+          (v "A")
+          (v "S")
+        ]
+      ];
+    }
+  ];
+
+  # ── Spawn assembly `_member` scopes from `roleMatch(asm, role, S)` & check cardinality ──
+  mkMemberScope =
+    hostScope: asm: roleObj:
+    (
+      id:
+      h.fix (ms: {
+        __scope = {
+          inherit id;
+          kind = [ "_member" ];
+          name = "${asm.name}.${roleObj.name}";
+          path = hostScope.__scope.path ++ [
+            {
+              kind = [ "_member" ];
+              name = "${asm.name}.${roleObj.name}";
+            }
+          ];
+        };
+        __instRef = roleObj.ref;
+        _key = "scope:${id}";
+        inherit id;
+        kindKey = "_member";
+        kind = [ "_member" ];
+        name = "${asm.name}.${roleObj.name}";
+        parent = hostScope;
+        data = { };
+        use = h.toList (roleObj.decl.use or [ ]);
+        drop = roleObj.decl.drop or [ ];
+        set = h.toList (roleObj.decl.set or [ ]);
+        order = roleObj.decl.order or 0;
+        nestedRaw = { };
+        depth = hostScope.depth + 1;
+        up = hostScope.up ++ [ ms ];
+        rup = [ ms ] ++ hostScope.rup;
+        children = [ ];
+        descendants = [ ];
+        isMember = true;
+        assemblyName = asm.name;
+        kitName = asm.kit;
+        roleName = roleObj.name;
+        assemblyRef = asm.ref;
+        roleRef = roleObj.kitRoleRef;
+        asmRoleRef = roleObj.ref;
+        roleSettings = roleObj.settings;
+        roleDecl = roleObj.decl;
+        inherit (roleObj) exportsSchema;
+      })
+    )
+      "${hostScope.id}/_member:${asm.name}.${roleObj.name}";
+
+  spawnMembers =
+    decl: tree: solvedDb:
+    (
+      matchRows:
+      b.foldl'
+        (
+          acc: asmName:
+          (
+            asm:
+            b.foldl' (
+              a2: roleName:
+              (
+                roleObj:
+                (
+                  matchedIds:
+                  (
+                    cnt:
+                    (minErr: maxErr: newMembers: {
+                      members = a2.members ++ newMembers;
+                      errors = a2.errors ++ minErr ++ maxErr;
+                    })
+                      (h.optional (cnt < roleObj.min) (
+                        h.errWith "assembly:${asmName}.${roleName}"
+                          "role `${roleName}` in assembly `${asmName}` requires at least ${toString roleObj.min} scope(s), got ${toString cnt}"
+                          {
+                            code = "role-cardinality";
+                            assembly = asmName;
+                            role = roleName;
+                            inherit (roleObj) min;
+                            got = cnt;
+                            fix = "widen `roles.${roleName}.at` so enough scopes match";
+                          }
+                      ))
+                      (h.optional (roleObj.max != null && cnt > roleObj.max) (
+                        h.errWith "assembly:${asmName}.${roleName}"
+                          "role `${roleName}` in assembly `${asmName}` allows at most ${toString roleObj.max} scope(s), got ${toString cnt}"
+                          {
+                            code = "role-cardinality";
+                            assembly = asmName;
+                            role = roleName;
+                            inherit (roleObj) max;
+                            got = cnt;
+                            fix = "narrow `roles.${roleName}.at` to at most ${toString roleObj.max} scope(s)";
+                          }
+                      ))
+                      (map (sid: mkMemberScope tree.byId.${sid} asm roleObj) matchedIds)
+                  )
+                    (b.length matchedIds)
+                )
+                  (
+                    b.sort (x: y: x < y) (
+                      map (row: b.elemAt row 3) (
+                        b.filter (row: b.elemAt row 1 == asmName && b.elemAt row 2 == roleName) matchRows
+                      )
+                    )
+                  )
+              )
+                asm.roles.${roleName}
+            ) acc (h.names asm.roles)
+          )
+            decl.assemblies.${asmName}
+        )
+        {
+          members = [ ];
+          errors = [ ];
+        }
+        (h.names decl.assemblies)
+    )
+      (solvedDb.roleMatch or { rows = [ ]; }).rows;
+
+  memberFacts =
+    members:
+    b.concatMap (
+      m:
+      [
+        [
+          "scope"
+          m.id
+        ]
+        [
+          "node"
+          m.id
+        ]
+        [
+          "kind"
+          "_member"
+          m.id
+        ]
+        [
+          "parent"
+          m.id
+          m.parent.id
+        ]
+        [
+          "has"
+          "krole:${m.kitName}:${m.roleName}"
+          m.id
+        ]
+        [
+          "has"
+          "arole:${m.assemblyName}:${m.roleName}"
+          m.id
+        ]
+      ]
+      ++ map (anc: [
+        "ancestor"
+        m.id
+        anc.id
+      ]) (b.tail m.rup)
+    ) members;
+
+  # ── Ranked `settings` resolution per active `(aspectKey, scopeId)` via `reduce.layers` ──
+  # Ranks: 0 (schema defaults) < 10 (root `set`) < 10 + depth (ancestor `set`)
+  #      < 100 (scope `set`) < 200 (active aspect `use` bind) < 300 (scope `use` bind)
+  bindEntriesFor =
+    targetKey: origin: rank: list:
+    b.concatMap (
+      item:
+      if b.isAttrs item && item ? __yenBind && aspectKeyOf item.__yenBind == targetKey then
+        [
+          {
+            from = origin;
+            aspect = targetKey;
+            inherit origin;
+            value = {
+              inherit rank;
+              set = item.settings;
+            };
+          }
+        ]
+      else
+        [ ]
+    ) list;
+
+  resolveSettingsFor =
+    decl: activeByScope: scope: aKey: asp:
+    if asp.settingsSchema == { } then
+      {
+        value = { };
+        errors = [ ];
+      }
+    else
+      (
+        targetKey:
+        (
+          defaultLayer: ancSetLayers: selfSetLayers: aspUseLayers: selfUseLayers:
+          (
+            merged:
+            (checked: {
+              inherit (checked) value;
+              errors =
+                map (
+                  e:
+                  e
+                  // {
+                    code = if e.code == "layer-conflict" then "settings-conflict" else e.code;
+                    aspect = aKey;
+                    scope = scope.id;
+                  }
+                ) merged.errors
+                ++ checked.errors;
+            })
+              (
+                b.foldl'
+                  (
+                    acc: sk:
+                    (
+                      ty:
+                      if merged.value ? ${sk} then
+                        {
+                          value = acc.value // {
+                            ${sk} = merged.value.${sk};
+                          };
+                          errors =
+                            acc.errors
+                            ++ t.checkWith decl.subtypes "aspect:${aKey}@${scope.id}" [ "settings" sk ] ty merged.value.${sk};
+                        }
+                      else if ty.hasDefault then
+                        {
+                          value = acc.value // {
+                            ${sk} = ty.default;
+                          };
+                          inherit (acc) errors;
+                        }
+                      else
+                        {
+                          value = acc.value // {
+                            ${sk} = null;
+                          };
+                          errors = acc.errors ++ [
+                            (h.errWith "aspect:${aKey}@${scope.id}"
+                              "missing required setting `${sk}` for aspect `${aKey}` at `${scope.id}`"
+                              {
+                                code = "missing-setting";
+                                aspect = aKey;
+                                scope = scope.id;
+                                path = [
+                                  "settings"
+                                  sk
+                                ];
+                                fix = "supply `${sk}` via `set` or `${aKey} { ${sk} = ...; }`";
+                              }
+                            )
+                          ];
+                        }
+                    )
+                      (t.toType asp.settingsSchema.${sk})
+                  )
+                  {
+                    value = { };
+                    errors = [ ];
+                  }
+                  (h.names asp.settingsSchema)
+              )
+          )
+            (r.layers (defaultLayer ++ ancSetLayers ++ selfSetLayers ++ aspUseLayers ++ selfUseLayers))
+        )
+          (h.optional
+            (b.any (sk: (t.toType asp.settingsSchema.${sk}).hasDefault) (h.names asp.settingsSchema))
+            {
+              from = "default";
+              aspect = aKey;
+              origin = "default";
+              value = {
+                rank = 0;
+                set = b.listToAttrs (
+                  b.concatMap (
+                    sk:
+                    (
+                      ty:
+                      h.optional ty.hasDefault {
+                        name = sk;
+                        value = ty.default;
+                      }
+                    )
+                      (t.toType asp.settingsSchema.${sk})
+                  ) (h.names asp.settingsSchema)
+                );
+              };
+            }
+          )
+          (b.concatMap (anc: bindEntriesFor targetKey "set@${anc.id}" (10 + anc.depth) anc.set) (
+            b.tail scope.rup
+          ))
+          (bindEntriesFor targetKey "set@${scope.id}" 100 scope.set)
+          (b.concatMap (
+            otherKey:
+            bindEntriesFor targetKey "use:${otherKey}@${scope.id}" 200 (decl.aspects.${otherKey}.use or [ ])
+            ++ bindEntriesFor targetKey "set:${otherKey}@${scope.id}" 100 (decl.aspects.${otherKey}.set or [ ])
+          ) (activeByScope.${scope.id} or [ ]))
+          (bindEntriesFor targetKey "use@${scope.id}" 300 scope.use)
+      )
+        "aspect:${aKey}";
+
+  # ── Main Stage 4 activation entrypoint ──
+  activate =
+    decl: tree:
+    (
+      aspCompiled: asmCompiled: relRules:
+      (
+        allRules: allExts: allFacts:
+        (
+          solved:
+          (
+            hasRows:
+            (
+              activeMap: activeByScope:
+              (
+                membersRes:
+                (
+                  allScopes:
+                  (
+                    settingsRes:
+                    (undefList: {
+                      inherit solved allScopes;
+                      inherit (membersRes) members;
+                      byId =
+                        tree.byId
+                        // b.listToAttrs (
+                          map (m: {
+                            name = m.id;
+                            value = m;
+                          }) membersRes.members
+                        );
+                      active = activeMap;
+                      inherit activeByScope;
+                      settings = b.mapAttrs (_: b.mapAttrs (_: x: x.value)) settingsRes;
+                      undefined = undefList;
+                      memberFacts = memberFacts membersRes.members;
+                      activateErrors =
+                        solved.errors
+                        ++ membersRes.errors
+                        ++ b.concatLists (
+                          h.mapAttrsToList (
+                            _: perScope: b.concatLists (h.mapAttrsToList (_: x: x.errors) perScope)
+                          ) settingsRes
+                        );
+                      explain =
+                        aspRef: scopeRef:
+                        (targetAtom: {
+                          active = solved.model.holds targetAtom;
+                          undefined = solved.model.isUndefined targetAtom;
+                          proof = d.proof solved.rules solved.model solved.certificate targetAtom;
+                          whyNot = d.whyNot solved.rules solved.model targetAtom;
+                        })
+                          [
+                            "has"
+                            (d2.hasTargetKey aspRef)
+                            (if h.isScope scopeRef then scopeRef.__scope.id else toString scopeRef)
+                          ];
+                    })
+                      (
+                        map (a: {
+                          aspect = b.elemAt a 1;
+                          scope = b.elemAt a 2;
+                        }) (b.filter (a: b.head a == "has") solved.model.undefined)
+                      )
+                  )
+                    (
+                      b.mapAttrs (
+                        aKey: asp:
+                        b.listToAttrs (
+                          map (sid: {
+                            name = sid;
+                            value = resolveSettingsFor decl activeByScope tree.byId.${sid} aKey asp;
+                          }) (b.filter (sid: activeMap.${aKey}.${sid} or false) (map (x: x.id) tree.scopes))
+                        )
+                      ) decl.aspects
+                    )
+                )
+                  (tree.scopes ++ membersRes.members)
+              )
+                (spawnMembers decl tree solved.db)
+            )
+              (h.genAttrs (h.names decl.aspects) (
+                aKey:
+                h.genAttrs (map (x: x.id) tree.scopes) (
+                  sid:
+                  solved.model.holds [
+                    "has"
+                    "aspect:${aKey}"
+                    sid
+                  ]
+                )
+              ))
+              (
+                h.genAttrs (map (x: x.id) tree.scopes) (
+                  sid:
+                  b.filter (
+                    aKey:
+                    solved.model.holds [
+                      "has"
+                      "aspect:${aKey}"
+                      sid
+                    ]
+                  ) (h.names decl.aspects)
+                )
+              )
+          )
+            (solved.db.has or { rows = [ ]; }).rows
+        )
+          (d.solveProgramWith { ext = allExts; } allRules allFacts)
+      )
+        (activationLaws ++ relRules ++ aspCompiled.rules ++ asmCompiled.rules)
+        (b.mapAttrs (
+          _: fn: ts:
+          fn (tree.scopeView.${b.elemAt ts 0} or (b.elemAt ts 0)) == true
+        ) (aspCompiled.exts // asmCompiled.exts))
+        (tree.edbFacts ++ scopeControlFacts tree.scopes)
+    )
+      (compileAspectRules decl)
+      (compileAssemblyRoleRules decl)
+      (compileAllRelations decl.relations);
+in
+{
+  inherit activate;
+}
