@@ -53,12 +53,12 @@
       Every kind, field, sink, aspect, kit, role, and enum is a first-class Nix reference. See [Kinds & Extends](/guide/kinds-and-extends/) and [Selectors (`at`)](/guide/selectors-at/).
 
       </Card>
-      <Card title="Pure-Nix Datalog" icon="approve-check">
+      <Card title="[Tupu](https://github.com/vic/tupu) inspired pure-Nix Datalog" icon="approve-check">
 
       Every `at` selector compiles directly to stratified semi-naive Datalog rules alongside custom [`yen.relations`](/guide/datalog-and-relations/) and fleet-wide [`yen.invariants`](/guide/invariants-datalog/).
 
       </Card>
-      <Card title="Cycle.js Reactivity" icon="puzzle">
+      <Card title="[Cycle.js](https://cycle.js.org) Reactivity" icon="puzzle">
 
       Data flows outward via typed [sinks and walls](/guide/sinks-and-walls/) and inward via read-only sources, with full [`yen.cycle`](/guide/cycle-reactivity/) interception and [bidirectional composition](/guide/bidirectional-composition/).
 
