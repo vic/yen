@@ -283,7 +283,7 @@ let
                 (
                   tree.edbFacts
                   ++ act.memberFacts
-                  ++ (act.solved.db.has.rows or [ ])
+                  ++ act.hasFacts
                   ++ b.concatLists (
                     h.mapAttrsToList (relName: _: act.solved.db."rel:${relName}".rows or [ ]) decl.relations
                   )

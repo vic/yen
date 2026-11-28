@@ -76,6 +76,10 @@ let
     || (v ? __sel)
     || c.isMiddleware v
     || (v.type or null) == "derivation"
+    || (v ? outPath)
+    || (v ? stdenv)
+    || (v ? legacyPackages)
+    || (v ? _type)
     || (v ? __functor)
     || (v ? __yenMany)
     || (v ? __yenLit)
@@ -375,6 +379,14 @@ let
     };
   };
 
+  mergeSinkMaps =
+    a: c:
+    a
+    // b.mapAttrs (
+      sn: sDecl:
+      if a ? ${sn} && b.isAttrs a.${sn} && b.isAttrs sDecl then h.recursiveMerge a.${sn} sDecl else sDecl
+    ) c;
+
   buildInheritedKind =
     acc: flat: kKey:
     (
@@ -390,7 +402,10 @@ let
             (if kKey == "root" then rootDefaultOut else { })
             // baseSinks
             // (
-              if kKey == "root" && baseSinks ? out then { out = rootDefaultOut.out // baseSinks.out; } else { }
+              if kKey == "root" && baseSinks ? out then
+                { out = h.recursiveMerge rootDefaultOut.out baseSinks.out; }
+              else
+                { }
             );
           use = (foldSupers acc supers "use" [ ] (a: x: a ++ x)) ++ h.toList (raw.use or [ ]);
           drop = (foldSupers acc supers "drop" [ ] (a: x: a ++ x)) ++ h.toList (raw.drop or [ ]);
@@ -403,7 +418,7 @@ let
           aspects = raw.aspects or { };
           childKinds = if b.isAttrs (raw.kinds or null) then h.names raw.kinds else [ ];
         })
-          ((foldSupers acc supers "sinks" { } (a: x: a // x)) // (raw.sinks or { }))
+          (mergeSinkMaps (foldSupers acc supers "sinks" { } mergeSinkMaps) (raw.sinks or { }))
       )
         (directSupers raw)
     )

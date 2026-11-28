@@ -194,6 +194,41 @@ let
       };
     }
   );
+
+  # Regression: ONE aspect emitting to TWO `reduce.modules` sinks forwarded into one target
+  # must produce DISTINCT `key`s so NixOS/HM module dedup keeps BOTH modules!
+  multiSinkMod = yen.eval (
+    { yen, reduce, ... }:
+    {
+      yen.kinds.root.spawns.user = _: yen.user;
+      yen.kinds.user.sinks = {
+        homeManager = {
+          reduce = reduce.modules;
+          into.out = { user, homeManager, ... }: { mods.${user.name} = homeManager; };
+        };
+        homeLinux = {
+          reduce = reduce.modules;
+          into.homeManager = { homeLinux, ... }: { imports = homeLinux; };
+        };
+      };
+      yen.user.vic = { };
+      yen.aspects.terminal = {
+        at = yen.kinds.user;
+        homeManager.base = true;
+        homeLinux.linuxOnly = true;
+      };
+    }
+  );
+
+  collectKeys =
+    ms:
+    b.concatMap (
+      m:
+      (if b.isAttrs m && m ? key then [ m.key ] else [ ])
+      ++ (if b.isAttrs m && m ? imports then collectKeys m.imports else [ ])
+    ) ms;
+
+  multiSinkKeys = collectKeys multiSinkMod.out.mods.vic;
 in
 {
   reactive-ok = yes reactiveFleet.ok;
@@ -230,4 +265,11 @@ in
     hasPkgs = true;
   };
   unknown-tree-request-caught = yes (hasCode badReq "tree-request");
+  reduce-modules-multi-sink-distinct-keys = yes (
+    multiSinkMod.ok
+    && b.length multiSinkKeys == 3
+    && b.elemAt multiSinkKeys 0 != b.elemAt multiSinkKeys 1
+    && b.elemAt multiSinkKeys 0 != b.elemAt multiSinkKeys 2
+    && b.elemAt multiSinkKeys 1 != b.elemAt multiSinkKeys 2
+  );
 }

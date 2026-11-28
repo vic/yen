@@ -164,6 +164,9 @@ in
     nas2 = [ "enabled" ];
   };
   role-invariant-passed = yes fleet.check.ok;
+  member-scopes-in-result-scopes = yes (
+    b.any (s: s.id == "host:nas1/_member:daily.server" && s.kind == [ "_member" ]) fleet.scopes
+  );
   cardinality-caught = yes (hasCode badCard "role-cardinality");
   unknown-role-caught = yes (hasCode badRole "unknown-role");
   kit-cycle-caught = yes (hasCode kitCycle "kit-cycle");

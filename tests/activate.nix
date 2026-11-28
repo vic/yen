@@ -229,6 +229,46 @@ let
       };
     }
   );
+
+  # Regression: per-target predicate specialization must stratify `at.not yen.aspects.a`
+  # cleanly without false predicate-level negation cycles!
+  stratifiedNot = yen.eval (
+    {
+      yen,
+      at,
+      reduce,
+      ...
+    }:
+    {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.host.sinks.tags = {
+        reduce = reduce.list;
+        into.out = { host, tags, ... }: { tags.${host.name} = tags; };
+      };
+      yen.host.a = { };
+      yen.host.b = { };
+      yen.aspects = {
+        base = {
+          at = yen.host.a;
+          tags = "base";
+        };
+        not-base = {
+          at = at.all [
+            yen.kinds.host
+            (at.not yen.aspects.base)
+          ];
+          tags = "fallback";
+        };
+        with-base = {
+          at = at.all [
+            yen.kinds.host
+            yen.aspects.base
+          ];
+          tags = "extra";
+        };
+      };
+    }
+  );
 in
 {
   fleet-ok = yes fleet.ok;
@@ -261,4 +301,14 @@ in
   where-typo-caught = yes (hasCode typoWhere "unknown-field");
   missing-setting-caught = yes (hasCode missingSetting "missing-setting");
   root-only-selector = eq rootOnly.out.marks [ "root" ];
+  not-other-aspect-stratified = yes (
+    stratifiedNot.ok
+    && stratifiedNot.undefined == [ ]
+    &&
+      stratifiedNot.out.tags.a == [
+        "base"
+        "extra"
+      ]
+    && stratifiedNot.out.tags.b == [ "fallback" ]
+  );
 }

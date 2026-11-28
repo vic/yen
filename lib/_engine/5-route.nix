@@ -62,20 +62,17 @@ let
         targetScope.kindKey == h.renderKind ast.kind && targetScope.name == ast.name
       else if ast.__sel == "aspect" then
         act.solved.model.holds [
-          "has"
-          "aspect:${h.renderKind ast.path}"
+          "has:aspect:${h.renderKind ast.path}"
           targetScope.id
         ]
       else if ast.__sel == "kitRole" then
         act.solved.model.holds [
-          "has"
-          "krole:${ast.kit}:${ast.role}"
+          "has:krole:${ast.kit}:${ast.role}"
           targetScope.id
         ]
       else if ast.__sel == "assemblyRole" then
         act.solved.model.holds [
-          "has"
-          "arole:${ast.assembly}:${ast.role}"
+          "has:arole:${ast.assembly}:${ast.role}"
           targetScope.id
         ]
       else if ast.__sel == "rel" then
@@ -105,7 +102,7 @@ let
                 (
                   tree.edbFacts
                   ++ act.memberFacts
-                  ++ (act.solved.db.has.rows or [ ])
+                  ++ act.hasFacts
                   ++ b.concatLists (
                     h.mapAttrsToList (relName: _: act.solved.db."rel:${relName}".rows or [ ]) decl.relations
                   )
@@ -173,8 +170,12 @@ let
 
   # ── Upward receiver lookup & boundary interception (`wall` / `passUp` / `intercept`) ──
   sinkAtHolds =
-    decl: tree: act: scope: sinkDecl:
-    !(sinkDecl ? at) || scopeMatchesSel decl tree act scope sinkDecl.at;
+    act: scope: sinkName: sinkDecl:
+    !(sinkDecl ? at)
+    || act.solved.model.holds [
+      "sinkAt:${scope.kindKey}:${sinkName}"
+      scope.id
+    ];
 
   boundaryMwForKind =
     kd:
@@ -197,7 +198,7 @@ let
           if
             kd != null
             && (kd.sinks or { }) ? ${elem.sink}
-            && sinkAtHolds decl tree act cur kd.sinks.${elem.sink}
+            && sinkAtHolds act cur elem.sink kd.sinks.${elem.sink}
           then
             {
               receiver = cur;
@@ -238,9 +239,7 @@ let
       scObj:
       (
         kd:
-        kd != null
-        && (kd.sinks or { }) ? ${sinkName}
-        && sinkAtHolds decl tree act scObj kd.sinks.${sinkName}
+        kd != null && (kd.sinks or { }) ? ${sinkName} && sinkAtHolds act scObj sinkName kd.sinks.${sinkName}
       )
         (decl.kinds.${scObj.kindKey} or null)
     ) rup;
@@ -815,7 +814,7 @@ let
             kd == null
             || !((kd.sinks or { }) ? ${sn})
             || !(activeRecvs ? "${sn}@${scObj.id}")
-            || !(sinkAtHolds decl tree act scObj kd.sinks.${sn})
+            || !(sinkAtHolds act scObj sn kd.sinks.${sn})
           then
             [ ]
           else
@@ -902,6 +901,7 @@ let
                     origin
                     value
                     multiIdx
+                    sink
                     ;
                 }) deduped
               )

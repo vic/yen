@@ -4,18 +4,26 @@ let
   b = builtins;
   h = self._core.helpers;
 
-  fromEdges =
-    edges:
-    b.foldl' (acc: e: acc // { ${e.from} = h.uniq ((acc.${e.from} or [ ]) ++ [ e.to ]); }) { } edges;
+  fromEdges = edges: b.mapAttrs (_: es: h.uniq (map (e: e.to) es)) (b.groupBy (e: e.from) edges);
 
   nodesOf = g: h.uniq (h.names g ++ b.concatLists (b.attrValues g));
 
   reverseGraph =
     g:
-    b.foldl' (
-      acc: u:
-      b.foldl' (acc2: v: acc2 // { ${v} = h.uniq ((acc2.${v} or [ ]) ++ [ u ]); }) acc (g.${u} or [ ])
-    ) (h.genAttrs (nodesOf g) (_: [ ])) (h.names g);
+    h.genAttrs (nodesOf g) (_: [ ])
+    // b.mapAttrs (_: es: h.uniq (map (e: e.from) es)) (
+      b.groupBy (e: e.to) (
+        b.concatLists (
+          h.mapAttrsToList (
+            u: vs:
+            map (v: {
+              from = u;
+              to = v;
+            }) vs
+          ) g
+        )
+      )
+    );
 
   reachFrom =
     g: start:

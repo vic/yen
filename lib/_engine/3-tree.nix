@@ -323,22 +323,29 @@ let
 
   mkScopeView =
     scope:
-    scope.data
-    // {
-      inherit (scope) __scope;
-      inherit (scope) __instRef;
-      _key = "scope:${scope.__scope.id}";
-      id = scope.__scope.id;
-      kind = scope.__scope.kind;
-      name = scope.__scope.name;
-      inherit (scope)
-        parent
-        up
-        rup
-        depth
-        ;
-      ref = scope.__instRef;
-    };
+    h.fix (
+      selfView:
+      (
+        parentView:
+        scope.data
+        // {
+          inherit (scope)
+            __scope
+            __instRef
+            depth
+            ;
+          _key = "scope:${scope.__scope.id}";
+          id = scope.__scope.id;
+          kind = scope.__scope.kind;
+          name = scope.__scope.name;
+          parent = parentView;
+          up = (if parentView == null then [ ] else parentView.up) ++ [ selfView ];
+          rup = [ selfView ] ++ (if parentView == null then [ ] else parentView.rup);
+          ref = scope.__instRef;
+        }
+      )
+        (if scope.parent == null then null else mkScopeView scope.parent)
+    );
 
   evalSpawnMatch =
     staticTreeBase: parentScope: spec:
@@ -617,14 +624,46 @@ let
       decl.kinds.${kindKey};
 
   # ── Stage 3c: EDB Fact extraction for unified Tupu Datalog! ──
+  isOpaqueType =
+    schemaNode:
+    schemaNode != null
+    && t.isType schemaNode
+    &&
+      (
+        ty:
+        b.elem ty.name [
+          "any"
+          "attrs"
+          "rawFunction"
+        ]
+        || ((ty.outerKind or null) == "maybe" && isOpaqueType ty.elemType)
+      )
+        (t.toType schemaNode);
+
   extractValueAtoms =
-    nodeId: fPath: val:
+    nodeId: fPath: schemaNode: val:
     (
       fKey:
       if val == null then
         {
           atoms = [ ];
           opaque = [ ];
+        }
+      else if isOpaqueType schemaNode then
+        {
+          atoms = [
+            [
+              "hasField"
+              fKey
+              nodeId
+            ]
+          ];
+          opaque = [
+            {
+              field = fKey;
+              node = nodeId;
+            }
+          ];
         }
       else if h.isInstRef val then
         {
@@ -679,42 +718,64 @@ let
           opaque = [ ];
         }
       else if b.isList val then
-        b.foldl'
-          (
-            acc: x:
-            (sub: {
-              atoms = acc.atoms ++ sub.atoms;
-              opaque = acc.opaque ++ sub.opaque;
-            })
-              (extractValueAtoms nodeId fPath x)
-          )
-          {
-            atoms = [
-              [
-                "hasField"
+        (
+          elemSchema:
+          b.foldl'
+            (
+              acc: x:
+              (sub: {
+                atoms = acc.atoms ++ sub.atoms;
+                opaque = acc.opaque ++ sub.opaque;
+              })
+                (extractValueAtoms nodeId fPath elemSchema x)
+            )
+            {
+              atoms = [
+                [
+                  "hasField"
+                  fKey
+                  nodeId
+                ]
+              ]
+              ++ h.optional (val != [ ] && !(isOpaqueType elemSchema)) [
+                "val"
                 fKey
                 nodeId
-              ]
-            ]
-            ++ h.optional (val != [ ]) [
-              "val"
-              fKey
-              nodeId
-              (t.jsonSafe val)
-            ];
-            opaque = [ ];
-          }
-          val
+                (t.jsonSafe val)
+              ];
+              opaque = [ ];
+            }
+            val
+        )
+          (if schemaNode != null && t.isType schemaNode then (t.toType schemaNode).elemType else null)
       else if h.isPlainAttrs val then
-        b.foldl'
-          (
-            acc: k:
-            (sub: {
-              atoms = acc.atoms ++ sub.atoms;
-              opaque = acc.opaque ++ sub.opaque;
-            })
-              (extractValueAtoms nodeId (fPath ++ [ k ]) val.${k})
-          )
+        if schemaNode != null && !(t.isType schemaNode) && b.isAttrs schemaNode then
+          b.foldl'
+            (
+              acc: k:
+              (sub: {
+                atoms = acc.atoms ++ sub.atoms;
+                opaque = acc.opaque ++ sub.opaque;
+              })
+                (extractValueAtoms nodeId (fPath ++ [ k ]) (schemaNode.${k} or null) val.${k})
+            )
+            {
+              atoms = [
+                [
+                  "hasField"
+                  fKey
+                  nodeId
+                ]
+              ];
+              opaque = [
+                {
+                  field = fKey;
+                  node = nodeId;
+                }
+              ];
+            }
+            (h.names val)
+        else
           {
             atoms = [
               [
@@ -730,7 +791,6 @@ let
               }
             ];
           }
-          (h.names val)
       else
         {
           atoms = [
@@ -763,7 +823,7 @@ let
               atoms = acc.atoms ++ sub.atoms;
               opaque = acc.opaque ++ sub.opaque;
             })
-              (extractValueAtoms nodeId [ k ] redacted.${k})
+              (extractValueAtoms nodeId [ k ] (kd.fields.${k} or null) redacted.${k})
           )
           {
             atoms = [

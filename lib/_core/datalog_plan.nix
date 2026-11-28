@@ -84,34 +84,110 @@ let
 
   buildDepGraph =
     rels: deps:
-    b.foldl' (acc: d: acc // { ${d.from} = h.uniq ((acc.${d.from} or [ ]) ++ [ d.to ]); }) (h.genAttrs
-      rels
-      (_: [ ])
-    ) deps;
+    h.genAttrs rels (_: [ ])
+    // b.mapAttrs (_: ds: h.uniq (map (d: d.to) ds)) (b.groupBy (d: d.from) deps);
 
   compIndexOf =
     comps:
-    b.foldl' (acc: i: b.foldl' (a2: rel: a2 // { ${rel} = i; }) acc (b.elemAt comps i)) { } (
-      b.genList (i: i) (b.length comps)
+    b.listToAttrs (
+      b.concatLists (
+        b.genList (
+          i:
+          map (rel: {
+            name = rel;
+            value = i;
+          }) (b.elemAt comps i)
+        ) (b.length comps)
+      )
     );
 
   classifyComp =
-    compOf: deps: i: members:
+    intraByComp: i: members:
     (inComp: {
       id = i;
       rels = members;
-      recursive = b.length members > 1 || b.any (d: d.from == d.to && b.elem d.from members) inComp;
+      recursive = b.length members > 1 || b.any (d: d.from == d.to) inComp;
       hasNegCycle = b.any (d: d.neg) inComp;
       hasAggCycle = b.any (d: d.agg) inComp;
     })
-      (b.filter (d: (compOf.${d.from} or (-1)) == i && (compOf.${d.to} or (-1)) == i) deps);
+      (intraByComp.${toString i} or [ ]);
+
+  # Merge consecutive independent non-recursive strata into wave batches to minimize DB copies!
+  waveMergeStep =
+    depSetOf: acc: s:
+    if
+      !s.recursive
+      && !s.hasNegCycle
+      && !s.hasAggCycle
+      && acc.cur != null
+      && !(b.any (cid: (depSetOf.${toString s.id} or { }) ? ${cid}) acc.curIds)
+    then
+      {
+        inherit (acc) done;
+        cur = acc.cur // {
+          rels = acc.cur.rels ++ s.rels;
+          compIds = acc.cur.compIds ++ [ s.id ];
+        };
+        curIds = acc.curIds ++ [ (toString s.id) ];
+      }
+    else
+      (
+        flushed:
+        if !s.recursive && !s.hasNegCycle && !s.hasAggCycle then
+          {
+            done = flushed;
+            cur = s // {
+              compIds = [ s.id ];
+            };
+            curIds = [ (toString s.id) ];
+          }
+        else
+          {
+            done = flushed ++ [
+              (s // { compIds = [ s.id ]; })
+            ];
+            cur = null;
+            curIds = [ ];
+          }
+      )
+        (acc.done ++ (if acc.cur == null then [ ] else [ acc.cur ]));
+
+  mergeWaveStrata =
+    compOf: deps: rawStrata:
+    (
+      depSetOf:
+      (res: res.done ++ (if res.cur == null then [ ] else [ res.cur ])) (
+        b.foldl' (waveMergeStep depSetOf) {
+          done = [ ];
+          cur = null;
+          curIds = [ ];
+        } rawStrata
+      )
+    )
+      (
+        b.mapAttrs (_: ds: h.keySet (map (d: toString (compOf.${d.to} or (-1))) ds)) (
+          b.groupBy (d: toString (compOf.${d.from} or (-1))) deps
+        )
+      );
 
   stratifyWith =
     rels: deps: comps:
-    (compOf: {
-      inherit compOf;
-      strata = b.genList (i: classifyComp compOf deps i (b.elemAt comps i)) (b.length comps);
-    })
+    (
+      compOf:
+      (
+        intraByComp:
+        (rawStrata: {
+          inherit compOf;
+          strata = mergeWaveStrata compOf deps rawStrata;
+        })
+          (b.genList (i: classifyComp intraByComp i (b.elemAt comps i)) (b.length comps))
+      )
+        (
+          b.groupBy (d: toString (compOf.${d.from} or (-1))) (
+            b.filter (d: (compOf.${d.from} or (-1)) == (compOf.${d.to} or (-1))) deps
+          )
+        )
+    )
       (compIndexOf comps);
 
   stratify =
@@ -469,7 +545,7 @@ let
       (b.filter (a: !(isExtName ext (b.head a))) (rule.pos or [ ]));
 
   planStratum =
-    ext: compOf: counts: s: rules:
+    ext: compOf: counts: rulesByComp: s:
     (
       sRules:
       (naive: delta: {
@@ -508,18 +584,22 @@ let
             [ ]
         )
     )
-      (b.filter (r: (compOf.${b.head r.head} or (-1)) == s.id) rules);
+      (b.concatMap (cid: rulesByComp.${toString cid} or [ ]) (s.compIds or [ s.id ]));
 
   planProgram =
     ext: counts: rules:
     (
       st:
-      (strata: {
-        inherit (st) compOf;
-        inherit strata;
-        errors = b.concatMap (x: x.errors) strata;
-      })
-        (map (s: planStratum ext st.compOf counts s rules) st.strata)
+      (
+        rulesByComp:
+        (strata: {
+          inherit (st) compOf;
+          inherit strata;
+          errors = b.concatMap (x: x.errors) strata;
+        })
+          (map (planStratum ext st.compOf counts rulesByComp) st.strata)
+      )
+        (b.groupBy (r: toString (st.compOf.${b.head r.head} or (-1))) rules)
     )
       (stratify ext rules);
 in

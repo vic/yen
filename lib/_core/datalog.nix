@@ -336,38 +336,28 @@ let
       };
     }) (execSteps ext db prevDb deltaDb v.steps [ { } ]);
 
-  # Collect genuinely new rows per head relation in a stratum round
+  # Collect genuinely new rows per head relation in a stratum round (O(N) via C++ listToAttrs + groupBy!)
   collectNew =
     db: derivs:
-    b.foldl'
-      (
-        acc: d:
+    (
+      fresh:
+      (deduped: {
+        byRel = b.mapAttrs (_: map (d: d.atom)) (b.groupBy (d: b.head d.atom) deduped);
+        prov = deduped;
+        count = b.length deduped;
+      })
         (
-          rel: ak:
-          if ((db.${rel} or emptyTable).set ? ${ak}) || (acc.seen ? ${ak}) then
-            acc
-          else
-            {
-              seen = acc.seen // {
-                ${ak} = true;
-              };
-              byRel = acc.byRel // {
-                ${rel} = (acc.byRel.${rel} or [ ]) ++ [ d.atom ];
-              };
-              prov = acc.prov ++ [ d ];
-              count = acc.count + 1;
-            }
+          b.attrValues (
+            b.listToAttrs (
+              map (d: {
+                name = k d.atom;
+                value = d;
+              }) fresh
+            )
+          )
         )
-          (b.head d.atom)
-          (k d.atom)
-      )
-      {
-        seen = { };
-        byRel = { };
-        prov = [ ];
-        count = 0;
-      }
-      derivs;
+    )
+      (b.filter (d: !((db.${b.head d.atom} or emptyTable).set ? ${k d.atom})) derivs);
 
   colsByRel = specs: b.mapAttrs (_: xs: map (x: x.cols) xs) (b.groupBy (x: x.rel) specs);
 
@@ -407,14 +397,20 @@ let
 
   runStratifiedWith =
     ext: budget: colMap: stratum: st: fresh0: db1:
-    (
-      st1:
-      if !stratum.recursive || fresh0.count == 0 then
-        st1
-      else
-        semiNaiveLoop ext budget colMap stratum.delta st1
-    )
+    if !stratum.recursive || fresh0.count == 0 then
       {
+        prevDb = st.db;
+        db = db1;
+        deltaDb = { };
+        deltaCount = 0;
+        derived = st.derived + fresh0.count;
+        stage = st.stage + 1;
+        prov = st.prov ++ map (d: d // { inherit (st) stage; }) fresh0.prov;
+        inherit (st) undefined wfsCerts;
+        budgetHit = false;
+      }
+    else
+      semiNaiveLoop ext budget colMap stratum.delta {
         prevDb = st.db;
         db = db1;
         deltaDb = mkDeltaDb colMap fresh0.byRel;
@@ -432,6 +428,8 @@ let
       fresh0:
       if st.derived + fresh0.count > budget then
         st // { budgetHit = true; }
+      else if fresh0.count == 0 then
+        st
       else
         runStratifiedWith ext budget colMap stratum st fresh0 (mergeDbRows colMap st.db fresh0.byRel)
     )
@@ -671,7 +669,7 @@ let
               true = trueAtoms;
               undefined = h.uniqBy k final.undefined;
               false = [ ];
-              holds = a: trueSet ? ${k (atom a)};
+              holds = a: (aN: (final.db.${b.head aN}.set or { }) ? ${k aN}) (atom a);
               isUndefined = a: undefSet ? ${k (atom a)};
             };
             certificate = {

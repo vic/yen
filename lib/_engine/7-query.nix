@@ -25,9 +25,15 @@ let
           parent = if scObj.parent == null then null else redactScopeChain decl scObj.parent;
           up = map (anc: anc.id) scObj.up;
           rup = map (anc: anc.id) scObj.rup;
-          ref = {
-            inherit (scObj.__instRef.__inst) kind name;
-          };
+          ref =
+            if scObj.__instRef ? __inst then
+              {
+                inherit (scObj.__instRef.__inst) kind name;
+              }
+            else
+              {
+                inherit (scObj) kind name;
+              };
         }
       )
         (if kd != null then t.redactTree kd.fields scObj.data else scObj.data)
@@ -186,7 +192,7 @@ let
             if b.isFunction decl.flake then decl.flake (routed.rootSources // { out = rawOut; }) else decl.flake
           else
             rawOut;
-        scopes = map (redactScopeChain decl) tree.scopes;
+        scopes = map (redactScopeChain decl) (tree.scopes ++ act.members);
         inventory = redactedInventory decl tree;
         data = redactedInventory decl tree;
         schema = buildSchema decl;

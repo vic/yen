@@ -77,8 +77,10 @@ let
     else
       null;
 
+  targetReqPred = droppedTargets: tk: if droppedTargets ? ${tk} then "req:${tk}" else "has:${tk}";
+
   compileAspectRules =
-    decl:
+    decl: droppedTargets:
     b.foldl'
       (
         acc: aKey:
@@ -92,10 +94,56 @@ let
                 useRules:
                 (
                   dropSelfRules:
-                  (dropSubRules: {
-                    rules = acc.rules ++ atComp.rules ++ useRules ++ dropSelfRules ++ dropSubRules;
-                    exts = acc.exts // atComp.exts;
-                  })
+                  (
+                    dropSubRules:
+                    (hasRules: {
+                      rules = acc.rules ++ atComp.rules ++ useRules ++ dropSelfRules ++ dropSubRules ++ hasRules;
+                      exts = acc.exts // atComp.exts;
+                    })
+                      (
+                        if droppedTargets ? ${fullKey} then
+                          [
+                            {
+                              head = [
+                                "drop:${fullKey}"
+                                (v "S")
+                              ];
+                              pos = [
+                                [
+                                  "ancestor"
+                                  (v "S")
+                                  (v "Anc")
+                                ]
+                                [
+                                  "dropSub:${fullKey}"
+                                  (v "Anc")
+                                ]
+                              ];
+                              neg = [ ];
+                            }
+                            {
+                              head = [
+                                "has:${fullKey}"
+                                (v "S")
+                              ];
+                              pos = [
+                                [
+                                  "req:${fullKey}"
+                                  (v "S")
+                                ]
+                              ];
+                              neg = [
+                                [
+                                  "drop:${fullKey}"
+                                  (v "S")
+                                ]
+                              ];
+                            }
+                          ]
+                        else
+                          [ ]
+                      )
+                  )
                     (
                       b.concatMap (
                         dr:
@@ -103,14 +151,12 @@ let
                           dk:
                           h.optional (dk != null) {
                             head = [
-                              "droppedSubtree"
-                              dk
+                              "dropSub:${dk}"
                               (v "S")
                             ];
                             pos = [
                               [
-                                "has"
-                                fullKey
+                                "has:${fullKey}"
                                 (v "S")
                               ]
                             ];
@@ -128,14 +174,12 @@ let
                         dk:
                         h.optional (dk != null) {
                           head = [
-                            "dropped"
-                            dk
+                            "drop:${dk}"
                             (v "S")
                           ];
                           pos = [
                             [
-                              "has"
-                              fullKey
+                              "has:${fullKey}"
                               (v "S")
                             ]
                           ];
@@ -153,14 +197,12 @@ let
                       uk:
                       h.optional (uk != null) {
                         head = [
-                          "requested"
-                          uk
+                          (targetReqPred droppedTargets uk)
                           (v "S")
                         ];
                         pos = [
                           [
-                            "has"
-                            fullKey
+                            "has:${fullKey}"
                             (v "S")
                           ]
                         ];
@@ -173,7 +215,7 @@ let
             )
               (
                 if asp.hasExplicitAt then
-                  sc.compile "at_${aKey}" [ "requested" fullKey ] asp.at
+                  sc.compile "at_${aKey}" [ (targetReqPred droppedTargets fullKey) ] asp.at
                 else
                   {
                     rules = [ ];
@@ -202,47 +244,45 @@ let
             a2: roleName:
             (
               roleObj:
-              (comp: {
-                rules =
-                  a2.rules
-                  ++ comp.rules
-                  ++ [
-                    {
-                      head = [
-                        "has"
-                        "arole:${asmName}:${roleName}"
-                        (v "S")
-                      ];
-                      pos = [
-                        [
-                          "roleMatch"
-                          asmName
-                          roleName
+              (
+                rmPred:
+                (comp: {
+                  rules =
+                    a2.rules
+                    ++ comp.rules
+                    ++ [
+                      {
+                        head = [
+                          "has:arole:${asmName}:${roleName}"
                           (v "S")
-                        ]
-                      ];
-                      neg = [ ];
-                    }
-                    {
-                      head = [
-                        "has"
-                        "krole:${asm.kit}:${roleName}"
-                        (v "S")
-                      ];
-                      pos = [
-                        [
-                          "roleMatch"
-                          asmName
-                          roleName
+                        ];
+                        pos = [
+                          [
+                            rmPred
+                            (v "S")
+                          ]
+                        ];
+                        neg = [ ];
+                      }
+                      {
+                        head = [
+                          "has:krole:${asm.kit}:${roleName}"
                           (v "S")
-                        ]
-                      ];
-                      neg = [ ];
-                    }
-                  ];
-                exts = a2.exts // comp.exts;
-              })
-                (sc.compile "role_${asmName}_${roleName}" [ "roleMatch" asmName roleName ] roleObj.at)
+                        ];
+                        pos = [
+                          [
+                            rmPred
+                            (v "S")
+                          ]
+                        ];
+                        neg = [ ];
+                      }
+                    ];
+                  exts = a2.exts // comp.exts;
+                })
+                  (sc.compile "role_${asmName}_${roleName}" [ rmPred ] roleObj.at)
+              )
+                "roleMatch:${asmName}:${roleName}"
             )
               asm.roles.${roleName}
           ) acc (h.names asm.roles)
@@ -269,8 +309,21 @@ let
         subtree = [ ];
       };
 
+  droppedTargetSet =
+    decl: scopes:
+    h.keySet (
+      b.filter (x: x != null) (
+        b.concatLists (
+          h.mapAttrsToList (_: asp: map aspectKeyOf (asp.dropSelf ++ asp.dropSubtree)) decl.aspects
+        )
+        ++ b.concatMap (
+          scObj: (dNorm: map aspectKeyOf (dNorm.self ++ dNorm.subtree)) (normScopeDrop scObj.drop)
+        ) scopes
+      )
+    );
+
   scopeControlFacts =
-    scopes:
+    droppedTargets: scopes:
     b.concatMap (
       scObj:
       (
@@ -280,8 +333,7 @@ let
           (
             uk:
             h.optional (uk != null) [
-              "requested"
-              uk
+              (targetReqPred droppedTargets uk)
               scObj.id
             ]
           )
@@ -292,8 +344,7 @@ let
           (
             dk:
             h.optional (dk != null) [
-              "dropped"
-              dk
+              "drop:${dk}"
               scObj.id
             ]
           )
@@ -304,8 +355,7 @@ let
           (
             dk:
             h.optional (dk != null) [
-              "droppedSubtree"
-              dk
+              "dropSub:${dk}"
               scObj.id
             ]
           )
@@ -315,50 +365,60 @@ let
         (normScopeDrop scObj.drop)
     ) scopes;
 
-  # Core bidirectional activation laws (push + pull + exclude + subtree exclude)
-  activationLaws = [
-    {
+  # Bridge rules `[ "has" fullKey S ] :- [ "has:${fullKey}" S ]` ONLY if user `yen.relations` reads 2-ary `has`!
+  relReadsHas =
+    relRules: b.any (r: b.any (a: b.head a == "has") ((r.pos or [ ]) ++ (r.neg or [ ]))) relRules;
+
+  allHasTargets =
+    decl:
+    map (aKey: "aspect:${aKey}") (h.names decl.aspects)
+    ++ b.concatLists (
+      h.mapAttrsToList (
+        asmName: asm:
+        b.concatMap (rn: [
+          "arole:${asmName}:${rn}"
+          "krole:${asm.kit}:${rn}"
+        ]) (h.names asm.roles)
+      ) decl.assemblies
+    );
+
+  bridgeHasRules =
+    decl:
+    map (tk: {
       head = [
-        "dropped"
-        (v "A")
+        "has"
+        tk
         (v "S")
       ];
       pos = [
         [
-          "ancestor"
+          "has:${tk}"
           (v "S")
-          (v "Anc")
-        ]
-        [
-          "droppedSubtree"
-          (v "A")
-          (v "Anc")
         ]
       ];
       neg = [ ];
-    }
-    {
-      head = [
-        "has"
-        (v "A")
-        (v "S")
-      ];
-      pos = [
-        [
-          "requested"
-          (v "A")
-          (v "S")
-        ]
-      ];
-      neg = [
-        [
-          "dropped"
-          (v "A")
-          (v "S")
-        ]
-      ];
-    }
-  ];
+    }) (h.uniq (allHasTargets decl));
+
+  collectHasFacts =
+    decl: solvedDb:
+    b.concatMap (
+      tk:
+      b.concatMap (
+        row:
+        (sid: [
+          [
+            "has"
+            tk
+            sid
+          ]
+          [
+            "has:${tk}"
+            sid
+          ]
+        ])
+          (b.elemAt row 1)
+      ) (solvedDb."has:${tk}".rows or [ ])
+    ) (h.uniq (allHasTargets decl));
 
   # ── Spawn assembly `_member` scopes from `roleMatch(asm, role, S)` & check cardinality ──
   mkMemberScope =
@@ -411,73 +471,67 @@ let
 
   spawnMembers =
     decl: tree: solvedDb:
-    (
-      matchRows:
-      b.foldl'
+    b.foldl'
+      (
+        acc: asmName:
         (
-          acc: asmName:
-          (
-            asm:
-            b.foldl' (
-              a2: roleName:
+          asm:
+          b.foldl' (
+            a2: roleName:
+            (
+              roleObj:
               (
-                roleObj:
+                matchedIds:
                 (
-                  matchedIds:
-                  (
-                    cnt:
-                    (minErr: maxErr: newMembers: {
-                      members = a2.members ++ newMembers;
-                      errors = a2.errors ++ minErr ++ maxErr;
-                    })
-                      (h.optional (cnt < roleObj.min) (
-                        h.errWith "assembly:${asmName}.${roleName}"
-                          "role `${roleName}` in assembly `${asmName}` requires at least ${toString roleObj.min} scope(s), got ${toString cnt}"
-                          {
-                            code = "role-cardinality";
-                            assembly = asmName;
-                            role = roleName;
-                            inherit (roleObj) min;
-                            got = cnt;
-                            fix = "widen `roles.${roleName}.at` so enough scopes match";
-                          }
-                      ))
-                      (h.optional (roleObj.max != null && cnt > roleObj.max) (
-                        h.errWith "assembly:${asmName}.${roleName}"
-                          "role `${roleName}` in assembly `${asmName}` allows at most ${toString roleObj.max} scope(s), got ${toString cnt}"
-                          {
-                            code = "role-cardinality";
-                            assembly = asmName;
-                            role = roleName;
-                            inherit (roleObj) max;
-                            got = cnt;
-                            fix = "narrow `roles.${roleName}.at` to at most ${toString roleObj.max} scope(s)";
-                          }
-                      ))
-                      (map (sid: mkMemberScope tree.byId.${sid} asm roleObj) matchedIds)
-                  )
-                    (b.length matchedIds)
+                  cnt:
+                  (minErr: maxErr: newMembers: {
+                    members = a2.members ++ newMembers;
+                    errors = a2.errors ++ minErr ++ maxErr;
+                  })
+                    (h.optional (cnt < roleObj.min) (
+                      h.errWith "assembly:${asmName}.${roleName}"
+                        "role `${roleName}` in assembly `${asmName}` requires at least ${toString roleObj.min} scope(s), got ${toString cnt}"
+                        {
+                          code = "role-cardinality";
+                          assembly = asmName;
+                          role = roleName;
+                          inherit (roleObj) min;
+                          got = cnt;
+                          fix = "widen `roles.${roleName}.at` so enough scopes match";
+                        }
+                    ))
+                    (h.optional (roleObj.max != null && cnt > roleObj.max) (
+                      h.errWith "assembly:${asmName}.${roleName}"
+                        "role `${roleName}` in assembly `${asmName}` allows at most ${toString roleObj.max} scope(s), got ${toString cnt}"
+                        {
+                          code = "role-cardinality";
+                          assembly = asmName;
+                          role = roleName;
+                          inherit (roleObj) max;
+                          got = cnt;
+                          fix = "narrow `roles.${roleName}.at` to at most ${toString roleObj.max} scope(s)";
+                        }
+                    ))
+                    (map (sid: mkMemberScope tree.byId.${sid} asm roleObj) matchedIds)
                 )
-                  (
-                    b.sort (x: y: x < y) (
-                      map (row: b.elemAt row 3) (
-                        b.filter (row: b.elemAt row 1 == asmName && b.elemAt row 2 == roleName) matchRows
-                      )
-                    )
-                  )
+                  (b.length matchedIds)
               )
-                asm.roles.${roleName}
-            ) acc (h.names asm.roles)
-          )
-            decl.assemblies.${asmName}
+                (
+                  b.sort (x: y: x < y) (
+                    map (row: b.elemAt row 1) (solvedDb."roleMatch:${asmName}:${roleName}".rows or [ ])
+                  )
+                )
+            )
+              asm.roles.${roleName}
+          ) acc (h.names asm.roles)
         )
-        {
-          members = [ ];
-          errors = [ ];
-        }
-        (h.names decl.assemblies)
-    )
-      (solvedDb.roleMatch or { rows = [ ]; }).rows;
+          decl.assemblies.${asmName}
+      )
+      {
+        members = [ ];
+        errors = [ ];
+      }
+      (h.names decl.assemblies);
 
   memberFacts =
     members:
@@ -663,17 +717,48 @@ let
       )
         "aspect:${aKey}";
 
+  compileSinkAtRules =
+    decl:
+    b.foldl'
+      (
+        acc: kKey:
+        (
+          kd:
+          b.foldl' (
+            a2: sn:
+            (
+              sDecl:
+              if !(sDecl ? at) then
+                a2
+              else
+                (comp: {
+                  rules = a2.rules ++ comp.rules;
+                  exts = a2.exts // comp.exts;
+                })
+                  (sc.compile "sinkat_${kKey}_${sn}" [ "sinkAt:${kKey}:${sn}" ] sDecl.at)
+            )
+              kd.sinks.${sn}
+          ) acc (h.names (kd.sinks or { }))
+        )
+          decl.kinds.${kKey}
+      )
+      {
+        rules = [ ];
+        exts = { };
+      }
+      (h.names decl.kinds);
+
   # ── Main Stage 4 activation entrypoint ──
   activate =
     decl: tree:
     (
-      aspCompiled: asmCompiled: relRules:
+      aspCompiled: asmCompiled: sinkCompiled: relRules:
       (
         allRules: allExts: allFacts:
         (
           solved:
           (
-            hasRows:
+            hasFacts:
             (
               activeMap: activeByScope:
               (
@@ -683,7 +768,11 @@ let
                   (
                     settingsRes:
                     (undefList: {
-                      inherit solved allScopes;
+                      inherit
+                        solved
+                        allScopes
+                        hasFacts
+                        ;
                       inherit (membersRes) members;
                       byId =
                         tree.byId
@@ -715,16 +804,15 @@ let
                           whyNot = d.whyNot solved.rules solved.model targetAtom;
                         })
                           [
-                            "has"
-                            (d2.hasTargetKey aspRef)
+                            "has:${d2.hasTargetKey aspRef}"
                             (if h.isScope scopeRef then scopeRef.__scope.id else toString scopeRef)
                           ];
                     })
                       (
                         map (a: {
-                          aspect = b.elemAt a 1;
-                          scope = b.elemAt a 2;
-                        }) (b.filter (a: b.head a == "has") solved.model.undefined)
+                          aspect = b.substring 4 (b.stringLength (b.head a) - 4) (b.head a);
+                          scope = b.elemAt a 1;
+                        }) (b.filter (a: h.hasPrefix "has:" (b.head a)) solved.model.undefined)
                       )
                   )
                     (
@@ -748,8 +836,7 @@ let
                 h.genAttrs (map (x: x.id) tree.scopes) (
                   sid:
                   solved.model.holds [
-                    "has"
-                    "aspect:${aKey}"
+                    "has:aspect:${aKey}"
                     sid
                   ]
                 )
@@ -760,27 +847,33 @@ let
                   b.filter (
                     aKey:
                     solved.model.holds [
-                      "has"
-                      "aspect:${aKey}"
+                      "has:aspect:${aKey}"
                       sid
                     ]
                   ) (h.names decl.aspects)
                 )
               )
           )
-            (solved.db.has or { rows = [ ]; }).rows
+            (collectHasFacts decl solved.db)
         )
           (d.solveProgramWith { ext = allExts; } allRules allFacts)
       )
-        (activationLaws ++ relRules ++ aspCompiled.rules ++ asmCompiled.rules)
+        (
+          aspCompiled.rules
+          ++ asmCompiled.rules
+          ++ sinkCompiled.rules
+          ++ relRules
+          ++ (if relReadsHas relRules then bridgeHasRules decl else [ ])
+        )
         (b.mapAttrs (
           _: fn: ts:
           fn (tree.scopeView.${b.elemAt ts 0} or (b.elemAt ts 0)) == true
-        ) (aspCompiled.exts // asmCompiled.exts))
-        (tree.edbFacts ++ scopeControlFacts tree.scopes)
+        ) (aspCompiled.exts // asmCompiled.exts // sinkCompiled.exts))
+        (tree.edbFacts ++ scopeControlFacts (droppedTargetSet decl tree.scopes) tree.scopes)
     )
-      (compileAspectRules decl)
+      (compileAspectRules decl (droppedTargetSet decl tree.scopes))
       (compileAssemblyRoleRules decl)
+      (compileSinkAtRules decl)
       (compileAllRelations decl.relations);
 in
 {

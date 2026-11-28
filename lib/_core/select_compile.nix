@@ -654,8 +654,7 @@ let
       // {
         pos = [
           [
-            "has"
-            "aspect:${h.renderKind node.path}"
+            "has:aspect:${h.renderKind node.path}"
             curV
           ]
         ];
@@ -665,8 +664,7 @@ let
       // {
         pos = [
           [
-            "has"
-            "krole:${node.kit}:${node.role}"
+            "has:krole:${node.kit}:${node.role}"
             curV
           ]
         ];
@@ -676,8 +674,7 @@ let
       // {
         pos = [
           [
-            "has"
-            "arole:${node.assembly}:${node.role}"
+            "has:arole:${node.assembly}:${node.role}"
             curV
           ]
         ];

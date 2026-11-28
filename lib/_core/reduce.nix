@@ -429,7 +429,9 @@ let
       e.value
     else
       {
-        key = "${e.origin}#${toString (e.multiIdx or 0)}@${e.from}";
+        key = "${e.origin}${
+          if (e.sink or "") == "" then "" else ":${e.sink}"
+        }#${toString (e.multiIdx or 0)}@${e.from}";
         imports = [ e.value ];
       };
 

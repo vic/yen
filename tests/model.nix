@@ -128,6 +128,50 @@ let
       yen.kinds.b.extends = yen.kinds.a;
     }
   );
+
+  # Regression: extends deep-merges sink maps (preserves parent `reduce`), `scope.parent.<field>` works,
+  # and `types.any` / `outPath` / `legacyPackages` blobs are never forced during EDB/trie walks!
+  realWorldRegressions = yen.eval (
+    {
+      yen,
+      types,
+      reduce,
+      ...
+    }:
+    {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.place = {
+        fields = {
+          tag = types.str;
+          channel = types.any;
+        };
+        sinks.items = {
+          reduce = reduce.list;
+          allowOrphan = true;
+        };
+      };
+      yen.kinds.host = {
+        extends = yen.kinds.place;
+        spawns.user = _: yen.user;
+        # Adds `into.out` ONLY — must preserve inherited `reduce = reduce.list`!
+        sinks.items.into.out = { host, items, ... }: { items.${host.name} = items; };
+      };
+      yen.kinds.user = { };
+      yen.host.web = {
+        tag = "prod-web";
+        channel = {
+          outPath = "/nix/store/fake-nixpkgs";
+          legacyPackages.x86_64-linux.boom = b.head [ ];
+          ok = 42;
+        };
+      };
+      yen.user.vic = { };
+      yen.aspects.read-parent = {
+        at = yen.kinds.user;
+        items = { scope, ... }: "${scope.parent.tag}:${toString scope.parent.channel.ok}";
+      };
+    }
+  );
 in
 {
   fleet-ok = yes fleet.ok;
@@ -143,4 +187,6 @@ in
   spawn-stratification-caught = yes (hasCode badStrat "spawn-stratification");
   two-answers-caught = yes (hasCode twoAns "two-answers");
   extends-cycle-caught = yes (hasCode badExtends "extends-cycle");
+  extends-sink-deep-merge-and-parent-view = eq realWorldRegressions.out.items.web [ "prod-web:42" ];
+  opaque-any-blob-never-forced = yes realWorldRegressions.ok;
 }
