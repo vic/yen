@@ -2,6 +2,8 @@
 {
   yen,
   yenPkg,
+  std,
+  agent,
   ...
 }:
 let
@@ -12,6 +14,39 @@ let
     ./_files/hero.nix
     ./_files/_bad-env.nix
   ];
+  kitsRes = yenPkg.eval [
+    std.modules.all
+    std.kits.sshd
+    std.kits.borg
+    std.kits.postgres
+    std.kits.wireguard
+    std.kits.monitoring
+    std.kits.homelab
+    ./_files/_kits.nix
+  ];
+  webOnlyGrant = agent.grants.grant {
+    scopes = [
+      {
+        __inst = {
+          kind = [ "host" ];
+          name = "web";
+        };
+      }
+    ];
+    sinks = [
+      {
+        __sink = {
+          kind = [ "host" ];
+          name = "firewall";
+        };
+      }
+    ];
+  };
+  mcpRefused = agent.stage.stage {
+    base = [ ./_files/hero.nix ];
+    change = [ ./_files/_bad-agent.nix ];
+    grant = webOnlyGrant;
+  };
 in
 {
   yen.page.index = {
@@ -52,10 +87,22 @@ in
         && heroRes.out.firewall.pg == [ 5432 ];
       hero-verify-refused =
         !badVerify.ok && b.any (v: v.invariant == "db-same-env") badVerify.check.violations;
+      hero-kits-assemblies =
+        kitsRes.ok
+        && b.elem 22 kitsRes.out.ports.nas
+        && b.elem 5432 kitsRes.out.ports.nas
+        && b.elem 51820 kitsRes.out.ports.nas
+        && b.elem "/var/lib/postgresql" kitsRes.out.persist.nas
+        && b.elem 22 kitsRes.out.ports.worker
+        && b.elem 51820 kitsRes.out.ports.worker;
       hero-k8s-and-tf =
         heroRes.out.k8s.api.kind == "Deployment"
         && heroRes.out.k8s.api.spec.replicas == 3
         && heroRes.out.tf.resource.aws_security_group.api.ingress.from_port == 443;
+      hero-mcp-agent-refused =
+        !mcpRefused.ok
+        && b.elem "grant-denied" mcpRefused.reasons
+        && b.elem "law-change" mcpRefused.reasons;
     };
     body = ''
       ## About
@@ -72,21 +119,21 @@ in
 
       <Features>
 
-        <Feature icon="proof" title='${d.tupuHtml}-inspired fleet verification'>
+        <Feature icon="proof" href="/datalog/invariants-and-proofs/" title='${d.tupuHtml}-inspired fleet verification'>
           Write whole-fleet rules in pure Nix with no string syntax.
           Broken topologies fail closed before `nixos-rebuild` or `kubectl` ever runs.
         </Feature>
 
-        <Feature icon="related" title='${d.cyclejsHtml} reactive sinks'>
+        <Feature icon="related" href="/behavior/bidirectional-composition/" title='${d.cyclejsHtml} reactive sinks'>
           Users request host services upward and react to host state downward.
           Standalone homes stay walled so OS settings never leak across boundaries.
         </Feature>
 
-        <Feature icon="platforms" title="NixOS, Home Manager and beyond">
+        <Feature icon="platforms" href="/std/machines-and-targets/" title="NixOS, Home Manager and beyond">
           Drive NixOS hosts, macOS machines, Home Manager profiles, Kubernetes Deployments, and Terraform JSON from one shared inventory.
         </Feature>
 
-        <Feature icon="law" title="Typed refs and safe agent staging">
+        <Feature icon="law" href="/migrate/agent-governance/" title="Typed refs and safe agent staging">
           Replace fragile string tags with checked Nix references.
           Stage automated edits under capability grants and trust floors before merging.
         </Feature>

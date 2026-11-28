@@ -1,19 +1,24 @@
 ---
-// One feature: a neon glyph in a tile, an HTML-capable title, and a short description.
+// One feature: a neon glyph in a tile, an HTML-capable title, description, and full-card link.
 import Glyph, { type GlyphName } from './Glyph.astro';
 
 interface Props {
 	icon: GlyphName;
 	title: string;
+	href: string;
 }
 
-const { icon, title } = Astro.props;
+const { icon, title, href } = Astro.props;
 ---
 
 <article class="feature">
 	<span class="tile"><Glyph name={icon} tone="neon" size="1.5rem" /></span>
 	<h3 set:html={title} />
 	<div class="body"><slot /></div>
+	<a class="more" href={href}>
+		Learn more
+		<Glyph name="arrow" class="arrow" size="0.95rem" />
+	</a>
 </article>
 
 <style>
@@ -53,6 +58,11 @@ const { icon, title } = Astro.props;
 		box-shadow: 0 12px 32px -16px color-mix(in srgb, var(--sl-color-accent) 55%, transparent);
 	}
 
+	.feature:has(.more:focus-visible) {
+		outline: 2px solid var(--sl-color-accent);
+		outline-offset: 2px;
+	}
+
 	.tile {
 		display: grid;
 		place-items: center;
@@ -72,6 +82,12 @@ const { icon, title } = Astro.props;
 		color: var(--sl-color-white);
 	}
 
+	/* Keep external links inside card titles (Tupu, Cycle.js) clickable above the stretched card link */
+	h3 :global(a) {
+		position: relative;
+		z-index: 2;
+	}
+
 	.body,
 	.body :global(p) {
 		margin: 0;
@@ -81,6 +97,8 @@ const { icon, title } = Astro.props;
 	}
 
 	.body :global(a) {
+		position: relative;
+		z-index: 2;
 		color: var(--yen-cyan);
 		text-decoration: underline;
 		text-decoration-thickness: 1px;
@@ -92,9 +110,47 @@ const { icon, title } = Astro.props;
 		color: var(--sl-color-accent-high);
 	}
 
+	.more {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		margin-top: auto;
+		padding-top: 0.35rem;
+		font-family: var(--font-victor-mono);
+		font-size: 0.8rem;
+		font-weight: 600;
+		color: var(--yen-cyan);
+		text-decoration: none;
+	}
+
+	.more::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: 1;
+	}
+
+	.more :global(.arrow) {
+		transition: transform 0.2s ease;
+	}
+
+	.feature:hover .more {
+		color: var(--sl-color-accent-high);
+	}
+
+	.feature:hover .more :global(.arrow) {
+		transform: translateX(3px);
+	}
+
+	.more:focus-visible {
+		outline: none;
+	}
+
 	@media (prefers-reduced-motion: reduce) {
 		.feature,
-		.feature:hover {
+		.feature:hover,
+		.more :global(.arrow),
+		.feature:hover .more :global(.arrow) {
 			transition: none;
 			transform: none;
 		}
