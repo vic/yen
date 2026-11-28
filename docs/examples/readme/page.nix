@@ -55,6 +55,7 @@ in
     title = "Yen";
     section = yen.section.project;
     target = "README.md";
+    readmeOnly = true;
     order = 1;
     summary = "Pure-Nix reactive Datalog and Cycle.js configuration framework with zero dependencies.";
     checks = {

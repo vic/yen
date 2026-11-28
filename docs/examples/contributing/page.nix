@@ -61,10 +61,10 @@
       nix eval --json ".?dir=docs#tests.summary"
       ```
 
-      5. Regenerate `README.md` and `CONTRIBUTING.md` whenever `docs/examples/{readme,contributing}/page.nix` changes:
+      5. Regenerate committed docs, workflows, and issue templates whenever `docs/` changes:
 
       ```sh
-      nix run ".?dir=docs#write-docs"
+      nix run ./docs#write-files
       ```
 
       ## Pull requests

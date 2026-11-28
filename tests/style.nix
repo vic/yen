@@ -14,7 +14,10 @@ let
         b.mapAttrs (
           name: kind:
           if kind == "directory" then
-            nixFilesIn "${rel}/${name}" (dir + "/${name}")
+            if name == "node_modules" || name == "dist" || name == ".astro" then
+              [ ]
+            else
+              nixFilesIn "${rel}/${name}" (dir + "/${name}")
           else if b.match ".*\\.nix" name != null then
             [
               {
@@ -35,7 +38,9 @@ let
   docsFiles = if b.pathExists ../docs then nixFilesIn "docs" ../docs else [ ];
   templateFiles = if b.pathExists ../templates then nixFilesIn "templates" ../templates else [ ];
 
-  isEntrypoint = p: p == "tests/_run.nix" || b.match ".*/(flake|default)\\.nix" p != null;
+  isEntrypoint =
+    p:
+    p == "tests/_run.nix" || p == "docs/issue/eval.nix" || b.match ".*/(flake|default)\\.nix" p != null;
 
   linesOf = text: b.filter b.isString (b.split "\n" text);
   stripIndented =

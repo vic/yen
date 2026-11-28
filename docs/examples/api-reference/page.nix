@@ -36,7 +36,34 @@ let
     "datalog"
   ];
 
-  renderedList = b.concatStringsSep "\n" (map (d: "- `${d}`") docLines);
+  escapeMdxOutsideTicks =
+    s:
+    (
+      parts:
+      b.concatStringsSep "`" (
+        b.genList (
+          i:
+          if i / 2 * 2 == i then
+            b.replaceStrings [ "<" "{" ] [ "&lt;" "&#123;" ] (b.elemAt parts i)
+          else
+            b.elemAt parts i
+        ) (b.length parts)
+      )
+    )
+      (b.filter b.isString (b.split "`" s));
+
+  formatDoc =
+    d:
+    (
+      m:
+      if m != null then
+        "- `${b.elemAt m 0}` — ${escapeMdxOutsideTicks (b.elemAt m 1)}"
+      else
+        "- `` ${d} ``"
+    )
+      (b.match "(.*) -- (.*)" d);
+
+  renderedList = b.concatStringsSep "\n" (map formatDoc docLines);
 in
 {
   yen.page.api-reference = {

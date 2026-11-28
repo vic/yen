@@ -25,6 +25,8 @@ in
 {
   inherit fleet;
   pages = fleet.out.pages or { };
+  repoFiles = fleet.out.repoFiles or { };
+  siteFiles = fleet.out.siteFiles or { };
   tests = {
     inherit assertions failed;
     summary = {
