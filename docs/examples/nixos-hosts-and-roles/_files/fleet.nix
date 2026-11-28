@@ -5,7 +5,7 @@
   ...
 }:
 {
-  # Ref-typed hardware & form kinds (never strings)
+  # Ref-typed hardware & form kinds (never string tags)
   yen.kinds.form = { };
   yen.form.laptop = { };
   yen.form.server = { };
@@ -21,12 +21,12 @@
       arch = types.opt yen.kinds.arch yen.arch.x86_64;
       gui = types.opt types.bool false;
     };
-    sinks.features = {
-      reduce = reduce.set;
+    sinks.nixos = {
+      reduce = reduce.merge;
       into.out =
-        { host, features, ... }:
+        { host, nixos, ... }:
         {
-          hosts.${host.name} = features;
+          nixos.${host.name} = nixos;
         };
     };
   };

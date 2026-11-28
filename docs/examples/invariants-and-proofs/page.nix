@@ -94,7 +94,7 @@ in
 
       ## Zero cost when unused
 
-      If a fleet declares no `yen.invariants`, Stage 6 skips invariant solving completely with zero overhead.
+      If a fleet declares no `yen.invariants`, Yen skips invariant checking completely with zero overhead.
 
       ## Proof exploration and certificates
 

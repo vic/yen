@@ -7,12 +7,12 @@
 {
   yen.kinds.host = {
     fields.addr = types.str;
-    sinks.tags = {
-      reduce = reduce.set;
+    sinks.nixos = {
+      reduce = reduce.merge;
       into.out =
-        { host, tags, ... }:
+        { host, nixos, ... }:
         {
-          tags.${host.name} = tags;
+          nixos.${host.name} = nixos;
         };
     };
   };

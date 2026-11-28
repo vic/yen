@@ -6,11 +6,20 @@
   # Matches BOTH `host` and `mac`, and `{ machine, ... }:` fills automatically
   yen.aspects.all-machines = {
     at = yen.kinds.machine;
-    tags = { machine, ... }: machine.label;
+    os =
+      { machine, ... }:
+      {
+        networking.hostName = machine.fqdn;
+        time.timeZone = "UTC";
+      };
   };
 
+  # Real NVIDIA driver config driven purely by the ref `yen.gpu.nvidia`
   yen.aspects.nvidia-driver = {
-    at = yen.kinds.machine.where { gpu = yen.gpu.nvidia; };
-    tags = "nvidia";
+    at = yen.kinds.host.where { gpu = yen.gpu.nvidia; };
+    os = {
+      hardware.nvidia.open = true;
+      services.xserver.videoDrivers = [ "nvidia" ];
+    };
   };
 }

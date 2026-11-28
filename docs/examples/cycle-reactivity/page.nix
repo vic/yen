@@ -1,4 +1,4 @@
-# Behavior: Cycle.js reactive fixpoint (`sources -> sinks`, Tree Driver, `yen.cycle.*` middleware).
+# Behavior: Cycle.js reactive interception — redirect guest NixOS into containers and shift ports with `yen.cycle`.
 {
   yen,
   yenPkg,
@@ -14,31 +14,33 @@ in
     section = yen.section.behavior;
     target = "docs/cycle-reactivity.md";
     order = 30;
-    summary = "Write aspects as `sources -> sinks` components and intercept tree requests and sink emissions with `yen.cycle`.";
+    summary = "Reuse NixOS aspects inside containers with `cycle.redirect` and transform ports or tree queries with `yen.cycle`.";
     checks = {
       eval-ok = res.ok;
-      port-shifted = res.out.ports.web == [ 9080 ];
-      audit-recorded = res.out.audit.web == [ "observed:8080" ];
+      guest-redirected-to-container = res.out.containers.srv.api.config.services.caddy.enable;
+      host-nixos-untouched = !(res.out ? nixos);
+      port-shifted = res.out.firewallPorts.srv == [ 9080 ];
     };
     body = ''
-      Yen borrows its dataflow model from ${d.cyclejs}.
-      Every aspect is a pure function `sources -> sinks` running inside one lazy fixpoint.
-      Data flows **outward through sinks** and **inward through read-only sources** (`scope`, ancestor kinds, `sinks`, `settings`, and `tree`).
+      In ${d.cyclejs}, components take read-only `sources` and return outgoing `sinks`, and middleware wraps either side cleanly.
+      Yen applies that exact idea to Nix configuration.
+
+      Write an ordinary `nixos` aspect once.
+      Attach `cycle.redirect` on `yen.kinds.guest` so any `nixos` module inside a container lands under `containers.<guest>.config` on the host instead.
+      You can also wrap one aspect with `cycle.isolateSink` to shift ports (for example staging `+1000`) without copying the aspect.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
-      Here, `app` emits `sources.host.port`, while `wrap` intercepts that outgoing stream to record an audit log and shift the port by `+1000`:
-
       ${d.file ./_files/middleware.nix "modules/middleware.nix"}
 
-      Evaluating both files produces:
+      Evaluating both files redirects `caddy` cleanly into `containers.srv.api.config` and opens port `9080` on `srv`:
 
       ${d.value res.out}
 
-      ## Reading the tree explicitly (`tree.select`)
+      ## Querying sibling hosts via `tree.select`
 
-      To query other scopes (children, siblings, or all instances of a kind), declare requests in the `tree` key.
-      Then read the answers through `sources.tree.select`:
+      When a `cycle` aspect needs facts from other hosts (such as `knownHosts` or WireGuard peers), declare the request under `tree`.
+      Then read the answer via `sources.tree.select`:
 
       ${d.nix ''
         cycle = { tree, ... }: {
@@ -47,45 +49,39 @@ in
         };
       ''}
 
-      Every tree read is recorded in `result.graph.reads`, so `result.impact` tracks cross-host dependencies accurately.
-
-      ## Built-in ${d.cyclejs} middleware (`yen.cycle`)
+      ## Practical ${d.cyclejs} middleware (`yen.cycle`)
 
       ${d.table
-        [ "Combinator" "What it intercepts" ]
+        [ "Combinator" "What config pattern it unlocks" ]
         [
           [
-            "`cycle.wrap { before?; after?; afterWith?; boundary?; }`"
-            "Transform incoming sources, outgoing sinks, or upward kind boundaries"
-          ]
-          [
-            "`cycle.compose [ m1 m2 ... ]`"
-            "Compose middlewares outer-to-inner"
-          ]
-          [
-            "`cycle.interceptTree { onRequest?; onResponse?; }`"
-            "Rewrite or filter Tree Driver requests and responses"
-          ]
-          [
-            "`cycle.isolateSource` / `cycle.isolateSink`"
-            "Transform one incoming source or one outgoing sink"
-          ]
-          [
             "`cycle.redirect fromSink toSink fn`"
-            "Reroute emissions from one sink to another"
+            "Reroute guest `nixos` modules into host `containers` or `microvms`"
+          ]
+          [
+            "`cycle.isolateSink sinkRef fn`"
+            "Shift ports, namespace prefixes, or inject overrides on one aspect"
           ]
           [
             "`cycle.filterSink sinkRef pred`"
-            "Drop sink emissions that fail a predicate"
+            "Drop unwanted emissions from an untrusted or third-party aspect"
           ]
           [
-            "`cycle.wall [ SinkRef ... ]` / `cycle.onBoundary fn`"
-            "Control which sinks may cross a kind boundary upward"
+            "`cycle.interceptTree { onRequest?; onResponse?; }`"
+            "Scope a multi-tenant aspect so it only sees hosts in its own cluster"
+          ]
+          [
+            "`cycle.wall [ SinkRef ... ]` / `cycle.onBoundary`"
+            "Block OS settings from leaking out of standalone Home Manager subtrees"
+          ]
+          [
+            "`cycle.wrap` / `cycle.compose`"
+            "Build and chain your own source/sink middleware"
           ]
         ]
       }
 
-      Next, see how parents and children talk in both directions in [Bidirectional Composition & Walls](/behavior/bidirectional-composition/).
+      Next, see users and hosts talk in both directions in [Bidirectional Composition & Walls](/behavior/bidirectional-composition/).
     '';
   };
 }

@@ -1,0 +1,155 @@
+---
+// Stacked reading list showcasing practical Yen superpowers.
+import Glyph from './Glyph.astro';
+
+const entries = [
+	{
+		tag: 'NixOS + HM',
+		href: '/recipes/system-and-home/',
+		title: 'System, users, homes and osConfig',
+		line: 'Configure a NixOS host, embedded users, and walled standalone homes from one feature.',
+	},
+	{
+		tag: 'Verification',
+		href: '/datalog/invariants-and-proofs/',
+		title: 'Whole-fleet Datalog invariants',
+		line: 'Catch duplicate IPs, cross-env database leaks, and missing backups before nixos-rebuild runs.',
+	},
+	{
+		tag: 'Reactivity',
+		href: '/behavior/bidirectional-composition/',
+		title: 'Bidirectional sinks and walls',
+		line: 'Users request host daemons upward and react to host state downward, while standalone homes stay isolated.',
+	},
+	{
+		tag: 'Beyond NixOS',
+		href: '/std/machines-and-targets/',
+		title: 'NixOS, Darwin, Kubernetes and Terraform',
+		line: 'Drive Linux hosts, macOS machines, Kubernetes Deployments, and Terraform security groups from one model.',
+	},
+	{
+		tag: 'Kits',
+		href: '/std/standard-kits/',
+		title: 'Composable multi-host kits',
+		line: 'Wire SSH, Borg, PostgreSQL, WireGuard, monitoring, Disko, and Facter across hosts in one assembly.',
+	},
+	{
+		tag: 'Agents',
+		href: '/migrate/agent-governance/',
+		title: 'Safe change staging for agents',
+		line: 'Stage proposed edits under ref-typed scope grants, trust floors, and law-change protection.',
+	},
+];
+---
+
+<ul class="explore not-content">
+	{
+		entries.map((e) => (
+			<li>
+				<a href={e.href}>
+					<span class="tag">{e.tag}</span>
+					<span class="text">
+						<span class="title">{e.title}</span>
+						<span class="line">{e.line}</span>
+					</span>
+					<Glyph name="arrow" class="arrow" size="1rem" />
+				</a>
+			</li>
+		))
+	}
+</ul>
+<a class="all not-content" href="/start/overview/">Read the docs from the start <Glyph name="arrow" size="0.95rem" /></a>
+
+<style>
+	.explore {
+		list-style: none;
+		margin: 1.5rem 0 0;
+		padding: 0;
+		border-top: 1px solid var(--sl-color-hairline);
+	}
+
+	li {
+		border-bottom: 1px solid var(--sl-color-hairline);
+	}
+
+	li a {
+		display: grid;
+		grid-template-columns: 8.5rem 1fr auto;
+		align-items: baseline;
+		gap: 1rem;
+		padding: 1rem 0.5rem;
+		text-decoration: none;
+		color: inherit;
+		transition: background 0.2s ease;
+	}
+
+	li a:hover {
+		background: color-mix(in srgb, var(--sl-color-accent) 6%, transparent);
+	}
+
+	.tag {
+		font-family: var(--font-victor-mono);
+		font-size: 0.75rem;
+		text-transform: uppercase;
+		letter-spacing: 0.08em;
+		color: var(--sl-color-accent-high);
+	}
+
+	.text {
+		display: flex;
+		flex-direction: column;
+		gap: 0.2rem;
+	}
+
+	.title {
+		font-family: var(--font-victor-mono);
+		font-size: 1.05rem;
+		font-weight: 600;
+		color: var(--sl-color-white);
+	}
+
+	.line {
+		font-family: var(--font-jetbrains-mono);
+		font-size: 0.85rem;
+		line-height: 1.6;
+		color: var(--sl-color-gray-2);
+	}
+
+	li a :global(.arrow) {
+		align-self: center;
+		color: var(--sl-color-gray-4);
+		transition:
+			transform 0.2s ease,
+			color 0.2s ease;
+	}
+
+	li a:hover :global(.arrow) {
+		color: var(--yen-cyan);
+		transform: translateX(4px);
+	}
+
+	.all {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		margin-top: 1rem;
+		font-family: var(--font-victor-mono);
+		font-size: 0.9rem;
+		color: var(--yen-cyan);
+		text-decoration: none;
+	}
+
+	.all:hover {
+		color: var(--sl-color-accent-high);
+	}
+
+	@media (max-width: 40rem) {
+		li a {
+			grid-template-columns: 1fr auto;
+		}
+
+		.tag {
+			grid-column: 1 / -1;
+		}
+	}
+</style>

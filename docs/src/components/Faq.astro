@@ -1,0 +1,134 @@
+---
+// Frequently asked questions accordion.
+import Glyph from './Glyph.astro';
+
+const items = [
+	{
+		q: 'Do I have to rewrite my whole NixOS config to try Yen?',
+		a: 'No. Start with a check-only file that verifies your hosts and IPs in CI, or import result.targets.host.<name>.module right into your existing nixosSystem call.',
+		href: '/migrate/from-nixos-and-flakes/',
+	},
+	{
+		q: 'Is Yen only for NixOS and Home Manager?',
+		a: 'No. Yen has zero NixOS dependencies. The same fleet model builds nix-darwin machines, microVMs, Kubernetes Deployments, Terraform JSON, and CI workflows under one set of checks.',
+		href: '/std/machines-and-targets/',
+	},
+	{
+		q: 'Why does Yen forbid string tags?',
+		a: 'String tags fail silently when you mistype them. Declaring a data kind such as yen.gpu.nvidia makes every reference checked at eval time with typo suggestions.',
+		href: '/model/kinds-and-extends/',
+	},
+	{
+		q: 'Why use Datalog for selectors and verification?',
+		a: 'Every at selector and fleet invariant runs in one pure-Nix solver. It finishes deterministically, derives reverse links like at.targetOf, and refuses broken fleets before deployment.',
+		href: '/datalog/invariants-and-proofs/',
+	},
+	{
+		q: 'Do I need flakes or import-tree?',
+		a: 'Neither. Pass ./modules straight to yen.mkFlake in a flake, or to yen.eval in plain default.nix. Yen walks every *.nix file and skips _-prefixed paths automatically.',
+		href: '/start/project-layout/',
+	},
+	{
+		q: 'How does Yen keep AI agent edits safe?',
+		a: 'The zero-dependency agent sub-flake stages proposed edits against your base fleet, enforcing ref-typed scope grants, trust floors, and blocking unauthorized edits to your invariants.',
+		href: '/migrate/agent-governance/',
+	},
+];
+---
+
+<div class="faq not-content">
+	{
+		items.map(({ q, a, href }) => (
+			<details name="faq">
+				<summary>
+					<span>{q}</span>
+					<Glyph name="chevron" class="caret" size="1.1rem" />
+				</summary>
+				<p>
+					{a} <a href={href}>Read more</a>
+				</p>
+			</details>
+		))
+	}
+</div>
+
+<style>
+	.faq {
+		margin-top: 1.5rem;
+		border-top: 1px solid var(--sl-color-hairline);
+		interpolate-size: allow-keywords;
+	}
+
+	details {
+		border-bottom: 1px solid var(--sl-color-hairline);
+	}
+
+	summary {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+		padding: 1.1rem 0.5rem;
+		cursor: pointer;
+		list-style: none;
+		font-family: var(--font-victor-mono);
+		font-size: 1.05rem;
+		font-weight: 600;
+		color: var(--sl-color-white);
+	}
+
+	summary::-webkit-details-marker {
+		display: none;
+	}
+
+	summary:hover {
+		color: var(--sl-color-accent-high);
+	}
+
+	summary:focus-visible {
+		outline: 2px solid var(--sl-color-accent);
+		outline-offset: -2px;
+	}
+
+	summary :global(.caret) {
+		color: var(--sl-color-gray-3);
+		transition: transform 0.2s ease;
+	}
+
+	details[open] summary :global(.caret) {
+		transform: rotate(90deg);
+		color: var(--sl-color-accent);
+	}
+
+	details::details-content {
+		block-size: 0;
+		overflow-y: clip;
+		transition:
+			block-size 0.3s ease,
+			content-visibility 0.3s allow-discrete;
+	}
+
+	details[open]::details-content {
+		block-size: auto;
+	}
+
+	p {
+		margin: 0;
+		padding: 0 0.5rem 1.25rem;
+		max-width: 62ch;
+		font-size: 0.9rem;
+		line-height: 1.75;
+		color: var(--sl-color-gray-2);
+	}
+
+	p a {
+		color: var(--yen-cyan);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		summary :global(.caret),
+		details::details-content {
+			transition: none;
+		}
+	}
+</style>

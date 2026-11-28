@@ -11,6 +11,18 @@ let
 
   starlightImports = "import { Aside, Badge, Card, CardGrid, FileTree, LinkButton, LinkCard, Steps, TabItem, Tabs } from '@astrojs/starlight/components';";
 
+  indexImports = b.concatStringsSep "\n" [
+    starlightImports
+    "import Features from '../../components/Features.astro';"
+    "import Feature from '../../components/Feature.astro';"
+    "import Ladder from '../../components/Ladder.astro';"
+    "import Rung from '../../components/Rung.astro';"
+    "import Explore from '../../components/Explore.astro';"
+    "import GetInvolved from '../../components/GetInvolved.astro';"
+    "import Sponsors from '../../components/Sponsors.astro';"
+    "import Faq from '../../components/Faq.astro';"
+  ];
+
   spaces = n: b.concatStringsSep "" (b.genList (_: " ") n);
 
   dropTrailingNewline =
@@ -98,7 +110,11 @@ let
       )
     }\n---";
 
-  renderMdx = page: "${frontmatterOf page}\n\n${starlightImports}\n\n${page.body}\n";
+  renderMdx =
+    page:
+    "${frontmatterOf page}\n\n${
+      if page.route == "index" then indexImports else starlightImports
+    }\n\n${page.body}\n";
 
   isRepoDoc = target: target == "README.md" || target == "CONTRIBUTING.md";
 

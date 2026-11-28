@@ -1,11 +1,10 @@
-# Recipes: Many hosts, one base, and data-driven roles with zero string tags.
+# Recipes: Many NixOS hosts, one base, and hardware-driven config with zero string tags.
 {
   yen,
   yenPkg,
   ...
 }:
 let
-  b = builtins;
   d = yen.helpers.docs;
   res = yenPkg.eval ./_files;
 in
@@ -15,29 +14,29 @@ in
     section = yen.section.recipes;
     target = "docs/nixos-hosts-and-roles.md";
     order = 10;
-    summary = "Replace `mkHost` and `specialArgs` with typed host facts and composable role aspects.";
+    summary = "Replace `mkHost` and `specialArgs` with typed host facts that activate real NixOS hardware and desktop modules.";
     checks = {
       eval-ok = res.ok;
-      thinkpad-portable-and-wayland =
-        b.elem "upower" res.out.hosts.thinkpad && b.elem "wayland" res.out.hosts.thinkpad;
-      tower-wayland-not-upower =
-        b.elem "wayland" res.out.hosts.tower && !(b.elem "upower" res.out.hosts.tower);
-      pi-arm-extlinux = b.elem "extlinux" res.out.hosts.pi && !(b.elem "wayland" res.out.hosts.pi);
+      thinkpad-got-upower-and-niri =
+        res.out.nixos.thinkpad.services.upower.enable && res.out.nixos.thinkpad.programs.niri.enable;
+      tower-got-niri-only =
+        res.out.nixos.tower.programs.niri.enable && !(res.out.nixos.tower.services ? upower);
+      pi-got-extlinux =
+        res.out.nixos.pi.boot.loader.generic-extlinux-compatible.enable && !(res.out.nixos.pi ? programs);
     };
     body = ''
-      A multi-host NixOS repo often grows a tangled `mkHost` helper and a `specialArgs` attrset passed into every module.
-      In Yen, each host file only states facts about that machine, and role aspects attach features wherever those facts hold.
+      A multi-host NixOS repo often grows a tangled `mkHost` helper and a `specialArgs` attrset threaded into every module.
+      In Yen, each host file only states concrete facts (`form`, `arch`, `gui`), and aspects attach real NixOS configuration wherever those facts hold.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
-      Notice no host file lists `role-workstation` or `role-arm`.
-      Aspects derive roles directly from host fields and compose with `at.all` and `at.not`:
+      Notice no host file imports `upower`, `extlinux`, or `niri` by hand:
 
       ${d.file ./_files/roles.nix "modules/roles.nix"}
 
-      Evaluating both files produces:
+      Evaluating both files produces the exact NixOS config for all three machines:
 
-      ${d.value res.out.hosts}
+      ${d.value res.out.nixos}
 
       Next, see how one feature configures both a NixOS host and its Home Manager users in [System, Users, Homes & `osConfig`](/recipes/system-and-home/).
     '';

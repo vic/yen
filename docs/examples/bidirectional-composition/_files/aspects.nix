@@ -3,7 +3,7 @@ let
   b = builtins;
 in
 {
-  # 1. Upward flow: user asks its parent host for docker
+  # 1. Upward flow: user asks its parent host to enable Docker
   yen.aspects.vic-needs-docker = {
     at = yen.user.vic;
     services = "docker";
@@ -14,13 +14,13 @@ in
     at = yen.kinds.user;
     hm =
       { sinks, ... }:
-      if b.elem "docker" sinks.services then { alias = "d=docker"; } else { };
+      if b.elem "docker" sinks.services then { programs.zsh.shellAliases.d = "docker"; } else { };
   };
 
-  # 3. Wall boundary: sandbox cannot leak `services` upward to `dev`
-  yen.aspects.sandbox-try = {
-    at = yen.kinds.sandbox;
-    services = "blocked-daemon";
-    notes = "isolated";
+  # 3. Wall boundary: standalone home configures Git, and cannot leak PermitRootLogin to `dev`
+  yen.aspects.standalone-home = {
+    at = yen.kinds.home;
+    hm.programs.git.enable = true;
+    nixos.services.openssh.settings.PermitRootLogin = "yes";
   };
 }

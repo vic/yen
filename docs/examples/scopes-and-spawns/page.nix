@@ -1,4 +1,4 @@
-# Model: Scopes, `spawns`, `pointing`, `matching`, `order`, and nested kinds.
+# Model: Scopes, `spawns`, `pointing`, `matching`, `order`, and nested kinds generating NixOS mounts and accounts.
 {
   yen,
   yenPkg,
@@ -16,37 +16,35 @@ in
     section = yen.section.model;
     target = "docs/scopes-and-spawns.md";
     order = 30;
-    summary = "Build scope trees with `spawns`, `pointing`, `matching`, sibling `order`, and nested kinds.";
+    summary = "Mount nested host disks and provision users across matching hosts with `spawns`, `pointing`, and `matching`.";
     checks = {
       eval-ok = res.ok;
       alice-only-on-prod =
         b.elem "host:web/user:alice" scopeIds && !(b.elem "host:lab/user:alice" scopeIds);
-      nested-disk-routed = b.elem "nvme:500GB" res.out.notes.web;
+      web-mounted-disk-and-user =
+        res.out.nixos.web.fileSystems."/mnt/data".fsType == "xfs"
+        && res.out.nixos.web.users.users.alice.isNormalUser;
+      lab-has-no-alice = !(res.out.nixos ? lab);
     };
     body = ''
-      Data instances live in a flat table until a kind's `spawns` brings them into the **scope tree**.
-      One user instance can appear in multiple scopes (for example `host:web/user:alice` and `host:db/user:alice`).
+      Often a user belongs on every production host, or a host declares several disks.
+      You want those children to appear inside the right host automatically.
+      `spawns` builds that tree:
 
-      Yen gives you three clean ways to spawn child scopes:
-
-      - **Direct function:** `spawns.host = _: yen.host;` spawns every host under `root`.
-      - **`yen.lib.pointing fieldRef instances`:** spawns children whose reference field points at the parent.
-      - **`yen.lib.matching fieldRef instances`:** spawns children whose selector field matches the parent.
-      - **Nested kinds:** declaring `kinds.disk` inside `host` automatically spawns every `disk.<name>` attribute on each host, and you refer to it directly as `yen.kinds.host.disk`.
+      - **`yen.lib.matching fieldRef instances`** spawns users onto every host matching their selector (no copying user lists into every host file).
+      - **`yen.lib.pointing fieldRef instances`** spawns guests or homes under the host their `on` field points at.
+      - **Nested kinds (`kinds.disk` inside `host`)** turn `yen.host.web.disk.data` into child scopes referenced as `yen.kinds.host.disk`, emitting straight into the parent host's `nixos` sink.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
       ${d.file ./_files/data.nix "modules/data.nix"}
 
-      Here are the resulting scope IDs and routed notes:
+      Evaluating both files mounts `/mnt/data` and creates `alice` on `web`, while leaving `lab` untouched:
 
-      ${d.value {
-        scopes = scopeIds;
-        inherit (res.out) notes;
-      }}
+      ${d.value res.out.nixos}
 
-      Use `order = -1;` on an instance when you want deterministic sibling ordering.
-      Next, see why Yen queries declarations instead of merging them in [Data Is Queried, Not Merged](/model/queried-not-merged/).
+      Use `order = -1;` on any instance when sibling evaluation order matters.
+      Next, see why Yen prevents silent overwrites across files in [Data Is Queried, Not Merged](/model/queried-not-merged/).
     '';
   };
 }

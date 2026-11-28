@@ -4,13 +4,13 @@
   ...
 }:
 {
-  # Recursive transitive reachability written in pure Nix (zero strings)
+  # Recursive multi-hop reachability written in pure Nix (zero strings)
   yen.relations.reaches = [
     (
       { X, Y }:
       {
         head = yen.relations.reaches X Y;
-        pos = [ (yen.facts.node.peer X Y) ];
+        pos = [ (yen.facts.host.jumpVia X Y) ];
       }
     )
     (
@@ -23,33 +23,33 @@
         head = yen.relations.reaches X Z;
         pos = [
           (yen.relations.reaches X Y)
-          (yen.facts.node.peer Y Z)
+          (yen.facts.host.jumpVia Y Z)
         ];
       }
     )
   ];
 
-  # Any 1-ary derived relation works directly as an aspect's `at` selector
-  yen.relations.canReachC =
+  # Any host with a multi-hop path to `vault` gets Vault SSH access config
+  yen.relations.canReachVault =
     { S }:
     {
-      head = yen.relations.canReachC S;
-      pos = [ (yen.relations.reaches S yen.node.c) ];
+      head = yen.relations.canReachVault S;
+      pos = [ (yen.relations.reaches S yen.host.vault) ];
     };
 
-  yen.aspects.routed = {
-    at = yen.relations.canReachC;
-    marks = "reaches-c";
+  yen.aspects.vault-ssh = {
+    at = yen.relations.canReachVault;
+    sshConfig.vaultAccess = true;
   };
 
-  # Inline Datalog rule directly on an aspect with `at.rule`
-  yen.aspects.direct-peer = {
+  # Inline `at.rule` configures ProxyJump for any host with a direct `jumpVia` hop
+  yen.aspects.proxy-jump = {
     at = at.rule (
       { S, Y }:
       {
-        pos = [ (yen.facts.node.peer S Y) ];
+        pos = [ (yen.facts.host.jumpVia S Y) ];
       }
     );
-    marks = "has-peer";
+    sshConfig = { host, ... }: { proxyJump = host.jumpVia.addr; };
   };
 }

@@ -1,19 +1,22 @@
 { yen, ... }:
 {
-  # 3. Aspects attach behavior where their `at` selector holds
-  yen.aspects.basics = {
-    at = yen.kinds.machine;
-    packages = "git";
+  # 3. Aspects attach real NixOS and Home Manager config where `at` holds
+  yen.aspects.base = {
+    at = yen.kinds.host;
+    nixos =
+      { host, ... }:
+      {
+        networking.hostName = host.name;
+        services.openssh.enable = true;
+      };
   };
 
-  yen.aspects.design = {
-    at = yen.machine.studio;
-    packages = "gimp";
-  };
-
-  # An aspect can target another aspect directly
-  yen.aspects.versioned-assets = {
-    at = yen.aspects.design;
-    packages = "git";
+  yen.aspects.workstation = {
+    at = yen.host.laptop;
+    nixos.hardware.bluetooth.enable = true;
+    on.user.hm = {
+      programs.git.enable = true;
+      programs.neovim.enable = true;
+    };
   };
 }

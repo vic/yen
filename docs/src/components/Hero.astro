@@ -1,145 +1,400 @@
 ---
-import { Image } from 'astro:assets';
-import { LinkButton } from '@astrojs/starlight/components';
-
-const PAGE_TITLE_ID = '_top';
+// Stigi-inspired split hero: claim and actions on the left,
+// interactive 4-tab editor window on the right showing NixOS+HM, fleet wiring,
+// Datalog verification, and beyond-NixOS (Kubernetes + Terraform).
+import Glyph, { type GlyphName } from './Glyph.astro';
 
 const { data } = Astro.locals.starlightRoute.entry;
-const { title = data.title, tagline, image, actions = [] } = data.hero || {};
+const { title = data.title, tagline, actions = [] } = data.hero || {};
 
-const isIndex = Astro.locals.starlightRoute.entry.id === '';
-
-const imageAttrs = {
-	loading: 'eager' as const,
-	decoding: 'async' as const,
-	width: 400,
-	height: 400,
-	alt: image?.alt || '',
+const glyphs: Record<string, GlyphName> = {
+	'right-arrow': 'arrow',
+	rocket: 'arrow',
+	heart: 'heart',
 };
-
-let darkImage: ImageMetadata | undefined;
-let lightImage: ImageMetadata | undefined;
-let rawHtml: string | undefined;
-if (image) {
-	if ('file' in image) {
-		darkImage = image.file;
-	} else if ('dark' in image) {
-		darkImage = image.dark;
-		lightImage = image.light;
-	} else {
-		rawHtml = image.html;
-	}
-}
 ---
 
 <div class="hero">
-	{isIndex && rawHtml && <div class="hero-html sl-flex" set:html={rawHtml} />}
-	{!isIndex && darkImage && (
-		<Image
-			src={darkImage}
-			{...imageAttrs}
-			class:list={{ 'light:sl-hidden': Boolean(lightImage) }}
-		/>
-	)}
-	{!isIndex && lightImage && <Image src={lightImage} {...imageAttrs} class="dark:sl-hidden" />}
-	{!isIndex && rawHtml && <div class="hero-html sl-flex" set:html={rawHtml} />}
-	<div class="sl-flex stack">
-		<div class="sl-flex copy">
-			<h1 id={PAGE_TITLE_ID} data-page-title set:html={title} />
-			{tagline && <div class="tagline" set:html={tagline} />}
-		</div>
+	<div class="stack">
+		<h1 id="_top" data-page-title set:html={title} />
+		{tagline && <div class="tagline" set:html={tagline} />}
+		<p class="availability">Free and open source under Apache-2.0. Pure Nix, zero external dependencies.</p>
 		{
 			actions.length > 0 && (
-				<div class="sl-flex actions">
-					{actions.map(
-						({ attrs: { class: className, ...attrs } = {}, icon, link: href, text, variant }) => (
-							<LinkButton {href} {variant} icon={icon?.name} class:list={[className]} {...attrs}>
-								{text}
-								{icon?.html && <Fragment set:html={icon.html} />}
-							</LinkButton>
-						)
-					)}
+				<div class="actions">
+					{actions.map(({ icon, link, text, variant }) => (
+						<a class:list={['action', variant === 'minimal' ? 'ghost' : 'primary']} href={link}>
+							{text}
+							{icon?.name && glyphs[icon.name] && <Glyph name={glyphs[icon.name]} size="1.1rem" />}
+						</a>
+					))}
 				</div>
 			)
 		}
 	</div>
+
+	<figure class="window" aria-label="Yen examples: NixOS and Home Manager, fleet wiring, verification, and Kubernetes plus Terraform">
+		<input type="radio" name="hero-tab" id="hero-tab-nixos" class="tab-input" checked />
+		<input type="radio" name="hero-tab" id="hero-tab-fleet" class="tab-input" />
+		<input type="radio" name="hero-tab" id="hero-tab-verify" class="tab-input" />
+		<input type="radio" name="hero-tab" id="hero-tab-beyond" class="tab-input" />
+		<div class="bar">
+			<span class="dots"><i></i><i></i><i></i></span>
+			<label for="hero-tab-nixos" class="tab tab-nixos">nixos+hm.nix</label>
+			<label for="hero-tab-fleet" class="tab tab-fleet">fleet.nix</label>
+			<label for="hero-tab-verify" class="tab tab-verify">verify.nix</label>
+			<label for="hero-tab-beyond" class="tab tab-beyond">k8s+tf.nix</label>
+		</div>
+
+		<div class="panels">
+			<div class="panel panel-nixos">
+				<pre class="code"><code><span class="cm"># One feature configures NixOS AND Home Manager together</span>
+<span class="kw">yen.aspects.dev-docker</span> = &#123;
+  at = <span class="fn">yen.host.laptop</span>;
+  <span class="ty">nixos</span> = &#123; host, ... &#125;: &#123;
+    virtualisation.docker.enable = <span class="fact">true</span>;
+    networking.hostName = host.name;
+  &#125;;
+  <span class="ty">on.user.hm</span> = &#123;
+    programs.zsh.shellAliases.d = <span class="fact">"docker"</span>;
+  &#125;;
+&#125;;</code></pre>
+				<div class="reply">
+					<pre><code><span class="prompt">$</span> nix eval .#nixosConfigurations.laptop.config
+<span class="ok">ok</span>  laptop.virtualisation.docker.enable = <span class="fact">true</span>
+<span class="ok">ok</span>  laptop.home-manager.users.alice.programs.zsh.shellAliases.d = <span class="fact">"docker"</span>
+<span class="cm">zero specialArgs · zero mkIf glue · diamond-deduplicated modules</span></code></pre>
+				</div>
+			</div>
+
+			<div class="panel panel-fleet">
+				<pre class="code"><code><span class="cm"># Point web at pg: Yen infers Postgres, firewall &amp; backups</span>
+<span class="kw">yen.host.web.db</span> = <span class="fn">yen.host.pg</span>;
+
+<span class="kw">yen.aspects.postgres</span> = &#123;
+  at = <span class="fn">at.targetOf</span> <span class="ty">yen.kinds.host.fields.db</span> at.any;
+  <span class="ty">nixos</span>.services.postgresql.enable = <span class="fact">true</span>;
+  <span class="ty">firewall</span>.tcp = [ <span class="fact">5432</span> ];
+  use = [ <span class="fn">yen.aspects.borg-backup</span> ];
+&#125;;</code></pre>
+				<div class="reply">
+					<pre><code><span class="prompt">$</span> nix eval .#nixosConfigurations.pg.config
+<span class="ok">ok</span>  pg.services.postgresql.enable = <span class="fact">true</span>
+<span class="ok">ok</span>  pg.networking.firewall.allowedTCPPorts = [ <span class="fact">22</span> <span class="fact">5432</span> ]
+<span class="ok">ok</span>  pg.services.borgbackup.jobs.pg.enable = <span class="fact">true</span></code></pre>
+				</div>
+			</div>
+
+			<div class="panel panel-verify">
+				<pre class="code"><code><span class="cm"># Cross-host Datalog invariant: a host and its DB share an env</span>
+<span class="kw">yen.invariants.db-same-env</span> = &#123; H, D, E1, E2 &#125;: &#123;
+  bad = H;
+  pos = [
+    (<span class="fn">yen.facts.host.db</span> H D)
+    (<span class="fn">yen.facts.host.env</span> H E1)
+    (<span class="fn">yen.facts.host.env</span> D E2)
+  ];
+  when = [ (E1.<span class="ty">neq</span> E2) ];
+&#125;;</code></pre>
+				<div class="reply">
+					<pre><code><span class="bad">refused</span> <span class="code-name">db-same-env</span> at <span class="fact">host:staging-api</span>
+  staging-api (env:staging) -&gt; pg (env:prod)
+
+<span class="cm">outputs fail closed: nixos-rebuild never sees a broken fleet.</span></code></pre>
+				</div>
+			</div>
+
+			<div class="panel panel-beyond">
+				<pre class="code"><code><span class="cm"># One typed fleet emits Kubernetes AND Terraform together</span>
+<span class="kw">yen.service.api</span> = &#123;
+  tier = <span class="fn">yen.tier.prod</span>;
+  image = <span class="fact">"ghcr.io/example/api:1.4"</span>;
+  replicas = <span class="fact">3</span>;  port = <span class="fact">443</span>;
+&#125;;
+<span class="kw">yen.aspects.deploy-api</span> = &#123;
+  at = <span class="fn">yen.kinds.service</span>;
+  <span class="ty">k8s</span> = &#123; service, ... &#125;: &#123; kind = <span class="fact">"Deployment"</span>; spec.replicas = service.replicas; &#125;;
+  <span class="ty">tf</span>  = &#123; service, ... &#125;: &#123; ingress.from_port = service.port; &#125;;
+&#125;;</code></pre>
+				<div class="reply">
+					<pre><code><span class="ok">ok</span>  k8s.api.kind = <span class="fact">"Deployment"</span>  replicas = <span class="fact">3</span>  tls = <span class="fact">"strict"</span>
+<span class="ok">ok</span>  tf.resource.aws_security_group.api.ingress.from_port = <span class="fact">443</span>
+<span class="ok">ok</span>  invariant <span class="fact">prod-ha</span> verified (replicas &gt;= 2)</code></pre>
+				</div>
+			</div>
+		</div>
+	</figure>
 </div>
 
 <style>
-	@layer starlight.core {
+	.hero {
+		display: grid;
+		align-items: center;
+		gap: 2.5rem;
+		padding-block: 2rem 2.5rem;
+	}
+
+	.stack {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 1.25rem;
+	}
+
+	h1 {
+		margin: 0;
+		font-size: clamp(2.1rem, calc(1rem + 3.2vw), 3.15rem);
+		line-height: 1.1;
+		padding-bottom: 0.08em;
+		font-weight: 400;
+		letter-spacing: -0.04em;
+	}
+
+	.tagline {
+		max-width: 44ch;
+		font-size: clamp(1rem, calc(0.6rem + 0.95vw), 1.15rem);
+		line-height: 1.65;
+		color: var(--sl-color-gray-2);
+	}
+
+	.availability {
+		margin: 0;
+		font-size: 0.85rem;
+		color: var(--sl-color-gray-3);
+	}
+
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.75rem;
+		margin-top: 0.5rem;
+	}
+
+	.action {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.6rem;
+		padding: 0.75rem 1.4rem;
+		border-radius: 999px;
+		font-family: var(--font-victor-mono);
+		font-size: 0.95rem;
+		font-weight: 600;
+		line-height: 1;
+		text-decoration: none;
+		transition:
+			transform 0.2s ease,
+			box-shadow 0.2s ease,
+			border-color 0.2s ease,
+			color 0.2s ease;
+	}
+
+	.primary {
+		color: var(--sl-color-black);
+		background: linear-gradient(110deg, var(--yen-cyan), var(--sl-color-accent));
+		box-shadow: 0 8px 24px -10px color-mix(in srgb, var(--sl-color-accent) 70%, transparent);
+	}
+
+	.primary:hover {
+		color: var(--sl-color-black);
+		transform: translateY(-1px);
+		box-shadow: 0 12px 30px -10px color-mix(in srgb, var(--sl-color-accent) 85%, transparent);
+	}
+
+	.ghost {
+		color: var(--sl-color-white);
+		border: 1px solid var(--sl-color-hairline-light);
+	}
+
+	.ghost:hover {
+		color: var(--sl-color-accent-high);
+		border-color: var(--sl-color-accent);
+	}
+
+	.action:focus-visible {
+		outline: 2px solid var(--sl-color-accent);
+		outline-offset: 3px;
+	}
+
+	/* Glowing editor window with live verdict below the code */
+	.window {
+		position: relative;
+		margin: 0;
+		min-width: 0;
+		border: 1px solid transparent;
+		border-radius: 0.875rem;
+		overflow: hidden;
+		background:
+			linear-gradient(var(--sl-color-bg-nav), var(--sl-color-bg-nav)) padding-box,
+			linear-gradient(
+					135deg,
+					color-mix(in srgb, var(--yen-cyan) 60%, transparent),
+					var(--sl-color-hairline) 50%,
+					color-mix(in srgb, var(--sl-color-accent) 60%, transparent)
+				)
+				border-box;
+		box-shadow: 0 30px 80px -30px color-mix(in srgb, var(--sl-color-accent) 55%, transparent);
+	}
+
+	.bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.45rem;
+		padding: 0.6rem 0.9rem;
+		border-bottom: 1px solid var(--sl-color-hairline);
+	}
+
+	.dots {
+		display: flex;
+		gap: 0.4rem;
+		margin-right: 0.4rem;
+	}
+
+	.dots i {
+		width: 0.65rem;
+		height: 0.65rem;
+		border-radius: 50%;
+		background: var(--sl-color-gray-5);
+	}
+
+	.dots i:first-child {
+		background: var(--sl-color-red);
+	}
+
+	.dots i:nth-child(2) {
+		background: var(--sl-color-orange);
+	}
+
+	.dots i:last-child {
+		background: var(--sl-color-green);
+	}
+
+	.tab-input {
+		position: absolute;
+		opacity: 0;
+		pointer-events: none;
+	}
+
+	.tab {
+		padding: 0.2rem 0.65rem;
+		border-radius: 0.4rem;
+		font-family: var(--font-victor-mono);
+		font-size: 0.74rem;
+		color: var(--sl-color-gray-3);
+		cursor: pointer;
+		transition:
+			background 0.2s ease,
+			color 0.2s ease;
+	}
+
+	.tab:hover {
+		color: var(--sl-color-white);
+	}
+
+	#hero-tab-nixos:checked ~ .bar .tab-nixos,
+	#hero-tab-fleet:checked ~ .bar .tab-fleet,
+	#hero-tab-verify:checked ~ .bar .tab-verify,
+	#hero-tab-beyond:checked ~ .bar .tab-beyond {
+		color: var(--sl-color-white);
+		background: color-mix(in srgb, var(--sl-color-accent) 22%, transparent);
+	}
+
+	#hero-tab-nixos:focus-visible ~ .bar .tab-nixos,
+	#hero-tab-fleet:focus-visible ~ .bar .tab-fleet,
+	#hero-tab-verify:focus-visible ~ .bar .tab-verify,
+	#hero-tab-beyond:focus-visible ~ .bar .tab-beyond {
+		outline: 2px solid var(--sl-color-accent);
+		outline-offset: 1px;
+	}
+
+	.panels {
+		display: grid;
+	}
+
+	.panel {
+		grid-area: 1 / 1;
+		visibility: hidden;
+	}
+
+	#hero-tab-nixos:checked ~ .panels .panel-nixos,
+	#hero-tab-fleet:checked ~ .panels .panel-fleet,
+	#hero-tab-verify:checked ~ .panels .panel-verify,
+	#hero-tab-beyond:checked ~ .panels .panel-beyond {
+		visibility: visible;
+	}
+
+	pre {
+		margin: 0;
+		padding: 0.95rem 1.05rem;
+		overflow-x: auto;
+		font-family: 'Pragmasevka', monospace;
+		font-size: 0.82rem;
+		line-height: 1.58;
+		color: var(--sl-color-white);
+		background: transparent;
+		border: 0;
+	}
+
+	.code {
+		background: var(--sl-color-bg);
+	}
+
+	.reply pre {
+		font-size: 0.78rem;
+		color: var(--sl-color-gray-2);
+		border-top: 1px dashed var(--sl-color-hairline-light);
+	}
+
+	.cm {
+		color: var(--sl-color-gray-3);
+		font-style: italic;
+	}
+
+	.kw {
+		color: var(--sl-color-accent);
+	}
+
+	.fn {
+		color: var(--yen-cyan);
+	}
+
+	.ty {
+		color: var(--sl-color-orange-high);
+	}
+
+	.fact {
+		color: var(--sl-color-accent-high);
+	}
+
+	.bad {
+		color: var(--sl-color-red-high);
+		font-weight: 700;
+	}
+
+	.ok {
+		color: var(--sl-color-green-high);
+		font-weight: 700;
+	}
+
+	.code-name {
+		color: var(--sl-color-orange-high);
+	}
+
+	.prompt {
+		color: var(--yen-cyan);
+		user-select: none;
+	}
+
+	@media (min-width: 60rem) {
 		.hero {
-			display: grid;
-			align-items: center;
-			gap: 1rem;
-			padding-bottom: 1rem;
+			grid-template-columns: 0.92fr 1.18fr;
+			padding-block: clamp(2rem, calc(1rem + 5vmin), 4.25rem) 3rem;
 		}
+	}
 
-		.hero > img,
-		.hero > .hero-html {
-			object-fit: contain;
-			width: min(70%, 20rem);
-			height: auto;
-			margin-inline: auto;
-		}
-
-		.stack {
-			flex-direction: column;
-			gap: clamp(1.5rem, calc(1.5rem + 1vw), 2rem);
-			text-align: center;
-		}
-
-		.copy {
-			flex-direction: column;
-			gap: 1rem;
-			align-items: center;
-		}
-
-		.copy > * {
-			max-width: 50ch;
-		}
-
-		h1 {
-			font-size: clamp(var(--sl-text-3xl), calc(0.25rem + 5vw), var(--sl-text-6xl));
-			line-height: var(--sl-line-height-headings);
-			font-weight: 600;
-			color: var(--sl-color-white);
-		}
-
-		.tagline {
-			font-size: clamp(var(--sl-text-base), calc(0.0625rem + 2vw), var(--sl-text-xl));
-			color: var(--sl-color-gray-2);
-		}
-
-		.actions {
-			gap: 1rem 2rem;
-			flex-wrap: wrap;
-			justify-content: center;
-		}
-
-		@media (min-width: 50rem) {
-			.hero {
-				grid-template-columns: 7fr 4fr;
-				gap: 3%;
-				padding-block: clamp(2.5rem, calc(1rem + 10vmin), 10rem);
-			}
-
-			.hero > img,
-			.hero > .hero-html {
-				order: 2;
-				width: min(100%, 25rem);
-			}
-
-			.stack {
-				text-align: start;
-			}
-
-			.copy {
-				align-items: flex-start;
-			}
-
-			.actions {
-				justify-content: flex-start;
-			}
+	@media (prefers-reduced-motion: reduce) {
+		.action {
+			transition: none;
 		}
 	}
 </style>

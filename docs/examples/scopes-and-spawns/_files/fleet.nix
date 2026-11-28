@@ -14,18 +14,25 @@
     fields.env = yen.kinds.env;
     # Spawn users whose `hosts` selector matches this host
     spawns.user = yen.lib.matching yen.kinds.user.fields.hosts yen.user;
-    # Nested kind: declared inside `host`, referenced as `yen.kinds.host.disk`
-    kinds.disk.fields.sizeGb = types.int;
-    sinks.notes = {
-      reduce = reduce.list;
+    # Nested kind: each `disk.<name>` on a host spawns under that host
+    kinds.disk.fields = {
+      device = types.str;
+      fsType = types.opt types.str "ext4";
+    };
+    sinks.nixos = {
+      reduce = reduce.merge;
       into.out =
-        { host, notes, ... }:
+        { host, nixos, ... }:
         {
-          notes.${host.name} = notes;
+          nixos.${host.name} = nixos;
         };
     };
   };
 
-  yen.kinds.user.fields.hosts = types.opt types.selector at.none;
+  yen.kinds.user.fields = {
+    hosts = types.opt types.selector at.none;
+    shell = types.opt types.str "zsh";
+  };
+
   yen.kinds.root.spawns.host = _: yen.host;
 }

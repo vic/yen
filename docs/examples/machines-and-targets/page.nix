@@ -1,4 +1,4 @@
-# Std: Multi-platform `std.modules.machines` + `std.modules.targets` and non-NixOS targets.
+# Std: Multi-platform `std.modules.machines` (NixOS, Darwin, HM) AND beyond into Kubernetes & Terraform.
 {
   yen,
   yenPkg,
@@ -11,51 +11,54 @@ let
     std.modules.machines
     ./_files/machines.nix
   ];
-  nonNixosRes = yenPkg.eval ./_files/_non-nixos.nix;
+  cloudRes = yenPkg.eval ./_files/_non-nixos.nix;
 in
 {
   yen.page.machines-and-targets = {
-    title = "Multi-Platform Machines & Targets";
+    title = "NixOS, Darwin, Kubernetes & Terraform";
     section = yen.section.std;
     target = "docs/machines-and-targets.md";
     order = 20;
-    summary = "Model NixOS, nix-darwin, Home Manager, guests, and non-NixOS targets cleanly in one fleet.";
+    summary = "Drive NixOS, nix-darwin, Home Manager, Kubernetes Deployments, and Terraform JSON from one verified fleet.";
     checks = {
       plat-ok = platRes.ok;
       workstation-got-os-only = platRes.out.nixosCount.workstation == 1;
       mac-got-os = platRes.out.darwinCount.book == 1;
       home-got-hm = platRes.out.homeCount."alice@workstation" == 1;
-      non-nixos-ok =
-        nonNixosRes.ok
-        && nonNixosRes.out.manifests.api.replicas == 3
-        && nonNixosRes.out.manifests.api.env.STRICT_TLS == "1";
+      cloud-k8s-and-tf-ok =
+        cloudRes.ok
+        && cloudRes.out.k8s.api.kind == "Deployment"
+        && cloudRes.out.k8s.api.spec.replicas == 3
+        && cloudRes.out.k8s.api.metadata.annotations."tls.example.com/mode" == "strict"
+        && cloudRes.out.tf.resource.aws_security_group.api.ingress.from_port == 443;
     };
     body = ''
-      The zero-dependency `std/` sub-flake (`github:vic/yen?dir=std`) ships a shared topology in `std.modules.machines`:
+      Yen is not limited to NixOS.
+      One typed fleet can configure Linux servers, macOS laptops, Home Manager profiles, Kubernetes manifests, and Terraform resources under the same verification rules.
 
-      - `place` is the base kind for anything that holds packages, unfree names, and `osConfig`.
-      - `machine` extends `place` (`host`, `mac`, and `guest` extend `machine`, inheriting `os` forwarding automatically).
-      - `home` extends `place` with `wall = true` and `passUp = [ yen.kinds.root.sinks.out ]` so standalone Home Manager configs never leak OS settings upward.
-      - `yen.system.{x86_64-linux,aarch64-linux,aarch64-darwin,x86_64-darwin}` are typed refs, never strings.
+      ## Multi-platform Nix (`std.modules.machines`)
+
+      `std.modules.machines` models `host` (NixOS), `mac` (nix-darwin), `guest` (containers/VMs), and walled standalone `home` (`wall = true`) on one shared `machine` / `place` hierarchy:
 
       ${d.file ./_files/machines.nix "modules/machines.nix"}
 
-      With `std.lib.{nixos,darwin,homeManager,hmIntoHost,microvmGuest,mkSystem}`, those `nixos`, `darwin`, and `hm` sinks turn into real `nixosConfigurations`, `darwinConfigurations`, and `homeConfigurations`.
-      For this pure check, `workstation` receives only its 1 shared `os` module because `home.wall` blocked `alice-hm`'s `nixos` emission:
+      With `std.lib.{nixos,darwin,homeManager,hmIntoHost,microvmGuest}`, those sinks build real `nixosConfigurations`, `darwinConfigurations`, and `homeConfigurations`.
+      Notice `workstation` received only its 1 shared `os` module because `home.wall` blocked `alice-hm`'s stray `nixos` emission:
 
       ${d.value platRes.out}
 
-      ## Non-NixOS targets
+      ## Beyond NixOS: Kubernetes and Terraform together
 
-      Because Yen has zero NixOS dependencies, the exact same engine models Kubernetes manifests, OCI specs, Terraform JSON, or static configs with full Datalog invariants:
+      Declare `k8s` and `tf` sinks on a `service` kind.
+      One aspect then generates both your Kubernetes `Deployment` and your Terraform `aws_security_group`, checked by `prod-ha`:
 
-      ${d.file ./_files/_non-nixos.nix "modules/services.nix"}
+      ${d.file ./_files/_non-nixos.nix "modules/cloud.nix"}
 
-      Evaluating `services.nix` yields:
+      Evaluating `cloud.nix` emits ready-to-serialize JSON for both `kubectl` and `tofu`/`terraform`:
 
-      ${d.value nonNixosRes.out.manifests}
+      ${d.value cloudRes.out}
 
-      Next, see how cross-cutting resources collect across hosts and users in [Shared Resources Protocol](/std/resources-protocol/).
+      Next, see how cross-cutting resources bubble across hosts and users in [Shared Resources Protocol](/std/resources-protocol/).
     '';
   };
 }

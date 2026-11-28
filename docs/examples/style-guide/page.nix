@@ -14,10 +14,11 @@ in
     section = yen.section.project;
     target = "docs/style-guide.md";
     order = 10;
-    summary = "Write small, readable Yen modules: refs over strings, one `let` per file, lifted tree requests, and clean helpers.";
+    summary = "Write clean Yen fleets: typed refs instead of string tags, one `let` per file, lifted tree requests, and readable helpers.";
     checks = {
       eval-ok = res.ok;
-      both-prod-hosts-see-1-peer = res.out.peerCount.api == 1 && res.out.peerCount.web == 1;
+      api-resolves-web = res.out.nixos.api.networking.extraHosts == "192.0.2.11 web";
+      web-resolves-api = res.out.nixos.web.networking.extraHosts == "192.0.2.10 api";
     };
     body = ''
       A Yen fleet stays easy to read when every file does one job:
@@ -30,9 +31,9 @@ in
 
       ${d.file ./_files/idiomatic.nix "modules/idiomatic.nix"}
 
-      Evaluating this module gives:
+      Evaluating this module populates `/etc/hosts` (`networking.extraHosts`) cleanly across production hosts:
 
-      ${d.value res.out}
+      ${d.value res.out.nixos}
 
       For contributor coding standards inside Yen's own repository, read [Contributing to Yen](/project/contributing/).
     '';

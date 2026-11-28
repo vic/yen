@@ -1,4 +1,4 @@
-# Model: Field types, defaults, derived fields, combine, and recursive `types.secret` redaction.
+# Model: Field types, defaults, derived fields, and recursive `types.secret` redaction on real Caddy config.
 {
   yen,
   yenPkg,
@@ -20,35 +20,40 @@ in
     section = yen.section.model;
     target = "docs/types-and-defaults.md";
     order = 20;
-    summary = "Validate fields in one pass, compute defaults with `types.derive`, and redact sensitive values with `types.secret`.";
+    summary = "Validate ports and host fields in one pass, derive FQDNs with `types.derive`, and redact tokens with `types.secret`.";
     checks = {
       eval-ok = res.ok;
-      derived-fqdn = res.out.hosts.web.fqdn == "web.example.com";
+      caddy-configured =
+        res.out.nixos.edge.services.caddy.enable
+        &&
+          res.out.nixos.edge.services.caddy.virtualHosts."edge.example.com".serverAliases
+          == [ "www.example.com" ]
+        && res.out.nixos.edge.networking.firewall.allowedTCPPorts == [ 443 ];
       secret-redacted =
-        b.substring 0 7 res.data.host.web.apiToken == "sha256:"
-        && res.data.host.web.apiToken != "super-secret-token";
+        b.substring 0 7 res.data.host.edge.cloudflareToken == "sha256:"
+        && res.data.host.edge.cloudflareToken != "cf-live-api-token";
       bad-caught-port-and-typo = b.elem "type-mismatch" badCodes && b.elem "unknown-field" badCodes;
     };
     body = ''
-      Every field on a kind has a Yen type from `types`.
-      Yen checks all fields, list items, and attrset values in a single pass and returns structured error records instead of crashing.
+      Typed fields catch misconfigured ports, bad domains, and typos before NixOS builds anything.
+      Fields marked with `types.secret` stay readable inside your modules while redacting automatically to SHA-256 digests across `result.data`, `result.scopes`, and `result.facts`.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
-      Evaluating the fleet gives derived defaults (`fqdn`, `port`) and redacts `apiToken` across `result.data`, `result.scopes`, and `result.facts`:
+      Evaluating this fleet generates `edge`'s Caddy and firewall config while hiding `cloudflareToken` in query results:
 
       ${d.value {
-        out = res.out.hosts.web;
-        redactedData = res.data.host.web.apiToken;
+        nixos = res.out.nixos.edge;
+        redactedToken = res.data.host.edge.cloudflareToken;
       }}
 
-      ## Catching mistakes early
+      ## Catching mistakes before deployment
 
-      Adding a host with an out-of-range port (`99999`) and a misspelled field (`adrr`):
+      Adding a host with port `99999` and a misspelled `adrr` field:
 
       ${d.file ./_files/_bad.nix "variants/bad.nix"}
 
-      Yen reports both problems at once, including close-match suggestions (`near`):
+      Yen returns every problem at once as structured records with typo suggestions (`near`):
 
       ${d.value (
         map (e: {
@@ -59,27 +64,23 @@ in
       ## Built-in type constructors
 
       ${d.table
-        [ "Type" "Accepts" ]
+        [ "Type" "Purpose" ]
         [
           [
             "`str`, `int`, `number`, `bool`, `port`, `path`, `attrs`, `any`"
-            "Primitive Nix values (`port` checks `1..65535`)"
+            "Primitive values (`port` checks `1..65535`)"
           ]
           [
-            "`opt T default`"
-            "Optional field with a fallback value"
-          ]
-          [
-            "`maybe T`"
-            "Nullable field defaulting to `null`"
+            "`opt T default`, `maybe T`"
+            "Optional field with a default, or nullable defaulting to `null`"
           ]
           [
             "`derive T (inst: ...)`"
-            "Computed default derived from the instance itself"
+            "Computed default derived from the instance (such as `fqdn`)"
           ]
           [
             "`combine reducer T`"
-            "Custom reducer for per-parent field overrides"
+            "Custom strategy for combining per-parent overrides"
           ]
           [
             "`listOf T`, `attrsOf T`"
@@ -87,15 +88,15 @@ in
           ]
           [
             "`is pred desc`"
-            "Custom predicate type with a readable label"
+            "Custom predicate type with a clear error description"
           ]
           [
             "`rawFunction`, `functionTo T`"
-            "Functions preserved verbatim without arg-filling"
+            "Functions preserved verbatim (for overlays and callbacks)"
           ]
           [
             "`secret T`"
-            "Marks a field for recursive SHA-256 redaction across queries"
+            "Recursive SHA-256 redaction across JSON queries and Datalog facts"
           ]
           [
             "`yen.kinds.<k>`, `kind`, `field`, `sink`, `aspect`, `kit`, `role`, `selector`"
@@ -104,7 +105,7 @@ in
         ]
       }
 
-      Next, see how instances form a scope tree in [Scopes, Spawns & Nested Kinds](/model/scopes-and-spawns/).
+      Next, see how users and nested disks mount into hosts in [Scopes, Spawns & Nested Kinds](/model/scopes-and-spawns/).
     '';
   };
 }

@@ -1,87 +1,128 @@
-# Starlight splash homepage (`src/content/docs/index.mdx`).
-{ yen, ... }:
+# Starlight splash homepage (`src/content/docs/index.mdx`), styled after Stigi.
+{
+  yen,
+  yenPkg,
+  ...
+}:
 let
+  b = builtins;
   d = yen.helpers.docs;
+  heroRes = yenPkg.eval ./_files/hero.nix;
+  badVerify = yenPkg.eval [
+    ./_files/hero.nix
+    ./_files/_bad-env.nix
+  ];
 in
 {
   yen.page.index = {
-    title = "yen";
+    title = "Yen";
     section = yen.section.project;
     target = "docs/index.md";
     route = "index";
     order = 0;
-    summary = "Pure-Nix configuration language with Datalog rules and reactive sinks, with zero external dependencies.";
+    summary = "Configure NixOS, Home Manager, Kubernetes, and Terraform from one verified pure-Nix fleet.";
     frontmatter = {
       template = "splash";
+      editUrl = false;
       hero = {
-        tagline = "${d.tupuHtml}-inspired Datalog & ${d.cyclejsHtml} reactivity for Nix.<br/>Zero external dependencies.";
-        image.html = ''<img src="/yen.png" style="max-width: 80%" />'';
+        title = "Configure every machine, verify the whole fleet.";
+        tagline = "One pure-Nix model powered by ${d.tupuHtml}-inspired Datalog and ${d.cyclejsHtml} reactivity for NixOS, Home Manager, Kubernetes, and Terraform.";
         actions = [
-          {
-            text = "Overview";
-            link = "/start/overview/";
-            icon = "nix";
-          }
           {
             text = "Getting Started";
             link = "/start/getting-started/";
-            icon = "rocket";
-            variant = "minimal";
+            icon = "right-arrow";
           }
           {
             text = "A Fleet on One Page";
             link = "/start/one-page-fleet/";
-            icon = "puzzle";
-            variant = "minimal";
-          }
-          {
-            text = "Source code";
-            link = "https://github.com/vic/yen";
-            icon = "github";
             variant = "minimal";
           }
         ];
       };
     };
     checks = {
-      is-splash = true;
+      hero-all-tabs-ok = heroRes.ok;
+      hero-nixos-hm =
+        heroRes.out.nixos.laptop.virtualisation.docker.enable
+        && heroRes.out.hm.laptop.alice.programs.zsh.shellAliases.d == "docker";
+      hero-fleet-inferred =
+        heroRes.out.nixos.pg.services.postgresql.enable
+        && heroRes.out.nixos.pg.services.borgbackup.jobs.pg.enable
+        && heroRes.out.firewall.pg == [ 5432 ];
+      hero-verify-refused =
+        !badVerify.ok && b.any (v: v.invariant == "db-same-env") badVerify.check.violations;
+      hero-k8s-and-tf =
+        heroRes.out.k8s.api.kind == "Deployment"
+        && heroRes.out.k8s.api.spec.replicas == 3
+        && heroRes.out.tf.resource.aws_security_group.api.ingress.from_port == 443;
     };
     body = ''
-      **Yen is a pure-Nix configuration framework with zero external dependencies.**
-      You declare typed data, relational rules, and reactive aspects in plain Nix files.
-      Yen checks your [invariants](/datalog/invariants-and-proofs/), resolves your fleet, and outputs NixOS, nix-darwin, Home Manager, or custom targets.
+      ## About
 
-      <CardGrid>
-      <Card title="Refs, never strings" icon="magnifier">
+      As a NixOS and Home Manager setup grows across laptops, servers, and cloud infrastructure, configuration drifts across files.
+      Adding one database means editing host modules, firewall ports, backup jobs, and user aliases in four places.
+      Worse, NixOS checks each host alone, so cross-host mistakes slip through until deployment.
 
-      Every kind, field, sink, aspect, kit, role, and enum is a typed Nix reference.
-      Read [Kinds, Inheritance & Ref Enums](/model/kinds-and-extends/) and [Data Is Queried, Not Merged](/model/queried-not-merged/).
+      Yen puts your whole fleet in one typed Nix model with zero external dependencies.
+      Features configure NixOS, nix-darwin, Home Manager, Kubernetes, and Terraform together.
+      Cross-host rules check the entire fleet before anything builds.
 
-      </Card>
-      <Card title='${d.tupuHtml}-inspired pure-Nix Datalog' icon="approve-check">
+      ## What makes Yen different
 
-      Every `at` selector compiles to stratified Datalog rules alongside custom [`yen.relations`](/datalog/relations-and-rules/) and fleet-wide [`yen.invariants`](/datalog/invariants-and-proofs/).
+      <Features>
 
-      </Card>
-      <Card title='${d.cyclejsHtml} Reactivity' icon="puzzle">
+        <Feature icon="proof" title='${d.tupuHtml}-inspired fleet verification'>
+          Write whole-fleet rules in pure Nix with no string syntax.
+          Broken topologies fail closed before `nixos-rebuild` or `kubectl` ever runs.
+        </Feature>
 
-      Data flows outward through typed [sinks](/behavior/sinks-and-reducers/) and inward through read-only sources.
-      Intercept requests and sinks with [`yen.cycle`](/behavior/cycle-reactivity/) and [walls](/behavior/bidirectional-composition/).
+        <Feature icon="related" title='${d.cyclejsHtml} reactive sinks'>
+          Users request host services upward and react to host state downward.
+          Standalone homes stay walled so OS settings never leak across boundaries.
+        </Feature>
 
-      </Card>
-      <Card title="Kits & Safe Agent Staging" icon="warning">
+        <Feature icon="platforms" title="NixOS, Home Manager and beyond">
+          Drive NixOS hosts, macOS machines, Home Manager profiles, Kubernetes Deployments, and Terraform JSON from one shared inventory.
+        </Feature>
 
-      Package multi-host protocols as [kits & assemblies](/std/kits-and-assemblies/), then stage edits under [trust floors and grants](/migrate/agent-governance/).
+        <Feature icon="law" title="Typed refs and safe agent staging">
+          Replace fragile string tags with checked Nix references.
+          Stage automated edits under capability grants and trust floors before merging.
+        </Feature>
 
-      </Card>
-      </CardGrid>
+      </Features>
 
-      ---
+      ## Where to start
 
-      ${d.note "Every page is a tested Yen example" ''
-        This site, `README.md`, `CONTRIBUTING.md`, and every GitHub Actions workflow come straight from the Yen fleet in `docs/`.
-        Every code block on these pages is evaluated and checked in CI before it ships.
-      ''}
+      <Ladder>
+        <Rung href="/start/overview/" title="Overview">See how Yen replaces `mkIf` and `specialArgs` with four plain words.</Rung>
+        <Rung href="/start/getting-started/" title="Getting started">Configure a NixOS host and Home Manager user in three short files.</Rung>
+        <Rung href="/start/one-page-fleet/" title="A fleet on one page">Wire services from host refs, verify cross-host rules, and block bad edits.</Rung>
+        <Rung href="/std/machines-and-targets/" title="Beyond NixOS and Home Manager">Generate Darwin, Kubernetes, and Terraform outputs from the same fleet.</Rung>
+      </Ladder>
+
+      ## Explore
+
+      <Explore />
+
+      ## Get involved
+
+      Yen is built in the open with zero dependencies in core, `std`, and `agent`.
+      Every code example on this site is evaluated and checked in CI before deployment.
+
+      <GetInvolved />
+
+      ## Sponsors
+
+      Yen is built independently by [vic](https://oeiuwq.com) as part of the open-source Nix ecosystem.
+      Thank you to everyone who sponsors this work.
+
+      <Sponsors />
+
+      ## Frequently asked questions
+
+      <Faq />
     '';
   };
 }

@@ -1,12 +1,25 @@
 { yen, ... }:
 {
-  yen.aspects.base = {
+  yen.aspects.ssh = {
     at = yen.kinds.host;
-    packages = "git";
+    nixos =
+      { host, ... }:
+      {
+        networking.hostName = host.name;
+        services.openssh.enable = true;
+      };
   };
 
-  yen.aspects.alpha-tools = {
-    at = yen.host.alpha;
-    packages = "htop";
+  yen.aspects.alice-home = {
+    at = yen.user.alice;
+    nixos.users.users.alice.isNormalUser = true;
+    hm =
+      { user, ... }:
+      {
+        programs.git = {
+          enable = true;
+          userEmail = user.email;
+        };
+      };
   };
 }

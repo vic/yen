@@ -1,4 +1,4 @@
-# Model: Kinds, `extends` inheritance, data-only enum kinds, and ref identity.
+# Model: Kinds, `extends` inheritance, and data-only ref enums driving real OS config.
 {
   yen,
   yenPkg,
@@ -14,38 +14,34 @@ in
     section = yen.section.model;
     target = "docs/kinds-and-extends.md";
     order = 10;
-    summary = "Model domain hierarchies with `extends` and replace string enums with data-only kinds.";
+    summary = "Share NixOS and nix-darwin config via `extends` and drive hardware modules with checked ref enums.";
     checks = {
       eval-ok = res.ok;
-      rig-inherited-and-matched =
-        res.out.tags.rig == [
-          "node-rig"
-          "nvidia"
-        ];
-      book-inherited = res.out.tags.book == [ "node-book" ];
+      rig-got-nvidia-and-tz =
+        res.out.os.rig.hardware.nvidia.open
+        && res.out.os.rig.networking.hostName == "rig.example.com"
+        && res.out.os.rig.time.timeZone == "UTC";
+      book-got-shared-os-only =
+        res.out.os.book.networking.hostName == "book.example.com" && !(res.out.os.book ? hardware);
     };
     body = ''
-      A **kind** defines a typed category of things in your fleet.
-      Whenever a value belongs to a fixed set of choices, declare a data-only kind instead of using strings.
+      String tags like `gpu = "nvidia"` silently fail when mistyped or renamed.
+      In Yen, declare a data-only kind for fixed hardware or environment choices.
+      Use `extends` to share fields and sinks across NixOS hosts and macOS machines.
 
       ${d.file ./_files/model.nix "modules/model.nix"}
 
-      Notice two things about `gpu` and `machine`:
-
-      - `yen.kinds.gpu = { };` has no `spawns` entry, so it never enters the scope tree.
-        It acts as a checked enum where `yen.gpu.nvidia` is a typed reference.
-        A typo fails right away with close-match suggestions.
-      - `yen.kinds.host.extends = yen.kinds.machine;` copies all fields and sinks from `machine`.
-        It also makes `at = yen.kinds.machine` match every `host` and every `mac`.
+      - `yen.kinds.gpu = { };` has no `spawns` entry, so it acts as a checked ref enum (`yen.gpu.nvidia`).
+      - `yen.kinds.host.extends = yen.kinds.machine;` lets one `all-machines` aspect configure every NixOS host and every macOS machine at once.
 
       ${d.file ./_files/machines.nix "modules/machines.nix"}
 
-      Evaluating both files produces:
+      Evaluating both files produces the exact OS config for each machine:
 
-      ${d.value res.out}
+      ${d.value res.out.os}
 
-      To compare two references inside Nix expressions, use `yen.lib.same a b`.
-      Next, see every field type and secret redaction in [Types, Defaults & Secrets](/model/types-and-defaults/).
+      Use `yen.lib.same a b` whenever you need to compare two refs in Nix.
+      Next, see how Yen checks field types and redacts secrets in [Types, Defaults & Secrets](/model/types-and-defaults/).
     '';
   };
 }

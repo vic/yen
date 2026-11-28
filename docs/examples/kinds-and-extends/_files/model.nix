@@ -5,7 +5,7 @@
   ...
 }:
 {
-  # Data-only kind for GPU types (unspawned): refs, never strings
+  # Data-only kind for GPU hardware: typed refs, never string tags
   yen.kinds.gpu = { };
   yen.gpu.amd = { };
   yen.gpu.nvidia = { };
@@ -13,19 +13,19 @@
   yen.kinds.machine = {
     fields = {
       gpu = types.maybe yen.kinds.gpu;
-      label = types.derive types.str (m: "node-${m.name}");
+      fqdn = types.derive types.str (m: "${m.name}.example.com");
     };
-    sinks.tags = {
-      reduce = reduce.set;
+    sinks.os = {
+      reduce = reduce.merge;
       into.out =
-        { machine, tags, ... }:
+        { machine, os, ... }:
         {
-          tags.${machine.name} = tags;
+          os.${machine.name} = os;
         };
     };
   };
 
-  # Sub-kinds inherit every field and sink from `machine`
+  # NixOS `host` and Darwin `mac` both inherit every field and sink from `machine`
   yen.kinds.host.extends = yen.kinds.machine;
   yen.kinds.mac.extends = yen.kinds.machine;
 

@@ -19,53 +19,44 @@ in
             value = u;
           }) host.users
         );
-      sandbox = _: yen.sandbox;
+      home = yen.lib.pointing yen.kinds.home.fields.on yen.home;
     };
     sinks = {
+      nixos = {
+        reduce = reduce.merge;
+        into.out = { host, nixos, ... }: { nixos.${host.name} = nixos; };
+      };
       services = {
         reduce = reduce.set;
-        into.out =
-          { host, services, ... }:
-          {
-            services.${host.name} = services;
-          };
+        into.nixos =
+          { services, ... }:
+          if b.elem "docker" services then { virtualisation.docker.enable = true; } else { };
       };
       userConfigs = {
         reduce = reduce.merge;
-        into.out =
-          { host, userConfigs, ... }:
-          {
-            userConfigs.${host.name} = userConfigs;
-          };
+        into.out = { host, userConfigs, ... }: { embeddedHm.${host.name} = userConfigs; };
       };
     };
   };
 
   yen.kinds.user.sinks.hm = {
     reduce = reduce.merge;
-    intoParent.userConfigs =
-      { user, hm, ... }:
-      {
-        ${user.name} = hm;
-      };
+    intoParent.userConfigs = { user, hm, ... }: { ${user.name} = hm; };
   };
 
-  # A walled kind blocks upward leaks except sinks listed in `passUp`
-  yen.kinds.sandbox = {
+  # Standalone home attached under a host: `wall = true` blocks OS leaks upward
+  yen.kinds.home = {
     wall = true;
     passUp = [ yen.kinds.root.sinks.out ];
-    sinks.notes = {
-      reduce = reduce.set;
-      into.out =
-        { sandbox, notes, ... }:
-        {
-          sandbox.${sandbox.name} = notes;
-        };
+    fields.on = yen.kinds.host;
+    sinks.hm = {
+      reduce = reduce.merge;
+      into.out = { home, hm, ... }: { standaloneHm.${home.name} = hm; };
     };
   };
 
   yen.kinds.root.spawns.host = _: yen.host;
   yen.user.vic = { };
   yen.host.dev.users = [ yen.user.vic ];
-  yen.sandbox.jail = { };
+  yen.home."vic@dev".on = yen.host.dev;
 }

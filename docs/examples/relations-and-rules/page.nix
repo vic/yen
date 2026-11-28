@@ -1,4 +1,4 @@
-# Datalog: Pure-Nix Datalog inspired by Tupu — `yen.relations`, `at.rule`, recursion, aggregates, WFS.
+# Datalog: Pure-Nix Datalog (`yen.relations`, `at.rule`, recursion, aggregates) solving multi-hop SSH access.
 {
   yen,
   yenPkg,
@@ -6,11 +6,9 @@
   ...
 }:
 let
-  b = builtins;
   d = yen.helpers.docs;
   res = yenPkg.eval ./_files;
 
-  # Standalone Datalog aggregate check (`datalog.count`)
   aggRes =
     datalog.solveProgram { }
       [
@@ -75,12 +73,14 @@ in
     section = yen.section.datalog;
     target = "docs/relations-and-rules.md";
     order = 10;
-    summary = "Write recursive N-ary Datalog relations, `at.rule` selectors, and aggregates in pure Nix with zero strings.";
+    summary = "Derive multi-hop SSH routes, transitive dependencies, and fleet counts with pure-Nix Datalog rules.";
     checks = {
       eval-ok = res.ok;
-      a-reaches-c = b.elem "has-peer" res.out.marks.a && b.elem "reaches-c" res.out.marks.a;
-      b-reaches-c = b.elem "has-peer" res.out.marks.b && b.elem "reaches-c" res.out.marks.b;
-      isolated-unmarked = !(res.out.marks ? isolated);
+      laptop-reaches-vault-via-bastion =
+        res.out.ssh.laptop.vaultAccess && res.out.ssh.laptop.proxyJump == "192.0.2.20";
+      bastion-reaches-vault =
+        res.out.ssh.bastion.vaultAccess && res.out.ssh.bastion.proxyJump == "192.0.2.30";
+      kiosk-excluded = !(res.out.ssh ? kiosk);
       agg-prod-is-2 = aggRes.model.holds [
         "hostCount"
         "prod"
@@ -88,26 +88,25 @@ in
       ];
     };
     body = ''
-      Yen embeds a pure-Nix Datalog solver inspired by ${d.tupu}.
-      You write rules as plain Nix functions over typed `yen.facts` and curried `yen.relations`, with zero string syntax to parse or misspell.
+      Sometimes a host's config depends on a multi-hop relationship across your network.
+      For example, `laptop` jumps through `bastion` to reach `vault`, while `kiosk` has no route at all.
+      With Yen's ${d.tupu}-inspired Datalog, you write that reachability rule once in plain Nix — zero strings, zero hand-maintained host lists.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
       ${d.file ./_files/relations.nix "modules/relations.nix"}
 
-      Evaluating both files computes transitive reachability and activates `routed` on `a` and `b` while leaving `isolated` untouched:
+      Evaluating both files configures `vaultAccess` and the right `proxyJump` on `laptop` and `bastion`, while leaving `kiosk` locked out:
 
-      ${d.value res.out.marks}
+      ${d.value res.out.ssh}
 
-      ## Solver features
+      ## What else you can express in pure-Nix Datalog
 
-      - **Stratified semi-naive evaluation** with safety checks (`unsafe-rule`) and aggregate cycle checks (`agg-cycle`).
-      - **Bound-first join planning** with wave batching and composite index specialization.
-      - **Fluent comparison predicates** in `when = [ (R.lt 2) (E1.neq E2) ]` (`eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `matches`, `hasInfix`, `nonEmpty`).
-      - **Aggregates** via `yen.datalog.{count,sum,min,max}` (above, `count` finds `hostCount("prod", 2)`).
-      - **Well-Founded Semantics (WFS)** fallback on negation cycles, surfacing ambiguous scopes in `result.undefined` instead of looping forever.
+      - **Comparisons in `when`:** filter rules with fluent predicates like `R.lt 2` or `E1.neq E2` (`eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `matches`, `hasInfix`, `nonEmpty`).
+      - **Fleet aggregates:** count hosts per region, sum RAM across a cluster, or check min/max replicas with `yen.datalog.{count,sum,min,max}`.
+      - **Safe cyclic negation:** conflicting mutual rules never infinite-loop. Yen surfaces ambiguous scopes cleanly in `result.undefined` and refuses to deploy.
 
-      Next, enforce fleet-wide policies and inspect proofs in [Invariants, Proofs & Certificates](/datalog/invariants-and-proofs/).
+      Next, write fleet-wide verification rules in [Invariants, Proofs & Certificates](/datalog/invariants-and-proofs/).
     '';
   };
 }

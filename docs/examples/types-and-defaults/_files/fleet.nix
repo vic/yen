@@ -8,36 +8,37 @@
   yen.kinds.host = {
     fields = {
       addr = types.str;
-      port = types.opt types.port 443;
-      note = types.maybe types.str;
+      httpsPort = types.opt types.port 443;
       fqdn = types.derive types.str (h: "${h.name}.example.com");
-      tags = types.opt (types.listOf types.str) [ ];
-      apiToken = types.secret types.str;
+      extraDomains = types.opt (types.listOf types.str) [ ];
+      cloudflareToken = types.secret types.str;
     };
-    sinks.info = {
-      reduce = reduce.one;
+    sinks.nixos = {
+      reduce = reduce.merge;
       into.out =
-        { host, info, ... }:
+        { host, nixos, ... }:
         {
-          hosts.${host.name} = info;
+          nixos.${host.name} = nixos;
         };
     };
   };
 
   yen.kinds.root.spawns.host = _: yen.host;
 
-  yen.host.web = {
+  yen.host.edge = {
     addr = "192.0.2.10";
-    tags = [ "edge" ];
-    apiToken = "super-secret-token";
+    extraDomains = [ "www.example.com" ];
+    cloudflareToken = "cf-live-api-token";
   };
 
-  yen.aspects.describe = {
+  yen.aspects.caddy-proxy = {
     at = yen.kinds.host;
-    info =
+    nixos =
       { host, ... }:
       {
-        inherit (host) fqdn port tags;
+        services.caddy.enable = true;
+        services.caddy.virtualHosts.${host.fqdn}.serverAliases = host.extraDomains;
+        networking.firewall.allowedTCPPorts = [ host.httpsPort ];
       };
   };
 }

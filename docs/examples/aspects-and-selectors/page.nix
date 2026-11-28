@@ -1,4 +1,4 @@
-# Behavior: Aspects, `at` relational selectors, `use`/`drop`/`on`, and `result.explain`.
+# Behavior: Aspects, `at` relational selectors, `use`/`drop`/`on`, and `result.explain` on real Postgres/app wiring.
 {
   yen,
   yenPkg,
@@ -7,7 +7,7 @@
 let
   d = yen.helpers.docs;
   res = yenPkg.eval ./_files;
-  whyPrimary = res.explain { __aspect.path = [ "is-primary" ]; } "cluster:eu/host:db1";
+  whyPrimary = res.explain { __aspect.path = [ "postgres-primary" ]; } "cluster:eu/host:db1";
 in
 {
   yen.page.aspects-and-selectors = {
@@ -15,40 +15,38 @@ in
     section = yen.section.behavior;
     target = "docs/aspects-and-selectors.md";
     order = 10;
-    summary = "Target scopes with `at` combinators, compose aspects with `use`/`drop`/`on`, and inspect proofs via `result.explain`.";
+    summary = "Derive services from fleet relationships using `at.targetOf`, `at.via`, `use`/`drop`/`on`, and `result.explain`.";
     checks = {
       eval-ok = res.ok;
-      db1-is-primary-and-backed-up =
-        res.out.roles.db1 == [
-          "backed-up"
-          "primary"
-        ];
-      app1-is-client = res.out.roles.app1 == [ "client" ];
+      db1-got-postgres-and-borg =
+        res.out.nixos.db1.services.postgresql.enable
+        && res.out.nixos.db1.services.borgbackup.jobs.pg.enable;
+      app1-got-database-host = res.out.nixos.app1.environment.variables.DATABASE_HOST == "192.0.2.10";
       explain-active = whyPrimary.active;
     };
     body = ''
-      An **aspect** attaches values to every scope where its `at` selector holds.
-      Every `at` expression compiles into ${d.tupu}-inspired Datalog rules, so you can match on fields, tree position, references, or other aspects.
+      In a typical NixOS repo, adding a database means editing both the database host and every app host that talks to it.
+      With Yen's `at` selectors (powered by ${d.tupu}-inspired Datalog), pointing `app1.primary = yen.host.db1` installs PostgreSQL and backups on `db1` and sets `DATABASE_HOST` on `app1` automatically.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
       ${d.file ./_files/aspects.nix "modules/aspects.nix"}
 
-      Evaluating both files activates `is-primary` and `backups` on `db1`, and `is-client` on `app1`:
+      Evaluating both files produces the exact NixOS configuration for both hosts:
 
-      ${d.value res.out.roles}
+      ${d.value res.out.nixos}
 
       ## Composition keys on aspects and instances
 
       - **`use = [ yen.aspects.a ];`** pulls in another aspect at the same scope (deduplicated even in diamonds).
-      - **`drop = [ yen.aspects.a ];`** (or `drop.subtree = [ ... ];`) suppresses an aspect on one scope or an entire subtree.
+      - **`drop = [ yen.aspects.a ];`** (or `drop.subtree = [ ... ];`) opts one scope or an entire subtree out of an aspect.
       - **`on.user = { use = [ yen.aspects.shell ]; ... };`** emits or activates aspects on matching child scopes of that kind.
-      - **`result.explain aspectRef scopeId`** explains why an aspect is active or inactive on any scope.
+      - **`result.explain aspectRef scopeId`** shows why an aspect activated or stayed off on any scope.
 
       ## Selector combinators (`at`)
 
       ${d.table
-        [ "Combinator" "Matches when" ]
+        [ "Combinator" "What it matches" ]
         [
           [
             "`yen.kinds.host`, `yen.host.web`, `yen.aspects.x`"
@@ -56,11 +54,11 @@ in
           ]
           [
             "`at.all [ ... ]`, `at.anyOf [ ... ]`, `at.not s`"
-            "Boolean AND, OR, and stratified NOT"
+            "Combine or negate selectors cleanly"
           ]
           [
             "`yen.kinds.host.where { ... }`"
-            "Schema-checked field matchers (`neq`, `gt`, `gte`, `lt`, `lte`, `oneOf`, `contains`, `nonEmpty`, `exists`, `isNull`, `matches`)"
+            "Schema-checked field filters (`neq`, `gt`, `gte`, `lt`, `lte`, `oneOf`, `contains`, `nonEmpty`, `exists`, `isNull`, `matches`)"
           ]
           [
             "`at.parent s`, `at.under s`, `at.nearest K s`"
@@ -72,16 +70,16 @@ in
           ]
           [
             "`at.via FieldRef s`, `at.targetOf FieldRef s`, `at.self`"
-            "Forward reference hop, indexed reverse-ref join, and root binding"
+            "Follow a ref field forward, match reverse links, or bind the current scope"
           ]
           [
-            "`at.rule fn`, `at.pred label fn`"
+            "`at.rule fn`, `at.pred desc fn`"
             "Custom pure-Nix Datalog rule or labeled predicate escape hatch"
           ]
         ]
       }
 
-      Next, see how emitted values are collected and reduced in [Sinks, Reducers & Forwarding](/behavior/sinks-and-reducers/).
+      Next, see how sinks combine and deduplicate modules in [Sinks, Reducers & Forwarding](/behavior/sinks-and-reducers/).
     '';
   };
 }

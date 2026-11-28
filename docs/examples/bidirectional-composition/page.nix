@@ -1,4 +1,4 @@
-# Behavior: Bidirectional composition (`sinks.<name>` feedback loop) and `wall = true` + `passUp` boundaries.
+# Behavior: Bidirectional NixOS/HM composition and walled standalone `home` isolation.
 {
   yen,
   yenPkg,
@@ -14,20 +14,21 @@ in
     section = yen.section.behavior;
     target = "docs/bidirectional-composition.md";
     order = 40;
-    summary = "Let child scopes emit requirements upward, react to reduced parent sinks downward, and isolate subtrees with `wall = true`.";
+    summary = "Let Home Manager users request host daemons upward, react to host services downward, and wall off standalone homes.";
     checks = {
       eval-ok = res.ok;
-      host-got-docker-only = res.out.services.dev == [ "docker" ];
-      user-reacted = res.out.userConfigs.dev.vic.alias == "d=docker";
-      sandbox-isolated = res.out.sandbox.jail == [ "isolated" ];
+      host-enabled-docker-without-root-login =
+        res.out.nixos.dev.virtualisation.docker.enable && !(res.out.nixos.dev ? services);
+      user-reacted-with-alias = res.out.embeddedHm.dev.vic.programs.zsh.shellAliases.d == "docker";
+      standalone-home-got-git = res.out.standaloneHm."vic@dev".programs.git.enable;
     };
     body = ''
-      Most configuration tools push settings strictly top-down.
-      Because Yen evaluates sinks lazily in a ${d.cyclejs} fixpoint, parents and children can talk in both directions cleanly.
+      Most configuration tools only push values top-down.
+      Because Yen runs sinks in a lazy ${d.cyclejs} fixpoint, users and hosts can negotiate configuration in both directions:
 
-      1. **Upward:** a `user` scope emits `"docker"` into its parent host's `services` sink.
-      2. **Downward:** another `user` aspect reads `sinks.services` (the host's reduced value) and adds a shell alias.
-      3. **Walled boundaries:** `wall = true` on `sandbox` stops stray emissions from crossing upward into the host. Only sinks listed in `passUp` (such as `out`) cross the boundary.
+      1. **Upward:** user `vic` asks its parent host `dev` for Docker (`services = "docker"`), enabling `virtualisation.docker.enable = true`.
+      2. **Downward:** `docker-alias` reads `sinks.services` from the host and adds `programs.zsh.shellAliases.d = "docker"` automatically.
+      3. **Walled boundaries:** `wall = true` on standalone `home` blocks `PermitRootLogin = "yes"` from leaking upward onto `dev`. Only sinks listed in `passUp` cross the boundary.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
@@ -37,8 +38,7 @@ in
 
       ${d.value res.out}
 
-      Notice `dev` received `"docker"` from `vic`, `vic` reacted with `"d=docker"`, and `"blocked-daemon"` from `jail` never leaked onto `dev`.
-      Next, see how Yen fills aspect arguments and builds flake outputs in [Args, Partial Modules & Flake Outputs](/behavior/args-and-flake-outputs/).
+      Next, see how Yen blends scope arguments with NixOS `pkgs` and `config` in [Args, Partial Modules & Flake Outputs](/behavior/args-and-flake-outputs/).
     '';
   };
 }

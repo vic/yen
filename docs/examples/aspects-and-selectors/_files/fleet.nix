@@ -13,14 +13,15 @@
   yen.kinds.host = {
     fields = {
       cluster = yen.kinds.cluster;
+      addr = types.str;
       primary = types.maybe yen.kinds.host;
     };
-    sinks.roles = {
-      reduce = reduce.set;
+    sinks.nixos = {
+      reduce = reduce.merge;
       into.out =
-        { host, roles, ... }:
+        { host, nixos, ... }:
         {
-          roles.${host.name} = roles;
+          nixos.${host.name} = nixos;
         };
     };
   };
@@ -28,9 +29,13 @@
   yen.kinds.root.spawns.cluster = _: yen.cluster;
 
   yen.cluster.eu.prod = true;
-  yen.host.db1.cluster = yen.cluster.eu;
+  yen.host.db1 = {
+    cluster = yen.cluster.eu;
+    addr = "192.0.2.10";
+  };
   yen.host.app1 = {
     cluster = yen.cluster.eu;
+    addr = "192.0.2.11";
     primary = yen.host.db1;
   };
 }
