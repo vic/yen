@@ -197,8 +197,8 @@ let
   # ── type checking ──
   checkKindRef =
     subtypes: wantKind: val:
-    h.isInstRef val
-    && b.elem (h.renderKind val.__inst.kind) (
+    (h.isInstRef val || h.isScope val)
+    && b.elem (h.renderKind (if h.isInstRef val then val.__inst.kind else val.__scope.kind)) (
       subtypes.${h.renderKind wantKind.__kind} or [ (h.renderKind wantKind.__kind) ]
     );
 

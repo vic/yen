@@ -305,7 +305,26 @@ let
     (
       base:
       if h.isInstRef rawEntry && (topInsts.${childKindKey} or { }) ? ${rawEntry.__inst.name} then
-        topInsts.${childKindKey}.${rawEntry.__inst.name}
+        (
+          instBase:
+          if instBase.errors != [ ] then
+            instBase
+          else
+            (evalInstance decl childKindKey rawEntry.__inst.name (
+              instBase.data
+              // stripSpawnRaw rawEntry
+              // {
+                use = instBase.use ++ h.toList (rawEntry.use or [ ]);
+                drop = rawEntry.drop or instBase.drop;
+                set = instBase.set ++ h.toList (rawEntry.set or [ ]);
+                order = rawEntry.order or instBase.order;
+              }
+            ))
+            // {
+              inherit (instBase) nestedRaw;
+            }
+        )
+          topInsts.${childKindKey}.${rawEntry.__inst.name}
       else if base != null && h.isPlainAttrs rawEntry then
         evalInstance decl childKindKey childName (
           combineFieldRaw decl.kinds.${childKindKey}.fields base.data (stripSpawnRaw rawEntry)
@@ -665,7 +684,7 @@ let
             }
           ];
         }
-      else if h.isInstRef val then
+      else if h.isInstRef val || h.isScope val then
         {
           atoms = [
             [
@@ -677,8 +696,8 @@ let
               "ref"
               fKey
               nodeId
-              (h.renderKind val.__inst.kind)
-              val.__inst.name
+              (h.renderKind (if h.isInstRef val then val.__inst.kind else val.__scope.kind))
+              (if h.isInstRef val then val.__inst.name else val.__scope.name)
             ]
           ];
           opaque = [ ];

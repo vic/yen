@@ -172,6 +172,39 @@ let
       };
     }
   );
+
+  # Per-parent override on a spawned InstRef (`e // { system = s; }`) where `s` is a ScopeView!
+  spawnInstRefOverride = yen.eval (
+    {
+      yen,
+      types,
+      reduce,
+      ...
+    }:
+    {
+      yen.kinds.root.spawns.system = _: yen.system;
+      yen.kinds.system = {
+        fields.pkgs = types.any;
+        spawns.env = s: b.mapAttrs (_: e: e // { system = s; }) yen.env;
+        sinks.shells = {
+          reduce = reduce.merge;
+          into.out = { system, shells, ... }: { shells.${system.name} = shells; };
+        };
+      };
+      yen.kinds.env.fields = {
+        system = types.maybe yen.kinds.system;
+        lang = types.str;
+      };
+      yen.system.x86_64-linux.pkgs = {
+        marker = "linux-pkgs";
+      };
+      yen.env.rustenv.lang = "rust";
+      yen.aspects.mk-shell = {
+        at = yen.kinds.env;
+        shells = { env, ... }: { ${env.name} = "${env.lang}:${env.system.pkgs.marker}"; };
+      };
+    }
+  );
 in
 {
   fleet-ok = yes fleet.ok;
@@ -189,4 +222,15 @@ in
   extends-cycle-caught = yes (hasCode badExtends "extends-cycle");
   extends-sink-deep-merge-and-parent-view = eq realWorldRegressions.out.items.web [ "prod-web:42" ];
   opaque-any-blob-never-forced = yes realWorldRegressions.ok;
+  spawn-instref-override-preserves-scope-field = yes (
+    spawnInstRefOverride.ok
+    && spawnInstRefOverride.out.shells.x86_64-linux.rustenv == "rust:linux-pkgs"
+    && b.elem [
+      "ref"
+      "system"
+      "system:x86_64-linux/env:rustenv"
+      "system"
+      "x86_64-linux"
+    ] spawnInstRefOverride.facts
+  );
 }
