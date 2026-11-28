@@ -5,7 +5,7 @@ import Glyph from './Glyph.astro';
 const items = [
 	{
 		q: 'Do I have to rewrite my whole NixOS config to try Yen?',
-		a: 'No. Start with a check-only file that verifies your hosts and IPs in CI, or import result.targets.host.<name>.module right into your existing nixosSystem call.',
+		a: 'No. Start with a check-only file that verifies your hosts and IPs via nix eval .#yen.ok, or import your fleet’s .#yen.targets.host.<name>.module into your existing nixosSystem call.',
 		href: '/migrate/from-nixos-and-flakes/',
 	},
 	{

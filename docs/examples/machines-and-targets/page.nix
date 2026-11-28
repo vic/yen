@@ -43,9 +43,18 @@ in
       ${d.file ./_files/machines.nix "modules/machines.nix"}
 
       With `std.lib.{nixos,darwin,homeManager,hmIntoHost,microvmGuest}`, those sinks build real `nixosConfigurations`, `darwinConfigurations`, and `homeConfigurations`.
+      Deploy each platform with its normal Nix tool:
+
+      ${d.sh ''
+        nix eval .#yen.ok
+        sudo nixos-rebuild switch --flake .#workstation
+        sudo darwin-rebuild switch --flake .#book
+        home-manager switch --flake .#alice@workstation
+      ''}
+
       Notice `workstation` received only its 1 shared `os` module because `home.wall` blocked `alice-hm`'s stray `nixos` emission:
 
-      ${d.value platRes.out}
+      ${d.output "nix eval .#nixosCount + .#darwinCount + .#homeCount" platRes.out}
 
       ## Beyond NixOS: Kubernetes and Terraform together
 
@@ -54,9 +63,15 @@ in
 
       ${d.file ./_files/_non-nixos.nix "modules/cloud.nix"}
 
-      Evaluating `cloud.nix` emits ready-to-serialize JSON for both `kubectl` and `tofu`/`terraform`:
+      Verify the fleet and pipe the generated JSON directly into `kubectl` and `terraform` (or OpenTofu):
 
-      ${d.value cloudRes.out}
+      ${d.sh ''
+        nix eval .#yen.ok
+        nix eval --json .#k8s.api | kubectl apply -f -
+        nix eval --json .#tf > main.tf.json && terraform plan
+      ''}
+
+      ${d.output "nix eval --json .#k8s + .#tf" cloudRes.out}
 
       Next, see how cross-cutting resources bubble across hosts and users in [Shared Resources Protocol](/std/resources-protocol/).
     '';

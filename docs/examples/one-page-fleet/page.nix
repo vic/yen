@@ -46,19 +46,25 @@ in
 
       ${d.file ./_files/behavior.nix "modules/behavior.nix"}
 
-      Evaluating the fleet produces every host's FQDN and services:
+      Verify the fleet and inspect every host's FQDN and inferred services:
 
-      ${d.value res.out.hosts}
+      ${d.sh ''
+        nix eval .#yen.ok
+        nix eval .#hosts
+      ''}
 
-      ## Staging a broken change
+      ${d.output "nix eval .#hosts" res.out.hosts}
+
+      ## Catching a broken change before deployment
 
       Suppose someone (or an agent) proposes adding `api` in `lab` wired to the `prod` database:
 
       ${d.file ./_files/_api-in-lab.nix "changes/api-in-lab.nix"}
 
-      Staging this change with `agent.stage.stage` refuses it before anything is applied:
+      If you add that file and run `nixos-rebuild switch --flake .#api`, Yen refuses to build and exposes the violation via `nix eval --json .#invalid-flake-errors`.
+      Staging the change first with `agent.stage.stage` rejects it before touching the repo:
 
-      ${d.value {
+      ${d.output "agent.stage.stage verdict" {
         inherit (staged) ok reasons;
         violations = map (v: v.invariant) staged.newViolations;
       }}

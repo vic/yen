@@ -43,9 +43,17 @@ in
 
       ${d.file ./_files/aspects.nix "modules/aspects.nix"}
 
-      Evaluating both files together produces the exact system and Home Manager config for each machine:
+      Verify the fleet and inspect the generated NixOS and Home Manager config with `nix eval`:
 
-      ${d.value res.out}
+      ${d.sh ''
+        nix eval .#yen.ok
+        nix eval .#nixos
+        nix eval .#hm
+      ''}
+
+      ${d.output "nix eval .#nixos + .#hm" res.out}
+
+      With `std.lib.nixos` wired in `flake.nix`, activate any host with `sudo nixos-rebuild switch --flake .#laptop`.
 
       ## Why those four words unlock fleet-wide config
 

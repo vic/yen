@@ -79,15 +79,28 @@ in
 
       ${d.file ./_files/schema.nix "modules/schema.nix"}
 
-      With a clean inventory (`good.nix`), `result.ok` is `true` and `result.check.violations` is empty.
-      When a host breaks the policy (`_bad.nix`):
+      Verify your fleet from the terminal or CI before running `nixos-rebuild` or `kubectl`:
+
+      ${d.sh ''
+        nix eval .#yen.ok
+        nix eval --json .#yen.check.violations
+      ''}
+
+      With a clean inventory (`good.nix`), `.#yen.ok` returns `true` and `.#yen.check.violations` returns `[]`.
+      Now introduce a host that breaks the policy (`_bad.nix`):
 
       ${d.file ./_files/_bad.nix "variants/bad.nix"}
 
       Yen fails closed.
-      Both `result.out` and `result.flake` refuse to emit configurations and return `invalid-flake-errors` instead:
+      Running `sudo nixos-rebuild switch --flake .#web` cannot build because deployable outputs are removed.
+      Inspect the refusal with `nix eval --json .#invalid-flake-errors` (or `.#yen.check.violations`):
 
-      ${d.value {
+      ${d.sh ''
+        nix eval .#yen.ok
+        nix eval --json .#invalid-flake-errors
+      ''}
+
+      ${d.output "nix eval --json .#yen.check.violations" {
         inherit (badFleet) ok;
         inherit (badFleet.check) violations;
       }}

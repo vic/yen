@@ -36,9 +36,11 @@ in
 
       ${d.file ./_files/machines.nix "modules/machines.nix"}
 
-      Evaluating both files produces the exact OS config for each machine:
+      Inspect the generated OS config for both machines with `nix eval .#os`:
 
-      ${d.value res.out.os}
+      ${d.output "nix eval .#os" res.out.os}
+
+      With `std.lib.nixos` and `std.lib.darwin` wired in `flake.nix`, activate `rig` with `sudo nixos-rebuild switch --flake .#rig` and `book` with `sudo darwin-rebuild switch --flake .#book`.
 
       Use `yen.lib.same a b` whenever you need to compare two refs in Nix.
       Next, see how Yen checks field types and redacts secrets in [Types, Defaults & Secrets](/model/types-and-defaults/).

@@ -113,9 +113,15 @@ in
 }
 ```
 
-Evaluating this fleet gives:
+Verify the fleet and inspect the evaluated config with `nix eval`:
 
-```nix title="result"
+```sh
+nix eval .#yen.ok
+nix eval .#nixos
+nix eval .#hm
+```
+
+```nix title="nix eval .#nixos + .#hm"
 {
   hm = {
     web = {
@@ -157,6 +163,13 @@ Evaluating this fleet gives:
     };
   };
 }
+```
+
+With `std.lib.nixos` wired in your flake (as in the `minimal` template), activate machines with standard Nix commands:
+
+```sh
+sudo nixos-rebuild switch --flake .#web
+nix eval --json .#yen.check.violations
 ```
 
 ## Repository layout

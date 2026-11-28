@@ -42,23 +42,24 @@ in
 
       ${d.file ./_files/aspects.nix "modules/aspects.nix"}
 
-      Evaluating the fleet resolves `api` from `prod` and the aspect default (`use`).
-      `eu` overrides both its timezone and ACME settings via instance `use`.
+      Inspect the resolved configuration with `nix eval .#cfg`.
+      `api` inherits `"UTC"` from `prod` and the aspect default, while `eu` overrides both its timezone and ACME settings via instance `use`.
       Specificity rises in this order: schema default, ancestor `set`, scope `set`, aspect `use`, and instance `use`.
 
-      ${d.value res.out.cfg}
+      ${d.output "nix eval .#cfg" res.out.cfg}
 
       ## What happens on an accidental conflict
 
-      If a third file sets `yen.host.eu.tz = "America/Chicago";`, Yen refuses to guess:
+      If a third file sets `yen.host.eu.tz = "America/Chicago";`, Yen refuses to guess.
+      Running `nix eval --json .#yen.errors` names both conflicting files:
 
-      ${d.value (
+      ${d.output "nix eval --json .#yen.errors" (
         map (e: {
           inherit (e) code error;
         }) conflict.errors
       )}
 
-      You can also inspect `result.declaredIn` to see which files declared any path, and share functions across modules via `yen.helpers`.
+      Run `nix eval --json .#yen.declaredIn` to see which file declared any path, and share functions across modules via `yen.helpers`.
       Next, learn how aspects target scopes in [Aspects & Selectors (`at`)](/behavior/aspects-and-selectors/).
     '';
   };

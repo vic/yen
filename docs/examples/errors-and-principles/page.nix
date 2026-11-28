@@ -39,16 +39,21 @@ in
       Yen never uses `throw` or `abort` for user mistakes.
       Every error is a plain JSON-safe record with `code`, `from`, `error`, and `fix` (plus `near` suggestions on typos).
 
-      - Emit into the built-in **`errors`** sink to fail closed (`result.ok = false`, blocking `result.out` and `result.flake` with `invalid-flake-errors`).
-      - Non-blocking engine advisories (such as `dead-sink` when a sink receives values with no consumer) appear in **`result.warnings`**.
+      - Emit into the built-in **`errors`** sink to fail closed (`.#yen.ok` becomes `false`, and deploy outputs are replaced by `.#invalid-flake-errors`).
+      - Non-blocking engine advisories (such as `dead-sink` when a sink receives values with no consumer) appear in **`nix eval --json .#yen.warnings`**.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
       ${d.file ./_files/_require-backup.nix "modules/require-backup.nix"}
 
-      Evaluating the fleet with `require-backup.nix` fails closed while keeping every error record structured:
+      Inspect warnings and structured errors directly from your shell:
 
-      ${d.value {
+      ${d.sh ''
+        nix eval --json .#yen.warnings
+        nix eval --json .#invalid-flake-errors
+      ''}
+
+      ${d.output "nix eval --json .#yen.warnings + .#yen.errors" {
         baseWarnings = map (w: w.code) res.warnings;
         blockedOk = blocked.ok;
         blockedErrors = map (e: e.error) blocked.errors;

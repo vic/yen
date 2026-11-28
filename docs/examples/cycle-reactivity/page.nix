@@ -33,9 +33,14 @@ in
 
       ${d.file ./_files/middleware.nix "modules/middleware.nix"}
 
-      Evaluating both files redirects `caddy` cleanly into `containers.srv.api.config` and opens port `9080` on `srv`:
+      Inspect the redirected container config and shifted firewall port with `nix eval`:
 
-      ${d.value res.out}
+      ${d.sh ''
+        nix eval .#containers
+        nix eval .#firewallPorts
+      ''}
+
+      ${d.output "nix eval .#containers + .#firewallPorts" res.out}
 
       ## Querying sibling hosts via `tree.select`
 

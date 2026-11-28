@@ -804,7 +804,14 @@ let
                           whyNot = d.whyNot solved.rules solved.model targetAtom;
                         })
                           [
-                            "has:${d2.hasTargetKey aspRef}"
+                            "has:${
+                              if h.isAspectRef aspRef || h.isKitRoleRef aspRef || h.isAssemblyRoleRef aspRef then
+                                d2.hasTargetKey aspRef
+                              else if b.isString aspRef && decl.aspects ? ${aspRef} then
+                                "aspect:${aspRef}"
+                              else
+                                d2.hasTargetKey aspRef
+                            }"
                             (if h.isScope scopeRef then scopeRef.__scope.id else toString scopeRef)
                           ];
                     })

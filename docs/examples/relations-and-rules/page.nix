@@ -96,15 +96,20 @@ in
 
       ${d.file ./_files/relations.nix "modules/relations.nix"}
 
-      Evaluating both files configures `vaultAccess` and the right `proxyJump` on `laptop` and `bastion`, while leaving `kiosk` locked out:
+      Inspect the derived SSH config and verify the rules with `nix eval`:
 
-      ${d.value res.out.ssh}
+      ${d.sh ''
+        nix eval .#yen.ok
+        nix eval .#ssh
+      ''}
+
+      ${d.output "nix eval .#ssh" res.out.ssh}
 
       ## What else you can express in pure-Nix Datalog
 
       - **Comparisons in `when`:** filter rules with fluent predicates like `R.lt 2` or `E1.neq E2` (`eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `matches`, `hasInfix`, `nonEmpty`).
       - **Fleet aggregates:** count hosts per region, sum RAM across a cluster, or check min/max replicas with `yen.datalog.{count,sum,min,max}`.
-      - **Safe cyclic negation:** conflicting mutual rules never infinite-loop. Yen surfaces ambiguous scopes cleanly in `result.undefined` and refuses to deploy.
+      - **Safe cyclic negation:** conflicting mutual rules never infinite-loop. Inspect ambiguous scopes with `nix eval --json .#yen.undefined` while builds stay blocked.
 
       Next, write fleet-wide verification rules in [Invariants, Proofs & Certificates](/datalog/invariants-and-proofs/).
     '';

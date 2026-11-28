@@ -44,9 +44,22 @@ in
 
       ${d.file ./_files/hello.nix "modules/fleet.nix"}
 
-      Evaluating this fleet gives:
+      Verify the fleet and inspect the evaluated config with `nix eval`:
 
-      ${d.value demo.out}
+      ```sh
+      nix eval .#yen.ok
+      nix eval .#nixos
+      nix eval .#hm
+      ```
+
+      ${d.output "nix eval .#nixos + .#hm" demo.out}
+
+      With `std.lib.nixos` wired in your flake (as in the `minimal` template), activate machines with standard Nix commands:
+
+      ```sh
+      sudo nixos-rebuild switch --flake .#web
+      nix eval --json .#yen.check.violations
+      ```
 
       ## Repository layout
 

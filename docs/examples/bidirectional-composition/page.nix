@@ -34,9 +34,17 @@ in
 
       ${d.file ./_files/aspects.nix "modules/aspects.nix"}
 
-      Evaluating both files produces:
+      Inspect the host NixOS config, embedded user config, and walled standalone home with `nix eval`:
 
-      ${d.value res.out}
+      ${d.sh ''
+        nix eval .#nixos
+        nix eval .#embeddedHm
+        nix eval .#standaloneHm
+      ''}
+
+      ${d.output "nix eval .#nixos + .#embeddedHm + .#standaloneHm" res.out}
+
+      With `std.lib.nixos` and `std.lib.homeManager` wired, deploy `dev` via `sudo nixos-rebuild switch --flake .#dev` and the standalone home via `home-manager switch --flake .#vic@dev`.
 
       Next, see how Yen blends scope arguments with NixOS `pkgs` and `config` in [Args, Partial Modules & Flake Outputs](/behavior/args-and-flake-outputs/).
     '';

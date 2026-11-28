@@ -34,9 +34,17 @@ in
 
       ${d.file ./_files/roles.nix "modules/roles.nix"}
 
-      Evaluating both files produces the exact NixOS config for all three machines:
+      Inspect the generated NixOS config for all three hosts with `nix eval .#nixos`:
 
-      ${d.value res.out.nixos}
+      ${d.output "nix eval .#nixos" res.out.nixos}
+
+      With `std.lib.nixos` wired in `flake.nix`, activate each machine directly:
+
+      ${d.sh ''
+        sudo nixos-rebuild switch --flake .#thinkpad
+        sudo nixos-rebuild switch --flake .#tower
+        sudo nixos-rebuild switch --flake .#pi
+      ''}
 
       Next, see how one feature configures both a NixOS host and its Home Manager users in [System, Users, Homes & `osConfig`](/recipes/system-and-home/).
     '';

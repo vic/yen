@@ -18,7 +18,7 @@ in
     section = yen.section.datalog;
     target = "docs/queries-and-graphs.md";
     order = 30;
-    summary = "Inspect evaluated fleets with `result.*`, define reusable `yen.queries` (`result.ask`), and compute deploy waves with `yen.graphs`.";
+    summary = "Verify and query any Yen flake from the CLI via `.#yen`, define reusable `yen.queries`, and compute deploy waves with `yen.graphs`.";
     checks = {
       eval-ok = res.ok;
       waves-correct =
@@ -34,25 +34,48 @@ in
       impact-reaches-root = b.elem "root" apiImpact.reached;
     };
     body = ''
-      `yen.eval` returns a lazy result attrset you can inspect directly from Nix, scripts, or CI checks:
+      Every flake created with `yen.mkFlake` automatically exposes a `.#yen` inspection handle alongside your build outputs.
+      Without flakes, `default.nix` (`yen.eval ./modules`) exposes the exact same attributes directly with `nix eval --json -f default.nix <attr>`.
 
-      - **`result.ok`, `result.errors`, `result.warnings`, `result.check`** — health status, error records, and invariant verdicts.
-      - **`result.out`, `result.flake`, `result.reduced`, `result.targets`** — reduced outputs and per-target modules.
-      - **`result.scopes`, `result.data`, `result.schema`, `result.facts`, `result.declaredIn`** — redacted fleet structure and source provenance.
-      - **`result.active`, `result.explain`, `result.graph`, `result.impact`** — active aspects, proof trees, routed sink edges, tree reads, and downstream blast radius.
+      ## Everyday CLI verification and query commands
 
-      ## Stored queries (`yen.queries` & `result.ask`) and graphs (`yen.graphs`)
+      ${d.sh ''
+        # 1. Verify fleet health, errors, warnings, and invariants (CI gate)
+        nix eval .#yen.ok
+        nix eval --json .#yen.errors
+        nix eval --json .#yen.warnings
+        nix eval --json .#yen.check.violations
 
-      Register named questions under `yen.queries.<name>` and call them via `result.ask.<name> params`.
+        # 2. Inspect topology, facts, provenance, and active aspects
+        nix eval --json .#yen.scopes --apply 'map (s: s.id)'
+        nix eval --json .#yen.facts
+        nix eval --json .#yen.declaredIn
+        nix eval --json .#yen.active
+        nix eval --json .#yen.graph
+
+        # 3. Explain why an aspect fired or check downstream blast radius
+        nix eval --json .#yen.explain --apply 'f: f "my-aspect" "host:web"'
+        nix eval --json .#yen.impact --apply 'f: f "service:api"'
+      ''}
+
+      ## Stored queries (`yen.queries`) and deploy waves (`yen.graphs`)
+
+      Register reusable fleet questions under `yen.queries.<name>` and run them from the CLI via `.#yen.ask.<name>`.
       Here, `deployWaves` turns `service.after` refs into parallel deployment waves using `yen.graphs.waves`:
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
       ${d.file ./_files/queries.nix "modules/queries.nix"}
 
-      Calling `result.ask` and `result.impact` returns:
+      Run your stored queries and blast-radius check directly from your terminal:
 
-      ${d.value {
+      ${d.sh ''
+        nix eval --json .#yen.ask.deployWaves --apply 'f: f {}'
+        nix eval --json .#yen.ask.portsOf --apply 'f: f { service.name = "api"; }'
+        nix eval --json .#yen.impact --apply 'f: f "service:api"'
+      ''}
+
+      ${d.output "nix eval --json .#yen.ask.* + .#yen.impact" {
         deployWaves = waves;
         inherit apiPorts;
         impactFromApi = apiImpact.reached;

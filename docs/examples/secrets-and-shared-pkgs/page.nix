@@ -37,9 +37,15 @@ in
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
-      Evaluating this fleet routes `db-pass` only to `app1` and `app2`, redacts `sopsKey`, and makes `app2` follow `app1`'s `pkgs`:
+      Verify secret scoping, redaction, and `sharedPkgs` leadership with `nix eval`:
 
-      ${d.value {
+      ${d.sh ''
+        nix eval .#secrets
+        nix eval --json .#yen.data.secret.db-pass.sopsKey
+        nix eval .#sharedPkgs
+      ''}
+
+      ${d.output "nix eval .#secrets + .#yen.data.secret.db-pass.sopsKey + .#sharedPkgs" {
         secrets = res.out.secrets;
         redactedKey = res.data.secret.db-pass.sopsKey;
         sharedPkgs = res.out.sharedPkgs;

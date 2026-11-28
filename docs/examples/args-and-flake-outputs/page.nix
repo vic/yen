@@ -17,7 +17,7 @@ in
     section = yen.section.behavior;
     target = "docs/args-and-flake-outputs.md";
     order = 50;
-    summary = "Mix Yen scope args with NixOS `pkgs`/`config` in one function, shape `yen.flake`, and export `result.targets`.";
+    summary = "Mix Yen scope args and NixOS `pkgs`/`config` in one function, shape `yen.flake`, and expose `.#yen.targets`.";
     checks = {
       eval-ok = res.ok;
       open-pkgs-arg = b.attrNames wrappedMod.__functionArgs == [ "pkgs" ];
@@ -37,18 +37,18 @@ in
 
       ${d.file ./_files/aspects.nix "modules/aspects.nix"}
 
-      Calling that partial module with `{ pkgs.curl = true; }` produces:
+      Inspect the custom flake output directly with `nix eval .#hostNames`, while NixOS fills `pkgs` when building `nixosConfigurations.web`:
 
-      ${d.value {
+      ${d.output "nix eval .#hostNames + evaluated partial module" {
         openArgs = b.attrNames wrappedMod.__functionArgs;
         evaluated = evaluatedMod;
         flakeHostNames = res.flake.hostNames;
       }}
 
-      ## Incremental adoption via `result.targets`
+      ## Incremental adoption via `.#yen.targets`
 
-      Even without custom `out` wiring, every evaluated instance exposes `result.targets.<kind>.<name>.module` combining its `nixos`, `darwin`, and `home` sinks.
-      You can import that module directly into an existing NixOS flake while migrating step by step.
+      Even without custom `out` wiring, every flake exposes `.#yen.targets.<kind>.<name>.module` combining its `nixos`, `darwin`, and `home` sinks.
+      You can pass `inputs.fleet.yen.targets.host.web.module` straight into an existing `nixpkgs.lib.nixosSystem` call while migrating step by step.
 
       Next, explore pure-Nix Datalog in [Pure-Nix Datalog & Relations](/datalog/relations-and-rules/).
     '';

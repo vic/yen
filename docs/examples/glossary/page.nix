@@ -75,7 +75,7 @@ in
           ]
           [
             "**Stored query**"
-            "A named fleet query under `yen.queries.<name>` called via `result.ask.<name>`. See [Queries, Stored Queries & Graphs](/datalog/queries-and-graphs/)."
+            "A named fleet query under `yen.queries.<name>` run via `nix eval --json .#yen.ask.<name>`. See [Queries, Stored Queries & Graphs](/datalog/queries-and-graphs/)."
           ]
           [
             "**Stage & Grant**"

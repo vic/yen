@@ -36,13 +36,18 @@ in
     };
     body = ''
       Typed fields catch misconfigured ports, bad domains, and typos before NixOS builds anything.
-      Fields marked with `types.secret` stay readable inside your modules while redacting automatically to SHA-256 digests across `result.data`, `result.scopes`, and `result.facts`.
+      Fields marked with `types.secret` stay readable inside your modules while redacting automatically to SHA-256 digests when you query `.#yen.data`, `.#yen.scopes`, or `.#yen.facts`.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
-      Evaluating this fleet generates `edge`'s Caddy and firewall config while hiding `cloudflareToken` in query results:
+      Inspect the Caddy config and confirm that `cloudflareToken` is redacted from CLI queries:
 
-      ${d.value {
+      ${d.sh ''
+        nix eval .#nixos.edge
+        nix eval --json .#yen.data.host.edge.cloudflareToken
+      ''}
+
+      ${d.output "nix eval .#nixos.edge + .#yen.data.host.edge.cloudflareToken" {
         nixos = res.out.nixos.edge;
         redactedToken = res.data.host.edge.cloudflareToken;
       }}
@@ -53,9 +58,9 @@ in
 
       ${d.file ./_files/_bad.nix "variants/bad.nix"}
 
-      Yen returns every problem at once as structured records with typo suggestions (`near`):
+      `nixos-rebuild` refuses to deploy, and `nix eval --json .#yen.errors` returns every problem at once with typo suggestions (`near`):
 
-      ${d.value (
+      ${d.output "nix eval --json .#yen.errors" (
         map (e: {
           inherit (e) code error;
         }) bad.errors

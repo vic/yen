@@ -82,6 +82,7 @@ let
     code = lang: text: fence lang "" text;
     nix = text: fence "nix" "" text;
     sh = text: fence "sh" ''frame="terminal"'' text;
+    output = title: val: fence "nix" ''title="${title}"'' (prettyNix 0 val);
     value = val: fence "nix" ''title="result"'' (prettyNix 0 val);
     note = title: body: ":::note[${title}]\n${dropTrailingNewline body}\n:::";
     tip = title: body: ":::tip[${title}]\n${dropTrailingNewline body}\n:::";
@@ -196,6 +197,9 @@ let
         p: hasBareBrand p.body || (p.frontmatter ? hero && hasBareBrand (p.frontmatter.hero.tagline or ""))
       ) pages
     );
+
+  genericResultTitlePages =
+    pages: map (p: p.name) (b.filter (p: b.match ".*title=\"result\".*" p.body != null) pages);
 
   renderSidebar =
     sections: entries:
@@ -397,6 +401,7 @@ in
         assertions = {
           "site.links-resolve" = brokenLinks (tree.select allPages) == [ ];
           "site.tupu-cycle-linked" = unlinkedBrandPages (tree.select allPages) == [ ];
+          "site.no-generic-result-title" = genericResultTitlePages (tree.select allPages) == [ ];
         };
       };
   };

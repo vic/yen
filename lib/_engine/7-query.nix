@@ -14,7 +14,7 @@ let
       kd:
       (
         redactedData:
-        redactedData
+        t.jsonSafe redactedData
         // {
           inherit (scObj) __scope;
           inherit (scObj) _key;
@@ -185,19 +185,24 @@ let
           ;
         inherit (routed) reduced;
         out = if isOk then rawOut else failPayload;
-        flake =
+        flake = {
+          yen = b.removeAttrs result [ "flake" ];
+        }
+        // (
           if !isOk then
             failPayload
           else if decl.flake != null then
             if b.isFunction decl.flake then decl.flake (routed.rootSources // { out = rawOut; }) else decl.flake
           else
-            rawOut;
+            rawOut
+        );
         scopes = map (redactScopeChain decl) (tree.scopes ++ act.members);
         inventory = redactedInventory decl tree;
         data = redactedInventory decl tree;
         schema = buildSchema decl;
         graph = {
-          inherit (routed) edges reads;
+          edges = map (e: b.removeAttrs e [ "aspectRef" ]) routed.edges;
+          inherit (routed) reads;
         };
         impact = computeImpact routed;
         inherit (decl) declaredIn;

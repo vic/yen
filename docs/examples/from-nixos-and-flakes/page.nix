@@ -28,7 +28,7 @@ in
     section = yen.section.migrate;
     target = "docs/from-nixos-and-flakes.md";
     order = 10;
-    summary = "Adopt Yen gradually: start with check-only invariants, import `result.targets` into an existing flake, or split `configuration.nix`.";
+    summary = "Adopt Yen gradually: run check-only invariants, add `.#yen.targets` to an existing flake, or split `configuration.nix`.";
     checks = {
       check-only-ok = checkRes.ok;
       clash-caught = !clashRes.ok && b.any (v: v.invariant == "unique-addr") clashRes.check.violations;
@@ -40,24 +40,33 @@ in
 
       ## 1. Check a fleet you already have (zero host migration)
 
-      Model your existing hosts, IPs, and relationships in one small file and run cross-host Datalog invariants in CI while your hosts stay untouched:
+      Model your existing hosts, IPs, and relationships in one small file and verify invariants with `nix eval .#yen.ok` while your hosts stay untouched:
 
       ${d.file ./_files/check-only.nix "modules/check-only.nix"}
 
+      Run the check locally or in CI:
+
+      ${d.sh ''
+        nix eval .#yen.ok
+        nix eval --json .#yen.check.violations
+      ''}
+
       If a second host reuses `192.0.2.10`, Yen flags the duplicate right away:
 
-      ${d.value {
+      ${d.output "nix eval --json .#yen.check.violations" {
         cleanOk = checkRes.ok;
         clashViolations = map (v: v.invariant) clashRes.check.violations;
       }}
 
-      ## 2. Import one host incrementally via `result.targets`
+      ## 2. Import one host incrementally via `.#yen.targets`
 
-      Keep your existing `nixpkgs.lib.nixosSystem` call and add `result.targets.host.laptop.module` to its `modules` list:
+      Keep your existing `nixpkgs.lib.nixosSystem` call and add `(yen.eval ./modules).targets.host.laptop.module` (or `inputs.fleet.yen.targets.host.laptop.module`) to its `modules` list:
 
       ${d.file ./_files/_incremental.nix "modules/laptop.nix"}
 
       ${d.fileLang "nix" ./_files/_legacy-flake.txt "flake.nix"}
+
+      Then build and activate `laptop` with your usual `sudo nixos-rebuild switch --flake .#laptop`.
 
       ## 3. Move features out of `configuration.nix` one aspect at a time
 

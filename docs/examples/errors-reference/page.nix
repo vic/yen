@@ -40,7 +40,7 @@ let
     bad-field-ref = "Selector `via` or `targetOf` received a non-FieldRef or undeclared field reference.";
     bad-instance = "Malformed instance value under `yen.<kind>.<name>` (expected attribute set).";
     bad-module = "Invalid module shape (expected attribute set, function, path, or list thereof).";
-    bad-query = "Malformed query passed to `result.ask` or `result.impact`.";
+    bad-query = "Malformed query passed to `.#yen.ask` or `.#yen.impact`.";
     bad-selector = "Invalid selector expression passed to `at` or combinator.";
     bad-settings = "Malformed `settings` schema declaration on an aspect.";
     bad-sink = "Malformed sink declaration (missing valid reducer or invalid `into`/`intoParent`).";

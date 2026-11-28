@@ -83,9 +83,9 @@ in
 
       ${d.file ./_files/_denied-change.nix "changes/denied.nix"}
 
-      Staging both proposals through `agent.stage.stage` gives:
+      Run `agent.stage.stage` in CI (for example via `nix eval --json`) to check proposed edits before merging:
 
-      ${d.value {
+      ${d.output "agent.stage.stage verdicts" {
         okChange = {
           inherit (okStage) ok reasons;
           webPorts = okStage.after.out.ports.web;

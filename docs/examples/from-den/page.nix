@@ -75,9 +75,15 @@ in
 
       ${d.file ./_files/aspects.nix "modules/aspects.nix"}
 
-      Evaluating both files opens port `22` (from `ssh`) and port `3000` (bubbled up from `tux`'s `dev-shell`) on `igloo`:
+      Verify the fleet and inspect the bubbled firewall ports and user shell with `nix eval`:
 
-      ${d.value res.out}
+      ${d.sh ''
+        nix eval .#yen.ok
+        nix eval .#firewall
+        nix eval .#hm
+      ''}
+
+      ${d.output "nix eval .#firewall + .#hm" res.out}
 
       Next, see how to stage and govern automated edits in [Agent Staging, Grants & Programs](/migrate/agent-governance/).
     '';

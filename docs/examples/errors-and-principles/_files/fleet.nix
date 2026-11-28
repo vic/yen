@@ -16,7 +16,7 @@
         into.out = { host, nixos, ... }: { nixos.${host.name} = nixos; };
       };
       # Declared and emitted to, with no consumer (`into` or `allowOrphan`):
-      # surfaces a non-blocking `dead-sink` warning in `result.warnings`.
+      # surfaces a non-blocking `dead-sink` warning in `.#yen.warnings`.
       droppedFirewall.reduce = reduce.list;
     };
   };

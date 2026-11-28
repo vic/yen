@@ -436,4 +436,13 @@ in
   bad-fleet-fails-closed = no badFleet.ok;
   bad-fleet-violation-count = eq (b.length badFleet.check.violations) 1;
   bad-fleet-flake-gated = yes (badFleet.flake ? invalid-flake-errors);
+  flake-exposes-yen-handle = yes (
+    netFleet.flake ? yen
+    && netFleet.flake.yen.ok
+    && !(netFleet.flake.yen ? flake)
+    && badFleet.flake ? yen
+    && !badFleet.flake.yen.ok
+    && b.length badFleet.flake.yen.check.violations == 1
+    && !(badFleet.flake ? byHost)
+  );
 }

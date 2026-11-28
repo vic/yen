@@ -55,32 +55,41 @@ in
         && b.length multiPlatRes.out.homeModules."alice@workstation" >= 1;
     };
     body = ''
-      Initialize any template directly from GitHub:
+      Initialize any template directly from GitHub, verify it, and activate or inspect its outputs:
 
-      ${d.sh "nix flake init -t github:vic/yen#minimal"}
+      ${d.sh ''
+        nix flake init -t github:vic/yen#minimal
+        nix eval .#yen.ok
+        sudo nixos-rebuild switch --flake .#laptop
+      ''}
 
       ${d.table
-        [ "Template" "What it shows" ]
+        [ "Template" "What it shows" "First command" ]
         [
           [
             "`minimal` (`default`)"
             "One NixOS host with embedded Home Manager using `yen` and `std`"
+            "`sudo nixos-rebuild switch --flake .#laptop`"
           ]
           [
             "`noflake`"
             "Pure-Nix fleet evaluated with `import`, no flakes needed"
+            "`nix eval --json -f default.nix ok`"
           ]
           [
             "`multi-platform`"
-            "NixOS, nix-darwin, and walled standalone Home Manager via `extends` and `wall = true`"
+            "NixOS, nix-darwin, and walled standalone Home Manager"
+            "`nix eval .#yen.ok`"
           ]
           [
             "`kits-homelab`"
             "Multi-host `homelab` and `postgres` kits with a Datalog invariant"
+            "`nix eval --json .#firewall`"
           ]
           [
             "`non-nixos`"
             "Non-NixOS typed service manifests with a production replica invariant"
+            "`nix eval --json .#manifests`"
           ]
         ]
       }
@@ -89,9 +98,9 @@ in
 
       ${d.file (rootDir + "/templates/minimal/flake.nix") "templates/minimal/flake.nix"}
 
-      And here is the live evaluated manifest produced by the `non-nixos` template:
+      Running `nix eval --json .#manifests` in the `non-nixos` template outputs:
 
-      ${d.value nonNixosRes.out.manifests}
+      ${d.output "nix eval .#manifests" nonNixosRes.out.manifests}
     '';
   };
 }

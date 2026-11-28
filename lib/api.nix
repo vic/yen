@@ -180,7 +180,7 @@ in
 {
   #: yen.eval :: ModuleSpec -> Result -- evaluate a Yen fleet (`{ args ? {}; modules; }` or bare module/list/path)
   inherit (e) eval;
-  #: yen.mkFlake :: Attrs -> ModuleSpec -> Attrs -- evaluate fleet and return fail-closed `result.flake`
+  #: yen.mkFlake :: Attrs -> ModuleSpec -> Attrs -- evaluate fleet and return fail-closed flake outputs plus `.#yen` inspection handle
   inherit (e) mkFlake;
   #: yen.at :: Attrs -- closed relational Datalog-backed selector algebra (`where`, `under`, `parent`, `nearest`, `has`, `child`, `sibling`, `via`, `targetOf`, `rule`, `self`)
   at = atPublic;

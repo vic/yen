@@ -36,9 +36,14 @@ in
 
       ${d.file ./_files/assemblies.nix "modules/assemblies.nix"}
 
-      Evaluating both files produces:
+      Verify both assemblies and inspect the generated backup jobs with `nix eval`:
 
-      ${d.value res.out.jobs}
+      ${d.sh ''
+        nix eval .#yen.ok
+        nix eval .#jobs
+      ''}
+
+      ${d.output "nix eval .#jobs" res.out.jobs}
 
       Next, see the standard multi-platform topology in [Multi-Platform Machines & Targets](/std/machines-and-targets/).
     '';

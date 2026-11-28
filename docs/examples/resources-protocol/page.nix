@@ -32,9 +32,16 @@ in
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
-      Notice `code-editor` runs on `yen.user.dev`, yet `"vscode"` automatically lands in `box`'s `unfree` sink:
+      Notice `code-editor` runs on `yen.user.dev`, yet `"vscode"` automatically lands in `box`'s `unfree` sink.
+      Inspect the collected resources with `nix eval`:
 
-      ${d.value res.out}
+      ${d.sh ''
+        nix eval .#unfree
+        nix eval .#services
+        nix eval .#secrets
+      ''}
+
+      ${d.output "nix eval .#unfree + .#services + .#secrets" res.out}
 
       ## Sinks provided by `std.modules.resources`
 

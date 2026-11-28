@@ -35,9 +35,16 @@ in
 
       ${d.file ./_files/mesh.nix "modules/mesh.nix"}
 
-      Evaluating both files produces:
+      Inspect the host containers and peer mesh map with `nix eval`:
 
-      ${d.value res.out}
+      ${d.sh ''
+        nix eval .#containers
+        nix eval .#mesh
+      ''}
+
+      ${d.output "nix eval .#containers + .#mesh" res.out}
+
+      With `std.lib.microvmGuest` and `std.lib.nixos` wired, one `sudo nixos-rebuild switch --flake .#box1` builds both `box1` and its guests.
 
       Next, model encrypted secrets as typed data and share evaluated `pkgs` across hosts in [Secrets as Data & Shared `pkgs`](/recipes/secrets-and-shared-pkgs/).
     '';

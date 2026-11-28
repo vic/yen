@@ -296,6 +296,10 @@ in
           path = [ "is-db-target" ];
         };
       } "host:dbbox").active;
+  explain-by-aspect-name-string = yes (fleet.explain "is-db-target" "host:dbbox").active;
+  graph-and-scopes-json-safe = yes (
+    b.isString (b.toJSON fleet.graph) && b.isString (b.toJSON fleet.scopes)
+  );
   neg-cycle-undefined = yes (negCycle.undefined != [ ]);
   neg-cycle-fails-closed = no negCycle.ok;
   where-typo-caught = yes (hasCode typoWhere "unknown-field");

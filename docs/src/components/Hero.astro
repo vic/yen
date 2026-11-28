@@ -60,7 +60,7 @@ const glyphs: Record<string, GlyphName> = {
   &#125;;
 &#125;;</code></pre>
 				<div class="reply">
-					<pre><code><span class="prompt">$</span> nix eval .#nixosConfigurations.laptop.config
+					<pre><code><span class="prompt">$</span> sudo nixos-rebuild switch --flake .#laptop
 <span class="ok">ok</span>  laptop.virtualisation.docker.enable = <span class="fact">true</span>
 <span class="ok">ok</span>  laptop.home-manager.users.alice.programs.zsh.shellAliases.d = <span class="fact">"docker"</span>
 <span class="cm">zero specialArgs · zero mkIf glue · diamond-deduplicated modules</span></code></pre>
@@ -78,7 +78,7 @@ const glyphs: Record<string, GlyphName> = {
   use = [ <span class="fn">yen.aspects.borg-backup</span> ];
 &#125;;</code></pre>
 				<div class="reply">
-					<pre><code><span class="prompt">$</span> nix eval .#nixosConfigurations.pg.config
+					<pre><code><span class="prompt">$</span> sudo nixos-rebuild switch --flake .#pg
 <span class="ok">ok</span>  pg.services.postgresql.enable = <span class="fact">true</span>
 <span class="ok">ok</span>  pg.networking.firewall.allowedTCPPorts = [ <span class="fact">22</span> <span class="fact">5432</span> ]
 <span class="ok">ok</span>  pg.services.borgbackup.jobs.pg.enable = <span class="fact">true</span></code></pre>
@@ -97,9 +97,9 @@ const glyphs: Record<string, GlyphName> = {
   when = [ (E1.<span class="ty">neq</span> E2) ];
 &#125;;</code></pre>
 				<div class="reply">
-					<pre><code><span class="bad">refused</span> <span class="code-name">db-same-env</span> at <span class="fact">host:staging-api</span>
+					<pre><code><span class="prompt">$</span> nix eval --json .#invalid-flake-errors
+<span class="bad">refused</span> <span class="code-name">db-same-env</span> at <span class="fact">host:staging-api</span>
   staging-api (env:staging) -&gt; pg (env:prod)
-
 <span class="cm">outputs fail closed: nixos-rebuild never sees a broken fleet.</span></code></pre>
 				</div>
 			</div>
@@ -117,9 +117,9 @@ const glyphs: Record<string, GlyphName> = {
   <span class="ty">tf</span>  = &#123; service, ... &#125;: &#123; ingress.from_port = service.port; &#125;;
 &#125;;</code></pre>
 				<div class="reply">
-					<pre><code><span class="ok">ok</span>  k8s.api.kind = <span class="fact">"Deployment"</span>  replicas = <span class="fact">3</span>  tls = <span class="fact">"strict"</span>
-<span class="ok">ok</span>  tf.resource.aws_security_group.api.ingress.from_port = <span class="fact">443</span>
-<span class="ok">ok</span>  invariant <span class="fact">prod-ha</span> verified (replicas &gt;= 2)</code></pre>
+					<pre><code><span class="prompt">$</span> nix eval --json .#k8s.api | kubectl apply -f -
+<span class="prompt">$</span> nix eval --json .#tf &gt; main.tf.json &amp;&amp; terraform plan
+<span class="ok">ok</span>  k8s.api (Deployment, replicas = <span class="fact">3</span>) · tf aws_security_group (port <span class="fact">443</span>)</code></pre>
 				</div>
 			</div>
 		</div>

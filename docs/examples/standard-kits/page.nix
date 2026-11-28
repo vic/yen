@@ -92,9 +92,17 @@ in
 
       ${d.file ./_files/homelab.nix "modules/homelab.nix"}
 
-      Evaluating those assemblies opens the required firewall ports and registers persistent paths automatically:
+      Verify the assemblies and inspect the generated firewall ports and persistent directories:
 
-      ${d.value res.out}
+      ${d.sh ''
+        nix eval .#yen.ok
+        nix eval --json .#ports
+        nix eval --json .#persist
+      ''}
+
+      ${d.output "nix eval .#ports + .#persist" res.out}
+
+      With `std.lib.firewallModule`, `std.lib.persistModule`, and `std.lib.nixos` wired, deploy `nas` via `sudo nixos-rebuild switch --flake .#nas`.
 
       Next, see everyday NixOS patterns in [Many Hosts & Data-Driven Roles](/recipes/nixos-hosts-and-roles/).
     '';

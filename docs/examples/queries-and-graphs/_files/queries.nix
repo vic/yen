@@ -3,7 +3,7 @@ let
   b = builtins;
 in
 {
-  # Stored query callable via `result.ask.deployWaves { }`
+  # Stored query runnable via `nix eval --json .#yen.ask.deployWaves --apply 'f: f {}'`
   yen.queries.deployWaves.answer =
     { result }:
     (edges: yen.lib.graphs.waves (yen.lib.graphs.fromEdges edges)) (

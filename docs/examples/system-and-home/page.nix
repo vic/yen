@@ -33,9 +33,16 @@ in
 
       ${d.file ./_files/features.nix "modules/features.nix"}
 
-      Evaluating both files produces:
+      Inspect the system, embedded Home Manager, and standalone Home Manager outputs with `nix eval`:
 
-      ${d.value res.out}
+      ${d.output "nix eval .#sys + .#embeddedHm + .#standaloneHm" res.out}
+
+      With `std.modules.machines` and `std.lib`, deploy the NixOS system and standalone Home Manager separately:
+
+      ${d.sh ''
+        sudo nixos-rebuild switch --flake .#desk
+        home-manager switch --flake .#alice@desk
+      ''}
 
       `std.modules.machines` already declares `osConfig` on `place` and `wall = true` on `home`, so you get this pattern out of the box.
       Next, see guests and cross-host meshes in [Guests Inside Hosts & Cross-Host Mesh](/recipes/guests-and-cross-host/).

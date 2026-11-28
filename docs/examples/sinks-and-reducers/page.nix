@@ -34,9 +34,14 @@ in
 
       ${d.file ./_files/aspects.nix "modules/aspects.nix"}
 
-      Evaluating both files produces:
+      Inspect the reduced firewall ports, tuning layers, and overlay count from your flake:
 
-      ${d.value res.out}
+      ${d.sh ''
+        nix eval .#ports
+        nix eval .#tuning
+      ''}
+
+      ${d.output "nix eval .#ports + .#tuning + .#overlayCount" res.out}
 
       ## Built-in reducers (`reduce`)
 

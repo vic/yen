@@ -43,15 +43,28 @@ in
 
       ${d.file ./_files/aspects.nix "modules/aspects.nix"}
 
-      Evaluating `./modules` produces:
+      Expose `./modules` from `flake.nix` using `inputs.yen.mkFlake { inherit inputs; } ./modules`.
+      Every `yen.mkFlake` flake exports your build outputs at the flake root and a `.#yen` inspection handle for verification.
+      Check the fleet and inspect its generated config from your shell:
 
-      ${d.value res.out}
+      ${d.sh ''
+        nix eval .#yen.ok
+        nix eval --json .#yen.errors
+        nix eval .#nixos
+        nix eval .#hm
+      ''}
 
-      ## Try the runnable NixOS template
+      ${d.output "nix eval .#nixos + .#hm" res.out}
 
-      Initialize the `minimal` template with real `nixpkgs.lib.nixosSystem` and Home Manager wired up:
+      ## Build and activate on NixOS
 
-      ${d.sh "nix flake init -t github:vic/yen#minimal"}
+      Initialize the `minimal` template, verify the fleet, and switch your machine with `nixos-rebuild`:
+
+      ${d.sh ''
+        nix flake init -t github:vic/yen#minimal
+        nix eval .#yen.ok
+        sudo nixos-rebuild switch --flake .#laptop
+      ''}
 
       Next, see cross-host service inference and fleet verification in [A Fleet on One Page](/start/one-page-fleet/).
     '';

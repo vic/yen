@@ -31,9 +31,9 @@ in
 
       ${d.file ./_files/idiomatic.nix "modules/idiomatic.nix"}
 
-      Evaluating this module populates `/etc/hosts` (`networking.extraHosts`) cleanly across production hosts:
+      Verify the fleet and inspect the generated `/etc/hosts` entries with `nix eval .#nixos`:
 
-      ${d.value res.out.nixos}
+      ${d.output "nix eval .#nixos" res.out.nixos}
 
       For contributor coding standards inside Yen's own repository, read [Contributing to Yen](/project/contributing/).
     '';

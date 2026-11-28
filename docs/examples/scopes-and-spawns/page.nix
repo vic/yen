@@ -39,9 +39,14 @@ in
 
       ${d.file ./_files/data.nix "modules/data.nix"}
 
-      Evaluating both files mounts `/mnt/data` and creates `alice` on `web`, while leaving `lab` untouched:
+      Inspect the spawned scope tree and the resulting NixOS config from your shell:
 
-      ${d.value res.out.nixos}
+      ${d.sh ''
+        nix eval --json .#yen.scopes --apply 'map (s: s.id)'
+        nix eval .#nixos
+      ''}
+
+      ${d.output "nix eval .#nixos" res.out.nixos}
 
       Use `order = -1;` on any instance when sibling evaluation order matters.
       Next, see why Yen prevents silent overwrites across files in [Data Is Queried, Not Merged](/model/queried-not-merged/).
