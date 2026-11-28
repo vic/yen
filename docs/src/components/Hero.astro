@@ -203,10 +203,9 @@ const glyphs: Record<string, GlyphName> = {
 <span class="fn">nix eval</span> --json .#yen.check.lean &gt; <span class="fact">fleet-a.verdict.json</span>
 <span class="fn">scp</span> <span class="fact">fleet-a.verdict.json</span> deploy@target:<span class="ty">/var/lib/deploy/</span>
 
-<span class="cm"># 2. Target fleet checks it in Lean 4 before deploying</span>
+<span class="cm"># 2. Anyone can verify an exported certificate in Lean 4 before trusting Yen</span>
 <span class="cm">#    (re-grounds rules independently; zero eval of fleet A)</span>
-<span class="fn">nix run</span> github:vic/yen?dir=lean -- <span class="fact">/var/lib/deploy/fleet-a.verdict.json</span> \
-  &amp;&amp; sudo nixos-rebuild switch --flake .#web</code></pre>
+<span class="fn">nix run</span> github:vic/yen?dir=lean -- <span class="fact">/var/lib/deploy/fleet-a.verdict.json</span></code></pre>
 				<div class="reply">
 					<pre><code><span class="prompt">&lt;-</span> <span class="fn">yen-cert-check</span> (Lean 4 · verify_sound + shape_no_cycle)
 <span class="ok">verified</span>  no violation is true or undefined
