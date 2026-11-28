@@ -11,6 +11,80 @@ let
 
   starlightImports = "import { Aside, Badge, Card, CardGrid, FileTree, LinkButton, LinkCard, Steps, TabItem, Tabs } from '@astrojs/starlight/components';";
 
+  spaces = n: b.concatStringsSep "" (b.genList (_: " ") n);
+
+  dropTrailingNewline =
+    s:
+    (n: if n > 0 && b.substring (n - 1) 1 s == "\n" then b.substring 0 (n - 1) s else s) (
+      b.stringLength s
+    );
+
+  isIdent = s: b.match "[A-Za-z_][A-Za-z0-9_'-]*" s != null;
+
+  prettyNix =
+    ind: v:
+    if v == null then
+      "null"
+    else if b.isBool v then
+      if v then "true" else "false"
+    else if b.isInt v || b.isFloat v then
+      toString v
+    else if b.isString v then
+      b.toJSON v
+    else if b.isList v then
+      if v == [ ] then
+        "[ ]"
+      else if b.all (x: b.isString x || b.isInt x || b.isBool x) v && b.length v <= 4 then
+        "[ ${b.concatStringsSep " " (map (prettyNix ind) v)} ]"
+      else
+        "[\n${
+          b.concatStringsSep "\n" (map (x: "${spaces (ind + 2)}${prettyNix (ind + 2) x}") v)
+        }\n${spaces ind}]"
+    else if b.isAttrs v then
+      if v == { } then
+        "{ }"
+      else
+        "{\n${
+          b.concatStringsSep "\n" (
+            map (
+              k: "${spaces (ind + 2)}${if isIdent k then k else b.toJSON k} = ${prettyNix (ind + 2) v.${k}};"
+            ) (b.attrNames v)
+          )
+        }\n${spaces ind}}"
+    else
+      b.toJSON (toString v);
+
+  fence =
+    lang: meta: text:
+    "```${lang}${if meta == "" then "" else " ${meta}"}\n${dropTrailingNewline text}\n```";
+
+  docsHelper = {
+    tupu = "[Tupu](https://github.com/vic/tupu)";
+    cyclejs = "[Cycle.js](https://cycle.js.org)";
+    tupuHtml = ''<a href="https://github.com/vic/tupu">Tupu</a>'';
+    cyclejsHtml = ''<a href="https://cycle.js.org">Cycle.js</a>'';
+    file = path: title: fence "nix" ''title="${title}"'' (b.readFile path);
+    fileLang =
+      lang: path: title:
+      fence lang ''title="${title}"'' (b.readFile path);
+    code = lang: text: fence lang "" text;
+    nix = text: fence "nix" "" text;
+    sh = text: fence "sh" ''frame="terminal"'' text;
+    value = val: fence "nix" ''title="result"'' (prettyNix 0 val);
+    note = title: body: ":::note[${title}]\n${dropTrailingNewline body}\n:::";
+    tip = title: body: ":::tip[${title}]\n${dropTrailingNewline body}\n:::";
+    caution = title: body: ":::caution[${title}]\n${dropTrailingNewline body}\n:::";
+    table =
+      headers: rows:
+      b.concatStringsSep "\n" (
+        [
+          "| ${b.concatStringsSep " | " headers} |"
+          "| ${b.concatStringsSep " | " (map (_: "---") headers)} |"
+        ]
+        ++ map (r: "| ${b.concatStringsSep " | " r} |") rows
+      );
+  };
+
   frontmatterOf =
     page:
     "---\n${
@@ -24,12 +98,7 @@ let
       )
     }\n---";
 
-  renderMdx =
-    page:
-    if page.route == "index" then
-      "${frontmatterOf page}\n\n${starlightImports}\n\n${page.body}\n"
-    else
-      "${frontmatterOf page}\n\n${starlightImports}\n\n${page.body}\n";
+  renderMdx = page: "${frontmatterOf page}\n\n${starlightImports}\n\n${page.body}\n";
 
   isRepoDoc = target: target == "README.md" || target == "CONTRIBUTING.md";
 
@@ -51,6 +120,66 @@ let
   uniqueList = xs: b.foldl' (acc: x: if b.elem x acc then acc else acc ++ [ x ]) [ ] xs;
 
   hasPrefix = pre: s: b.substring 0 (b.stringLength pre) s == pre;
+
+  # Strip fenced ```...``` blocks and inline `...` code spans for prose checks.
+  stripFences =
+    text:
+    (
+      parts:
+      b.concatStringsSep "\n" (
+        b.genList (i: if i / 2 * 2 == i then b.elemAt parts i else "") (b.length parts)
+      )
+    )
+      (b.filter b.isString (b.split "```" text));
+
+  stripTicks =
+    text:
+    (
+      parts:
+      b.concatStringsSep " " (
+        b.genList (i: if i / 2 * 2 == i then b.elemAt parts i else "") (b.length parts)
+      )
+    )
+      (b.filter b.isString (b.split "`" text));
+
+  stripLinkedBrand =
+    text:
+    b.replaceStrings
+      [
+        "[Tupu](https://github.com/vic/tupu)"
+        "[tupu](https://github.com/vic/tupu)"
+        ''<a href="https://github.com/vic/tupu">Tupu</a>''
+        "[Cycle.js](https://cycle.js.org)"
+        "[cycle.js](https://cycle.js.org)"
+        ''<a href="https://cycle.js.org">Cycle.js</a>''
+        "https://github.com/vic/tupu"
+        "https://cycle.js.org"
+      ]
+      [
+        ""
+        ""
+        ""
+        ""
+        ""
+        ""
+        ""
+        ""
+      ]
+      text;
+
+  hasBareBrand =
+    text:
+    (prose: b.match ".*([Tt]upu|[Cc]ycle\\.js).*" prose != null) (
+      stripLinkedBrand (stripTicks (stripFences text))
+    );
+
+  unlinkedBrandPages =
+    pages:
+    map (p: p.name) (
+      b.filter (
+        p: hasBareBrand p.body || (p.frontmatter ? hero && hasBareBrand (p.frontmatter.hero.tagline or ""))
+      ) pages
+    );
 
   renderSidebar =
     sections: entries:
@@ -89,28 +218,53 @@ let
       (b.filter (p: !p.readmeOnly) pages);
 in
 {
+  yen.helpers.docs = docsHelper;
+
   # Ref-typed doc sections (zero string tags!)
   yen.kinds.section.fields = {
     title = types.str;
     order = types.int;
+    requireChecks = types.opt types.bool true;
   };
 
   yen.section = {
-    guide = {
-      title = "Guides";
+    start = {
+      title = "Start";
       order = 1;
     };
-    architecture = {
-      title = "Architecture";
+    model = {
+      title = "Data & Model";
       order = 2;
+    };
+    behavior = {
+      title = "Behavior & Reactivity";
+      order = 3;
+    };
+    datalog = {
+      title = "Datalog, Queries & Proofs";
+      order = 4;
+    };
+    std = {
+      title = "Kits & Standard Library";
+      order = 5;
+    };
+    recipes = {
+      title = "Recipes";
+      order = 6;
+    };
+    migrate = {
+      title = "Migration & Agents";
+      order = 7;
     };
     reference = {
       title = "Reference";
-      order = 3;
+      order = 8;
+      requireChecks = false;
     };
     project = {
       title = "Project";
-      order = 4;
+      order = 9;
+      requireChecks = false;
     };
   };
 
@@ -125,6 +279,7 @@ in
       route = types.derive types.str (p: "${p.section.name}/${p.name}");
       frontmatter = types.opt types.attrs { };
       readmeOnly = types.opt types.bool false;
+      badge = types.maybe types.str;
       checks = types.opt (types.attrsOf types.bool) { };
       checkCount = types.derive types.int (p: b.length (b.attrNames p.checks));
     };
@@ -202,7 +357,8 @@ in
         item = {
           label = page.title;
           slug = page.route;
-        };
+        }
+        // (if page.badge != null then { inherit (page) badge; } else { });
       };
   };
 
@@ -216,13 +372,16 @@ in
       };
   };
 
-  yen.aspects.verify-links = {
+  yen.aspects.verify-site = {
     at = yen.root;
     cycle =
       { tree, ... }:
       {
         tree = [ allPages ];
-        assertions."site.links-resolve" = brokenLinks (tree.select allPages) == [ ];
+        assertions = {
+          "site.links-resolve" = brokenLinks (tree.select allPages) == [ ];
+          "site.tupu-cycle-linked" = unlinkedBrandPages (tree.select allPages) == [ ];
+        };
       };
   };
 
@@ -249,12 +408,13 @@ in
       ];
     };
 
-  yen.invariants.every-guide-has-checks =
-    { P }:
+  yen.invariants.every-content-page-has-checks =
+    { P, S }:
     {
       bad = P;
       pos = [
-        (yen.facts.page.section P yen.section.guide)
+        (yen.facts.page.section P S)
+        (yen.facts.section.requireChecks S true)
         (yen.facts.page.checkCount P 0)
       ];
     };

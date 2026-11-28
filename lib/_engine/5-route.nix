@@ -152,6 +152,11 @@ let
           // {
             name = n;
             kind = decl.kinds.${subK}.path;
+            __inst = {
+              kind = decl.kinds.${subK}.path;
+              name = n;
+            };
+            _key = "inst:${subK}:${n}";
           }
         ) (tree.instData.${subK} or { })
       ) (decl.subtypes.${h.renderKind q.instances.__kind} or [ (h.renderKind q.instances.__kind) ])

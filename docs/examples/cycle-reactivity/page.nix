@@ -1,97 +1,91 @@
-# Guide: Cycle.js reactive fixpoint (`sources -> sinks`, `yen.cycle.*` interception).
+# Behavior: Cycle.js reactive fixpoint (`sources -> sinks`, Tree Driver, `yen.cycle.*` middleware).
 {
   yen,
   yenPkg,
   ...
 }:
 let
-  b = builtins;
-  res = yenPkg.eval (
-    {
-      yen,
-      types,
-      reduce,
-      cycle,
-      ...
-    }:
-    {
-      yen.kinds.host = {
-        fields.port = types.port;
-        sinks = {
-          ports = {
-            reduce = reduce.set;
-            into.out =
-              { host, ports, ... }:
-              {
-                ports.${host.name} = ports;
-              };
-          };
-          audit = {
-            reduce = reduce.list;
-            into.out =
-              { host, audit, ... }:
-              {
-                audit.${host.name} = audit;
-              };
-          };
-        };
-      };
-      yen.kinds.root.spawns.host = _: yen.host;
-      yen.host.web.port = 8080;
-
-      # A Cycle.js component reads `sources.tree` & `sources.sinks` and returns sink emissions!
-      yen.aspects.app = {
-        at = yen.kinds.host;
-        wrap = cycle.compose [
-          # Intercept outgoing emissions on `ports`: shift +1000
-          (cycle.isolateSink yen.kinds.host.sinks.ports (_: p: p + 1000))
-          # Redirect a copy to `audit` sink using `wrap.afterWith`
-          (cycle.wrap {
-            afterWith =
-              sources: sinks:
-              if sinks ? ports then
-                sinks
-                // {
-                  audit = "observed:${
-                    toString (b.head (if b.isList sinks.ports then sinks.ports else [ sinks.ports ]))
-                  }";
-                }
-              else
-                sinks;
-          })
-        ];
-        cycle = sources: {
-          ports = sources.host.port;
-        };
-      };
-    }
-  );
+  d = yen.helpers.docs;
+  res = yenPkg.eval ./_files;
 in
 {
   yen.page.cycle-reactivity = {
-    title = "Cycle.js Reactivity & Interception";
-    section = yen.section.guide;
+    title = "Reactive Fixpoint & Interception";
+    section = yen.section.behavior;
     target = "docs/cycle-reactivity.md";
-    order = 50;
-    summary = "Compose aspects as `sources -> sinks` components and intercept requests, responses, and sinks with `yen.cycle`.";
+    order = 30;
+    summary = "Write aspects as `sources -> sinks` components and intercept tree requests and sink emissions with `yen.cycle`.";
     checks = {
       eval-ok = res.ok;
-      port-intercepted = res.out.ports.web == [ 9080 ];
+      port-shifted = res.out.ports.web == [ 9080 ];
       audit-recorded = res.out.audit.web == [ "observed:8080" ];
     };
     body = ''
-      In Yen, data flows **outward via sinks** and **inward via sources** in a single lazy fixpoint:
+      Yen borrows its dataflow model from ${d.cyclejs}.
+      Every aspect is a pure function `sources -> sinks` running inside one lazy fixpoint.
+      Data flows **outward through sinks** and **inward through read-only sources** (`scope`, ancestor kinds, `sinks`, `settings`, and `tree`).
 
-      - Every aspect can provide declarative sink attributes, a Cycle.js component `cycle = sources: sinks`, or both.
-      - **`sources.tree`** provides the Tree Driver (`self`, `parent`, `ancestors`, `children`, `siblings`, `request`) for reading topology data.
-      - **`sources.sinks`** exposes the reduced values of sibling and ancestor sinks (enabling bidirectional reactive composition without circular boilerplate).
-      - **`yen.cycle`** provides first-class Cycle.js middleware:
-        - `cycle.wrap { before?; after?; afterWith?; boundary?; }`
-        - `cycle.compose [ m1 m2 ... ]`
-        - `cycle.interceptTree { onRequest?; onResponse?; }`
-        - `cycle.isolateSource` / `cycle.isolateSink`
-        - `cycle.redirect` / `cycle.filterSink`
-        - `cycle.wall` / `cycle.onBoundary`
+      ${d.file ./_files/fleet.nix "modules/fleet.nix"}
+
+      Here, `app` emits `sources.host.port`, while `wrap` intercepts that outgoing stream to record an audit log and shift the port by `+1000`:
+
+      ${d.file ./_files/middleware.nix "modules/middleware.nix"}
+
+      Evaluating both files produces:
+
+      ${d.value res.out}
+
+      ## Reading the tree explicitly (`tree.select`)
+
+      To query other scopes (children, siblings, or all instances of a kind), declare requests in the `tree` key.
+      Then read the answers through `sources.tree.select`:
+
+      ${d.nix ''
+        cycle = { tree, ... }: {
+          tree = [ { instances = yen.kinds.host; } ];
+          knownHosts = map (h: h.name) (tree.select { instances = yen.kinds.host; });
+        };
+      ''}
+
+      Every tree read is recorded in `result.graph.reads`, so `result.impact` tracks cross-host dependencies accurately.
+
+      ## Built-in ${d.cyclejs} middleware (`yen.cycle`)
+
+      ${d.table
+        [ "Combinator" "What it intercepts" ]
+        [
+          [
+            "`cycle.wrap { before?; after?; afterWith?; boundary?; }`"
+            "Transform incoming sources, outgoing sinks, or upward kind boundaries"
+          ]
+          [
+            "`cycle.compose [ m1 m2 ... ]`"
+            "Compose middlewares outer-to-inner"
+          ]
+          [
+            "`cycle.interceptTree { onRequest?; onResponse?; }`"
+            "Rewrite or filter Tree Driver requests and responses"
+          ]
+          [
+            "`cycle.isolateSource` / `cycle.isolateSink`"
+            "Transform one incoming source or one outgoing sink"
+          ]
+          [
+            "`cycle.redirect fromSink toSink fn`"
+            "Reroute emissions from one sink to another"
+          ]
+          [
+            "`cycle.filterSink sinkRef pred`"
+            "Drop sink emissions that fail a predicate"
+          ]
+          [
+            "`cycle.wall [ SinkRef ... ]` / `cycle.onBoundary fn`"
+            "Control which sinks may cross a kind boundary upward"
+          ]
+        ]
+      }
+
+      Next, see how parents and children talk in both directions in [Bidirectional Composition & Walls](/behavior/bidirectional-composition/).
     '';
   };
 }

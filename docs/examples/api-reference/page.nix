@@ -52,25 +52,48 @@ let
     )
       (b.filter b.isString (b.split "`" s));
 
-  formatDoc =
+  docs = yen.helpers.docs;
+
+  linkBrands =
+    s:
+    b.replaceStrings
+      [
+        "Tupu-inspired"
+        "Cycle.js"
+      ]
+      [
+        "${docs.tupu}-inspired"
+        docs.cyclejs
+      ]
+      s;
+
+  escapeCell = s: b.replaceStrings [ "|" ] [ "\\|" ] s;
+
+  formatRow =
     d:
     (
       m:
       if m != null then
-        "- `${b.elemAt m 0}` — ${escapeMdxOutsideTicks (b.elemAt m 1)}"
+        "| `${escapeCell (b.elemAt m 0)}` | ${escapeCell (linkBrands (escapeMdxOutsideTicks (b.elemAt m 1)))} |"
       else
-        "- `` ${d} ``"
+        "| `` ${escapeCell d} `` | |"
     )
       (b.match "(.*) -- (.*)" d);
 
-  renderedList = b.concatStringsSep "\n" (map formatDoc docLines);
+  renderedTable = b.concatStringsSep "\n" (
+    [
+      "| Symbol | Description |"
+      "| :--- | :--- |"
+    ]
+    ++ map formatRow docLines
+  );
 in
 {
   yen.page.api-reference = {
     title = "API Reference";
     section = yen.section.reference;
     target = "docs/api-reference.md";
-    order = 200;
+    order = 30;
     summary = "Complete public API surface generated mechanically from `lib/api.nix` doc comments.";
     checks = {
       all-top-symbols-documented = missingTop == [ ];
@@ -78,9 +101,9 @@ in
       has-substantial-api-docs = b.length docLines >= 70;
     };
     body = ''
-      Every line below is extracted mechanically from `#:` comments in `lib/api.nix` and verified against `yen.lib`:
+      Every row below is extracted mechanically from `#:` comments in `lib/api.nix` and verified against `yen.lib`:
 
-      ${renderedList}
+      ${renderedTable}
     '';
   };
 }

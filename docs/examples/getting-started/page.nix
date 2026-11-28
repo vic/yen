@@ -1,89 +1,56 @@
-# Guide: Getting started with Yen (zero boilerplate, directory loading, typed kinds & aspects).
+# Start: Getting started with Yen in three small files (automatic directory loading, typed kinds, aspects).
 {
   yen,
   yenPkg,
   ...
 }:
 let
-  res = yenPkg.eval (
-    {
-      yen,
-      types,
-      reduce,
-      ...
-    }:
-    {
-      yen.kinds.host = {
-        fields.addr = types.str;
-        sinks.packages = {
-          reduce = reduce.set;
-          into.out =
-            { host, packages, ... }:
-            {
-              packages.${host.name} = packages;
-            };
-        };
-      };
-
-      yen.kinds.root.spawns.host = _: yen.host;
-
-      yen.host.alpha.addr = "10.0.0.1";
-      yen.host.beta.addr = "10.0.0.2";
-
-      yen.aspects.base = {
-        at = yen.kinds.host;
-        packages = "git";
-      };
-
-      yen.aspects.alpha-only = {
-        at = yen.host.alpha;
-        packages = "htop";
-      };
-    }
-  );
+  b = builtins;
+  d = yen.helpers.docs;
+  res = yenPkg.eval ./_files;
 in
 {
   yen.page.getting-started = {
     title = "Getting Started";
-    section = yen.section.guide;
+    section = yen.section.start;
     target = "docs/getting-started.md";
-    order = 10;
-    summary = "Build your first typed Yen fleet in 25 lines with zero external dependencies.";
+    order = 20;
+    badge = "start here";
+    summary = "Build your first typed Yen fleet in three small files with automatic directory loading.";
     checks = {
       eval-ok = res.ok;
-      alpha-has-both =
-        builtins.elem "git" res.out.packages.alpha && builtins.elem "htop" res.out.packages.alpha;
+      alpha-has-both = b.elem "git" res.out.packages.alpha && b.elem "htop" res.out.packages.alpha;
       beta-has-git = res.out.packages.beta == [ "git" ];
     };
     body = ''
-      A Yen fleet has three building blocks:
+      Start with three small files inside a `modules/` folder.
+      You do not need an importer library.
+      Passing `./modules` directly to `yen.eval` or `yen.mkFlake` loads every `*.nix` file recursively and skips `_`-prefixed files and folders.
 
-      1. **Kinds** (`yen.kinds.<k>`) declare typed fields, typed sinks, and child spawning (`spawns`).
-      2. **Instances** (`yen.<k>.<name>`) populate concrete fleet data.
-      3. **Aspects** (`yen.aspects.<name>`) select scopes via `at` and emit values into sinks.
+      First, declare a `host` kind with one typed field and one sink.
 
-      Pass a directory directly to `yen.eval ./modules` or `yen.mkFlake { inherit inputs; } ./modules` — Yen recursively loads every `*.nix` file while skipping `_`-prefixed files and directories.
+      ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
-      ```nix
-      { yen, types, reduce, ... }:
-      {
-        yen.kinds.host = {
-          fields.addr = types.str;
-          sinks.packages = {
-            reduce = reduce.set;
-            into.out = { host, packages, ... }: { packages.''${host.name} = packages; };
-          };
-        };
+      Next, declare two hosts.
+      Notice a plain data file does not even need a function header.
 
-        yen.kinds.root.spawns.host = _: yen.host;
-        yen.host.alpha.addr = "10.0.0.1";
+      ${d.file ./_files/hosts.nix "modules/hosts.nix"}
 
-        yen.aspects.base = {
-          at = yen.kinds.host;
-          packages = "git";
-        };
-      }
-      ```
+      Now add two aspects that send packages into the `packages` sink.
+
+      ${d.file ./_files/aspects.nix "modules/aspects.nix"}
+
+      Call `yen.eval ./modules` (or `yen.mkFlake { inherit inputs; } ./modules` from `flake.nix`), and Yen evaluates all three files into `result.out`.
+
+      ${d.value res.out}
+
+      ## Try a real NixOS template
+
+      To start with NixOS and Home Manager wired up, initialize the `minimal` template:
+
+      ${d.sh "nix flake init -t github:vic/yen#minimal"}
+
+      Next, see a complete multi-host fleet with invariants and staged edits in [A Fleet on One Page](/start/one-page-fleet/).
     '';
   };
 }

@@ -213,11 +213,11 @@ in
   datalog = {
     #: yen.datalog.solveRules :: [ Rule ] -> [ Atom ] -> Result -- solve raw Datalog rules over ground facts
     inherit (d) solveRules;
-    #: yen.datalog.solveProgram :: [ Rule ] -> [ Atom ] -> Result -- plan, stratify, and solve a Datalog program with default options
+    #: yen.datalog.solveProgram :: Attrs -> [ Rule ] -> [ Atom ] -> Result -- plan, stratify, and solve a Datalog program with external relations `ext`
     inherit (d) solveProgram;
     #: yen.datalog.solveProgramWith :: Attrs -> [ Rule ] -> [ Atom ] -> Result -- solve a Datalog program with custom options (`ext`, `budget`)
     inherit (d) solveProgramWith;
-    #: yen.datalog.verifyCertificate :: [ Rule ] -> [ Atom ] -> Cert -> bool -- independently verify a WFS/stratified certificate
+    #: yen.datalog.verifyCertificate :: [ Rule ] -> Cert -> bool -- independently verify a WFS/stratified certificate
     inherit (d) verifyCertificate;
     #: yen.datalog.why :: [ Rule ] -> Model -> Atom -> [ Proof ] -- return derivation justifications for a true atom
     inherit (d) why;

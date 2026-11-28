@@ -131,10 +131,10 @@
 
       devCommands = pkgs: [
         (cmdBin pkgs "fmt" ''
-          git ls-files -z '*.nix' | xargs -0 nixfmt
+          git ls-files -z '*.nix' | while IFS= read -r -d "" f; do [ -f "$f" ] && printf '%s\0' "$f"; done | xargs -0 nixfmt
         '')
         (cmdBin pkgs "fmt-check" ''
-          git ls-files -z '*.nix' | timeout 60 xargs -0 nixfmt --check
+          git ls-files -z '*.nix' | while IFS= read -r -d "" f; do [ -f "$f" ] && printf '%s\0' "$f"; done | timeout 60 xargs -0 nixfmt --check
           statix check -c statix.toml .
         '')
         (cmdBin pkgs "lint" ''

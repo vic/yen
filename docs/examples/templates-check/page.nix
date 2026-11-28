@@ -1,4 +1,4 @@
-# Reference & verification page: mechanically evaluates pure templates under `templates/`!
+# Start: Starter templates verified continuously by the Yen docs fleet.
 {
   yen,
   yenPkg,
@@ -8,6 +8,7 @@
 }:
 let
   b = builtins;
+  d = yen.helpers.docs;
 
   noflakeRes = yenPkg.eval {
     args = {
@@ -34,10 +35,10 @@ in
 {
   yen.page.templates = {
     title = "Templates";
-    section = yen.section.reference;
+    section = yen.section.start;
     target = "docs/templates.md";
-    order = 220;
-    summary = "Five ready-to-run starter templates verified continuously by the Yen docs fleet.";
+    order = 50;
+    summary = "Five ready-to-run starter templates checked continuously in CI.";
     checks = {
       noflake-ok = noflakeRes.ok && noflakeRes.out.ports.box == [ 22 ];
       homelab-ok =
@@ -54,13 +55,43 @@ in
         && b.length multiPlatRes.out.homeModules."alice@workstation" >= 1;
     };
     body = ''
-      Initialize any template with `nix flake init -t github:vic/yen#<name>`:
+      Initialize any template directly from GitHub:
 
-      - `minimal` (`default`): minimal NixOS + Home Manager fleet using `yen` and `std`
-      - `noflake`: pure-Nix fleet evaluated with `import`, no flakes required
-      - `multi-platform`: NixOS + nix-darwin + walled standalone Home Manager via `extends` and `wall = true`
-      - `kits-homelab`: multi-host `homelab` + `postgres` kits and Datalog invariants
-      - `non-nixos`: pure non-NixOS typed service manifests with production HA invariant
+      ${d.sh "nix flake init -t github:vic/yen#minimal"}
+
+      ${d.table
+        [ "Template" "What it shows" ]
+        [
+          [
+            "`minimal` (`default`)"
+            "One NixOS host with embedded Home Manager using `yen` and `std`"
+          ]
+          [
+            "`noflake`"
+            "Pure-Nix fleet evaluated with `import`, no flakes needed"
+          ]
+          [
+            "`multi-platform`"
+            "NixOS, nix-darwin, and walled standalone Home Manager via `extends` and `wall = true`"
+          ]
+          [
+            "`kits-homelab`"
+            "Multi-host `homelab` and `postgres` kits with a Datalog invariant"
+          ]
+          [
+            "`non-nixos`"
+            "Non-NixOS typed service manifests with a production replica invariant"
+          ]
+        ]
+      }
+
+      Here is the complete `minimal` flake so you can see how small the entrypoint stays:
+
+      ${d.file (rootDir + "/templates/minimal/flake.nix") "templates/minimal/flake.nix"}
+
+      And here is the live evaluated manifest produced by the `non-nixos` template:
+
+      ${d.value nonNixosRes.out.manifests}
     '';
   };
 }

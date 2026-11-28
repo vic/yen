@@ -1,0 +1,7 @@
+let
+  yen = import ./yen;
+in
+yen.eval {
+  args = { pkgs = import <nixpkgs> { }; };
+  modules = ./modules;
+}

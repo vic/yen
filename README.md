@@ -1,32 +1,33 @@
 # Yen
 
-> Pure-Nix reactive Datalog and Cycle.js configuration framework with zero dependencies.
+> Pure-Nix configuration language with Datalog rules and reactive sinks, with zero external dependencies.
 
 # Yen
 
-**Yen** is a pure-Nix reactive configuration framework with **zero external dependencies**.
-It unifies two ideas into one minimal engine:
+**Yen** is a pure-Nix configuration framework with zero external dependencies.
+You write typed fleet data and small reactive modules in plain Nix.
+Yen checks your rules across every machine and outputs NixOS, nix-darwin, Home Manager, or custom targets.
 
-1. [Tupu](https://github.com/vic/tupu) inspired **pure-Nix Datalog (`at`, `yen.relations`, `yen.invariants`)** — every `at` selector compiles directly into stratified, semi-naive Datalog rules with bound-first join planning, aggregates, well-founded 3-valued fallback, and proof trees (`explain`, `why`, `whyNot`).
-2. [Cycle.js](https://cycle.js.org) inspired **reactive fixpoint (`sources -> sinks`)** — aspects, kits, and kinds are reactive components whose data flows **outward via typed sinks** and **inward via read-only sources**, with first-class interception (`yen.cycle.{wrap,compose,interceptTree,isolateSource,isolateSink,redirect,filterSink,wall,onBoundary}`).
+[Documentation](https://yen.oeiuwq.com/) · [Overview](https://yen.oeiuwq.com/start/overview/) · [Getting Started](https://yen.oeiuwq.com/start/getting-started/) · [A Fleet on One Page](https://yen.oeiuwq.com/start/one-page-fleet/) · [Sponsor vic](https://dendritic.oeiuwq.com/sponsor)
 
-## Repository layout
+## Two ideas in one small engine
 
-Yen ships as clean, decoupled flakes in one repository:
+1. **Pure-Nix Datalog inspired by [Tupu](https://github.com/vic/tupu).** Every `at` selector compiles to stratified Datalog rules alongside custom `yen.relations` and fleet-wide `yen.invariants`.
+2. **Reactive fixpoint inspired by [Cycle.js](https://cycle.js.org).** Aspects emit values outward through typed sinks and read state inward through sources, with full `yen.cycle` interception.
 
-| Path | Inputs | Purpose |
-| :--- | :--- | :--- |
-| `.` (`github:vic/yen`) | **0** | Core engine (`eval`, `mkFlake`, `at`, `types`, `reduce`, `cycle`, `datalog`, `graphs`), templates |
-| `std/` (`github:vic/yen?dir=std`) | **0** | Multi-platform topology (`machines`), resource protocol (`resources`), uniform target builders (`targets`), and composable kits (`sshd`, `borg`, `postgres`, `wireguard`, `monitoring`, `remote-builders`, `disko`, `facter`, `homelab`) |
-| `agent/` (`github:vic/yen?dir=agent`) | **0** | Safe change staging (`stage`), ref-typed capability grants (`grants`), trust floors (`floor`), patch programs (`program`), and counterfactual evaluation (`without`) |
-| `docs/` (`github:vic/yen?dir=docs`) | `nixpkgs`, `home-manager` | Tested documentation fleet (every page is a Yen instance) and NixOS/Home Manager e2e checks |
+Every kind, field, sink, aspect, kit, role, and enum is a first-class Nix reference, never a string tag.
 
-## Minimal example
+## Small example
 
-```nix
-{ yen, types, reduce, ... }:
+```nix title="modules/hello.nix"
 {
-  # Data-only kind for enum values
+  yen,
+  types,
+  reduce,
+  ...
+}:
+{
+  # Data-only kind for roles: typed refs, never string tags
   yen.kinds.role = { };
   yen.role.web = { };
   yen.role.db = { };
@@ -34,18 +35,28 @@ Yen ships as clean, decoupled flakes in one repository:
   yen.kinds.host = {
     fields = {
       role = yen.kinds.role;
-      port = types.port;
+      inherit (types) port;
     };
     sinks.ports = {
       reduce = reduce.set;
-      into.out = { host, ports, ... }: { ports.${host.name} = ports; };
+      into.out =
+        { host, ports, ... }:
+        {
+          ports.${host.name} = ports;
+        };
     };
   };
 
   yen.kinds.root.spawns.host = _: yen.host;
 
-  yen.host.edge = { role = yen.role.web; port = 443; };
-  yen.host.pg = { role = yen.role.db; port = 5432; };
+  yen.host.edge = {
+    role = yen.role.web;
+    port = 443;
+  };
+  yen.host.pg = {
+    role = yen.role.db;
+    port = 5432;
+  };
 
   # `at` compiles straight into a Datalog rule
   yen.aspects.expose = {
@@ -55,46 +66,53 @@ Yen ships as clean, decoupled flakes in one repository:
 }
 ```
 
+Evaluating this fleet gives:
+
+```nix title="result"
+{
+  ports = {
+    edge = [ 443 ];
+  };
+}
+```
+
+## Repository layout
+
+| Path | Inputs | Purpose |
+| :--- | :--- | :--- |
+| `.` (`github:vic/yen`) | **0** | Core engine (`eval`, `mkFlake`, `at`, `types`, `reduce`, `cycle`, `datalog`, `graphs`) and starter templates |
+| `std/` (`github:vic/yen?dir=std`) | **0** | Multi-platform topology (`machines`), resource protocol (`resources`), target builders (`targets`), and 9 kits |
+| `agent/` (`github:vic/yen?dir=agent`) | **0** | Safe change staging (`stage`), capability grants (`grants`), trust floors (`floor`), patch programs (`program`), and `without` |
+| `docs/` (`github:vic/yen?dir=docs`) | `nixpkgs`, `home-manager` | Tested documentation fleet, Starlight site, CI devshell, and NixOS/Home Manager e2e checks |
+
 ## Quick start
 
-Initialize a flake from a template:
+Create a starter project from a template:
 
 ```sh
 nix flake init -t github:vic/yen#minimal
 # Also available: #noflake, #multi-platform, #kits-homelab, #non-nixos
 ```
 
-Or evaluate directly with no flake at all:
+Or evaluate directly without flakes:
 
 ```nix
 let yen = import ./.; in yen.eval ./modules
 ```
 
+Pass a directory directly to `yen.eval` or `yen.mkFlake`.
+Yen loads every `*.nix` file recursively and skips `_`-prefixed files and folders.
+
 ## Running tests
 
 ```sh
-# Core engine (zero inputs, < 2s)
-nix-instantiate --eval --strict --json ./tests/_run.nix -A summary
-
-# Standard library & kits (zero inputs)
-nix eval --json ".?dir=std#tests.summary"
-
-# Agent staging & trust governance (zero inputs)
-nix eval --json ".?dir=agent#tests.summary"
-
-# Documentation fleet & NixOS/Home Manager e2e checks
-nix-instantiate --eval --strict --json ./docs/default.nix -A tests.summary
-nix eval --json ".?dir=docs#tests.summary"
+# Run all local checks inside the docs devshell
+nix develop ./docs -c engine-test
+nix develop ./docs -c std-test
+nix develop ./docs -c agent-test
+nix develop ./docs -c docs-test
+nix develop ./docs -c docs-e2e
 ```
 
-## Key capabilities
-
-- **No `import-tree` needed**: pass `./modules` directly to `yen.eval` or `yen.mkFlake`; Yen loads every `*.nix` recursively while skipping `_`-prefixed paths.
-- **Kind inheritance (`extends`)**: `host`, `mac`, and `guest` extend `machine` which extends `place`; `home` extends `place` with `wall = true` so OS sinks never leak out of standalone homes.
-- **Pure-Nix Datalog (`at.rule`, `yen.relations`, `yen.invariants`)**: write arbitrary N-ary relations, recursive reachability, aggregates (`count`, `sum`, `min`, `max`), and fleet-wide invariants with zero string syntax.
-- **Cycle.js interception (`yen.cycle`)**: wrap aspects, isolate or redirect sinks, intercept Tree Driver requests/responses, and enforce kind boundaries (`wall`, `onBoundary`).
-- **First-class kits & assemblies (`yen.kits`, `yen.assemblies`)**: declare typed settings, roles with cardinality, `exports`, `parts` composition, and isolated per-assembly `peers.<role>`.
-- **Fail-closed secrets & outputs**: `types.secret` recursively redacts sensitive fields with SHA-256 across JSON queries and Datalog facts; `result.out` and `result.flake` refuse to emit on errors or invariant violations.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for coding standards and workflow rules.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for coding standards, style rules, and pull request guidelines.
 

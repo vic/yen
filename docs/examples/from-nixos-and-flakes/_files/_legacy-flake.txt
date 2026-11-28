@@ -1,0 +1,10 @@
+let
+  r = yen.eval ./modules;
+in
+nixpkgs.lib.nixosSystem {
+  system = "x86_64-linux";
+  modules = [
+    ./configuration.nix
+    r.targets.host.laptop.module
+  ];
+}

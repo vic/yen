@@ -1,5 +1,8 @@
 # Starlight splash homepage (`src/content/docs/index.mdx`).
 { yen, ... }:
+let
+  d = yen.helpers.docs;
+in
 {
   yen.page.index = {
     title = "yen";
@@ -7,28 +10,28 @@
     target = "docs/index.md";
     route = "index";
     order = 0;
-    summary = "Pure-Nix reactive Datalog and Cycle.js configuration framework with zero dependencies.";
+    summary = "Pure-Nix configuration language with Datalog rules and reactive sinks, with zero external dependencies.";
     frontmatter = {
       template = "splash";
       hero = {
-        tagline = "Pure-Nix reactive Datalog & Cycle.js configurations\nwith zero external dependencies.";
+        tagline = "${d.tupuHtml}-inspired Datalog & ${d.cyclejsHtml} reactivity for Nix.<br/>Zero external dependencies.";
         image.html = ''<img src="/yen.png" style="max-width: 80%" />'';
         actions = [
           {
-            text = "Getting Started";
-            link = "/guide/getting-started/";
-            icon = "rocket";
+            text = "Overview";
+            link = "/start/overview/";
+            icon = "nix";
           }
           {
-            text = "Cycle Reactivity";
-            link = "/guide/cycle-reactivity/";
-            icon = "puzzle";
+            text = "Getting Started";
+            link = "/start/getting-started/";
+            icon = "rocket";
             variant = "minimal";
           }
           {
-            text = "API Reference";
-            link = "/reference/api-reference/";
-            icon = "open-book";
+            text = "A Fleet on One Page";
+            link = "/start/one-page-fleet/";
+            icon = "puzzle";
             variant = "minimal";
           }
           {
@@ -44,37 +47,41 @@
       is-splash = true;
     };
     body = ''
-      **Yen is a pure-Nix reactive configuration framework with zero external dependencies.**
-      You declare typed data, relational Datalog rules, and reactive `sources -> sinks` aspects in plain Nix — and Yen checks your [invariants](/guide/invariants-datalog/), resolves your fleet, and builds NixOS, nix-darwin, Home Manager, and non-NixOS targets.
+      **Yen is a pure-Nix configuration framework with zero external dependencies.**
+      You declare typed data, relational rules, and reactive aspects in plain Nix files.
+      Yen checks your [invariants](/datalog/invariants-and-proofs/), resolves your fleet, and outputs NixOS, nix-darwin, Home Manager, or custom targets.
 
       <CardGrid>
       <Card title="Refs, never strings" icon="magnifier">
 
-      Every kind, field, sink, aspect, kit, role, and enum is a first-class Nix reference. See [Kinds & Extends](/guide/kinds-and-extends/) and [Selectors (`at`)](/guide/selectors-at/).
+      Every kind, field, sink, aspect, kit, role, and enum is a typed Nix reference.
+      Read [Kinds, Inheritance & Ref Enums](/model/kinds-and-extends/) and [Data Is Queried, Not Merged](/model/queried-not-merged/).
 
       </Card>
-      <Card title="[Tupu](https://github.com/vic/tupu) inspired pure-Nix Datalog" icon="approve-check">
+      <Card title='${d.tupuHtml}-inspired pure-Nix Datalog' icon="approve-check">
 
-      Every `at` selector compiles directly to stratified semi-naive Datalog rules alongside custom [`yen.relations`](/guide/datalog-and-relations/) and fleet-wide [`yen.invariants`](/guide/invariants-datalog/).
+      Every `at` selector compiles to stratified Datalog rules alongside custom [`yen.relations`](/datalog/relations-and-rules/) and fleet-wide [`yen.invariants`](/datalog/invariants-and-proofs/).
 
       </Card>
-      <Card title="[Cycle.js](https://cycle.js.org) Reactivity" icon="puzzle">
+      <Card title='${d.cyclejsHtml} Reactivity' icon="puzzle">
 
-      Data flows outward via typed [sinks and walls](/guide/sinks-and-walls/) and inward via read-only sources, with full [`yen.cycle`](/guide/cycle-reactivity/) interception and [bidirectional composition](/guide/bidirectional-composition/).
+      Data flows outward through typed [sinks](/behavior/sinks-and-reducers/) and inward through read-only sources.
+      Intercept requests and sinks with [`yen.cycle`](/behavior/cycle-reactivity/) and [walls](/behavior/bidirectional-composition/).
 
       </Card>
       <Card title="Kits & Safe Agent Staging" icon="warning">
 
-      Compose isolated [kits & assemblies](/guide/kits-and-assemblies/), stage changes with trust floors and capability grants ([Agent Staging](/guide/agent-staging/)), and fail closed on every error.
+      Package multi-host protocols as [kits & assemblies](/std/kits-and-assemblies/), then stage edits under [trust floors and grants](/migrate/agent-governance/).
 
       </Card>
       </CardGrid>
 
       ---
 
-      :::note[Every page is a tested Yen instance]
-      This documentation site, `README.md`, `CONTRIBUTING.md`, and every GitHub Actions workflow are generated directly by the Yen fleet in `docs/` — every code example is evaluated and verified in CI.
-      :::
+      ${d.note "Every page is a tested Yen example" ''
+        This site, `README.md`, `CONTRIBUTING.md`, and every GitHub Actions workflow come straight from the Yen fleet in `docs/`.
+        Every code block on these pages is evaluated and checked in CI before it ships.
+      ''}
     '';
   };
 }

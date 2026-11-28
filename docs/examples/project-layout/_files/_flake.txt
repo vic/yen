@@ -1,0 +1,4 @@
+{
+  inputs.yen.url = "github:vic/yen";
+  outputs = inputs: inputs.yen.mkFlake { inherit inputs; } ./modules;
+}

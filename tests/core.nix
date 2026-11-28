@@ -277,5 +277,37 @@ in
         [ "b" ]
         [ "c" ]
       ];
+  same-scope-matches-inst-ref = yes (
+    h.same
+      {
+        __scope = {
+          id = "host:web";
+          kind = [ "host" ];
+          name = "web";
+        };
+      }
+      {
+        __inst = {
+          kind = [ "host" ];
+          name = "web";
+        };
+      }
+    && !(h.same
+      {
+        __scope = {
+          id = "host:a/user:vic";
+          kind = [ "user" ];
+          name = "vic";
+        };
+      }
+      {
+        __scope = {
+          id = "host:b/user:vic";
+          kind = [ "user" ];
+          name = "vic";
+        };
+      }
+    )
+  );
   engine-hash-present = yes (b.stringLength self._meta.engineHash == 64);
 }

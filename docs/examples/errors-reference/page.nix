@@ -93,7 +93,7 @@ in
     title = "Error Codes Reference";
     section = yen.section.reference;
     target = "docs/errors-reference.md";
-    order = 210;
+    order = 40;
     summary = "Every structured error code emitted by the Yen engine, mechanically verified against `lib/`.";
     checks = {
       zero-undocumented-codes = undocumented == [ ];

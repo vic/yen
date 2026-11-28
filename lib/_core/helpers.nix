@@ -163,7 +163,18 @@ let
     || isAssemblyRef x
     || isAssemblyRoleRef x;
 
-  same = a: c: if isRef a || isRef c then isRef a && isRef c && refKey a == refKey c else a == c;
+  scopeMatchesInst = sc: ir: sc.__scope.kind == ir.__inst.kind && sc.__scope.name == ir.__inst.name;
+
+  same =
+    a: c:
+    if isScope a && isInstRef c then
+      scopeMatchesInst a c
+    else if isInstRef a && isScope c then
+      scopeMatchesInst c a
+    else if isRef a || isRef c then
+      isRef a && isRef c && refKey a == refKey c
+    else
+      a == c;
 
   # ── error records & Levenshtein suggestions ──
   errWith =
