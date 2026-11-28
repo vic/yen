@@ -375,6 +375,61 @@ let
         };
     }
   );
+
+  # Clean fleet with negation in invariant (Lean must get a refuted stage for the ground `bad` atom!)
+  negInvFleet = yen.eval (
+    { yen, ... }:
+    {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.host = { };
+      yen.host.web = { };
+      yen.aspects.hardened.at = yen.host.web;
+      yen.invariants.all-hardened =
+        { H }:
+        {
+          bad = H;
+          pos = [ (yen.facts.kind yen.kinds.host H) ];
+          neg = [ (yen.facts.has yen.aspects.hardened H) ];
+        };
+    }
+  );
+
+  # Zero-invariant fleet still exports a JSON-safe `check.lean` for shape verification!
+  noInvFleet = yen.eval (
+    { yen, ... }:
+    {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.host = { };
+      yen.host.solo = { };
+    }
+  );
+
+  # Aggregate invariant marks `"aggregate"` as an external so Lean fails closed rather than dropping it
+  aggInvFleet = yen.eval (
+    { yen, types, ... }:
+    {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.host.fields.port = types.int;
+      yen.host.a.port = 80;
+      yen.invariants.too-few =
+        {
+          R,
+          N,
+          H,
+        }:
+        {
+          bad = N;
+          pos = [ (yen.facts.kind yen.kinds.root R) ];
+          aggs = [
+            (yen.facts.count {
+              out = N;
+              pos = [ (yen.facts.kind yen.kinds.host H) ];
+            })
+          ];
+          when = [ (N.lt 2) ];
+        };
+    }
+  );
 in
 {
   tc-derived-transitive = yes (
@@ -444,5 +499,39 @@ in
     && !badFleet.flake.yen.ok
     && b.length badFleet.flake.yen.check.violations == 1
     && !(badFleet.flake ? byHost)
+  );
+
+  # Lean 4 certificate export (`result.check.lean`)
+  lean-export-present-and-json-safe = yes (
+    netFleet.check ? lean
+    && b.isString (b.toJSON netFleet.check.lean)
+    && b.length netFleet.check.lean.rules == 1
+    && b.length netFleet.check.lean.facts > 0
+    && b.elem "\"neq\"" netFleet.check.lean.externals
+    && b.elem "\"lt\"" netFleet.check.lean.externals
+  );
+  lean-neg-invariant-refutes-bad = yes (
+    negInvFleet.ok
+    && negInvFleet.check ? lean
+    && b.any (e: b.head e.atom == "\"bad\"") negInvFleet.check.lean.certificate.refuted
+    && !b.any (e: b.head e.atom == "\"bad\"") negInvFleet.check.lean.certificate.proved
+  );
+  lean-bad-fleet-proves-bad = yes (
+    badFleet.check ? lean
+    && b.any (e: b.head e.atom == "\"bad\"") badFleet.check.lean.certificate.proved
+    && !b.any (e: b.head e.atom == "\"bad\"") badFleet.check.lean.certificate.refuted
+  );
+  lean-zero-invariant-fleet-exports-facts = yes (
+    noInvFleet.ok
+    && noInvFleet.check ? lean
+    && noInvFleet.check.lean.rules == [ ]
+    && noInvFleet.check.lean.certificate.proved == [ ]
+    && noInvFleet.check.lean.certificate.refuted == [ ]
+    && b.any (f: b.head f == "\"scope\"") noInvFleet.check.lean.facts
+  );
+  lean-agg-invariant-fails-closed-via-external = yes (
+    aggInvFleet.check ? lean
+    && b.elem "\"aggregate\"" aggInvFleet.check.lean.externals
+    && b.any (r: b.any (a: b.head a == "\"aggregate\"") r.pos) aggInvFleet.check.lean.rules
   );
 }

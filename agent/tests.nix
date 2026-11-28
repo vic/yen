@@ -189,6 +189,11 @@ let
     multiFileFloorCaught = !floorCheck.ok && b.length floorCheck.violations >= 1;
     programRetractRemovedSsh = afterRetract.ok && !(b.elem 22 afterRetract.out.ports.web);
     withoutAspectRemovedSsh = withoutSsh.ok && !(b.elem 22 withoutSsh.out.ports.web);
+    stageExportsLeanPayload =
+      stagedAllowed ? lean
+      && stagedAllowed.lean ? base
+      && stagedAllowed.lean ? staged
+      && b.isString (b.toJSON stagedAllowed.lean);
   };
 
   failed = b.filter (k: !assertions.${k}) (b.attrNames assertions);

@@ -31,6 +31,8 @@ Core (`github:vic/yen`), standard library (`github:vic/yen?dir=std`), and agent 
 
 - **Zero-dep `std/` & `agent/` sub-flakes:** `std/` ships multi-platform `machines`, `resources`, target builders (NixOS, Darwin, HM, MicroVM, Terranix, Kubernetes, NVF, deploy-rs, Colmena), and 9 kits. `agent/` ships `stage`, `grants`, `floor`, `program`, and `without`.
 
+- **Opt-in `lean/` sub-flake (`github:vic/yen?dir=lean`):** the zero-Mathlib, zero-`sorry` Lean 4 binary (`yen-cert-check`) verifies `.#yen.check.lean`, deploy waves (`--waves`), and change relevance cones (`--change`). Core, `std/`, and `agent/` keep zero external inputs.
+
 - **Six starter templates:** `default`/`minimal`, `noflake`, `multi-platform`, `kits-homelab`, and `non-nixos`.
 
 ---
@@ -162,14 +164,15 @@ yen.kinds.home = {
 };
 ```
 
-### 6. Batteries, Kits, and Agent tools moved to `std/` and `agent/`
+### 6. Batteries, Kits, Agent tools, and Lean verifier moved to sub-flakes
 
 | `0.1.0` (`pvu`) | `1.0.0` (`HEAD`) |
 | --- | --- |
 | `yen.lib.batteries.*` | `github:vic/yen?dir=std` → `std.modules.{machines,resources,all}` & `std.lib.*` |
 | `yen.lib.kits.*` | `github:vic/yen?dir=std` → `std.kits.{sshd,borg,postgres,wireguard,monitoring,remote-builders,disko,facter,homelab}` |
 | `yen.lib.{stage,grant,narrow,program,without}` | `github:vic/yen?dir=agent` → `agent.{stage,grants,floor,program,without}` |
-| `yen.lib.rdf`, `yen.lib.uKanren`, `asOf`/`history`, `lean/`, `mcp/` | Removed from core; certificate verification runs in pure Nix (`datalog.verifyCertificate`), queries run via `.#yen.ask.<name>` |
+| `lean/` + `yen.lib.batteries.lean.verify` | `github:vic/yen?dir=lean` → `nix run github:vic/yen?dir=lean -- verdict.json` & `yen-lean.lib.{verify,waves,verifyWaves,verifyChange}` on `.#yen.check.lean` |
+| `yen.lib.rdf`, `yen.lib.uKanren`, `asOf`/`history`, `mcp/` | Removed from core; queries run via `.#yen.ask.<name>` and pure-Nix proofs via `datalog.verifyCertificate` |
 
 ### 7. Stored queries & CLI commands (`query.nix` → `.#yen`)
 
@@ -191,6 +194,10 @@ nix eval --json .#yen.scopes --apply 'map (s: s.id)'
 nix eval --json .#yen.explain --apply 'f: f "postgres" "host:db"'
 nix eval --json .#yen.impact --apply 'f: f "host:db"'
 nix eval --json .#yen.ask.freePort --apply 'f: f { place = "frodo"; }'
+
+# Export and verify a portable Lean 4 proof certificate across fleets:
+nix eval --json .#yen.check.lean > verdict.json
+nix run github:vic/yen?dir=lean -- verdict.json
 
 # When a check or invariant fails closed:
 nix eval --json .#invalid-flake-errors

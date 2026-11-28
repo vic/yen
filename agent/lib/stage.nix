@@ -77,6 +77,10 @@ let
                 ;
               grantDenied = grantRes.denied;
               floorViolations = floorRes.violations;
+              lean = {
+                base = before.check.lean;
+                staged = after.check.lean;
+              };
             })
               (
                 (if lawErrs != [ ] then [ "law-change" ] else [ ])

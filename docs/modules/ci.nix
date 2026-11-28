@@ -148,6 +148,9 @@ in
       engine-test = one { timeout = 20; } "engine, library, and style oracles" "engine-test";
       std-test = one { timeout = 20; } "std sub-flake tests and flake check" "std-test";
       agent-test = one { timeout = 20; } "agent sub-flake tests and flake check" "agent-test";
+      lean-test = one {
+        timeout = 30;
+      } "Lean 4 proofs, zero-sorry check, and fleet e2e verification" "lean-test";
     };
   };
 

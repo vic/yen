@@ -103,6 +103,11 @@ in
         !mcpRefused.ok
         && b.elem "grant-denied" mcpRefused.reasons
         && b.elem "law-change" mcpRefused.reasons;
+      hero-lean-certificate =
+        b.length heroRes.check.lean.rules == 2
+        && b.length heroRes.check.lean.facts == 123
+        && heroRes.check.lean.certificate.proved == [ ]
+        && b.any (e: b.head e.atom == "\"bad\"") badVerify.check.lean.certificate.proved;
     };
     body = ''
       ## About

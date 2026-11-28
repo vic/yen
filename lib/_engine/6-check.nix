@@ -177,6 +177,26 @@ let
       ) rules
     );
 
+  allFactsOf =
+    decl: tree: act: routed: allErrors:
+    tree.edbFacts
+    ++ act.memberFacts
+    ++ act.hasFacts
+    ++ b.concatLists (
+      h.mapAttrsToList (relName: _: act.solved.db."rel:${relName}".rows or [ ]) decl.relations
+    )
+    ++ map (e: [
+      "edge"
+      e.sink
+      e.from
+      e.to
+    ]) routed.edges
+    ++ map (e: [
+      "error"
+      (e.code or "error")
+      (e.from or "<unknown>")
+    ]) allErrors;
+
   runInvariants =
     loaded: decl: tree: act: routed: allErrors:
     if decl.invariants == { } then
@@ -187,6 +207,7 @@ let
         opaque = [ ];
         certified = true;
         certificate = null;
+        lean = d.leanVerdict { } [ ] (allFactsOf decl tree act routed allErrors);
         seal = {
           binding = {
             engine = self._meta.engineHash;
@@ -214,7 +235,7 @@ let
             (
               opaqueHits:
               (
-                edgeFacts: errFacts: baseFacts:
+                allFacts:
                 (
                   solved:
                   (
@@ -228,6 +249,7 @@ let
                         ;
                       opaque = opaqueHits;
                       inherit (solved) certificate;
+                      lean = d.leanVerdict { } invRules allFacts;
                       seal = {
                         binding = {
                           engine = self._meta.engineHash;
@@ -267,27 +289,9 @@ let
                     }) (b.filter (a: b.head a == "bad") solved.model.undefined))
                     (d.verifyCertificate solved.rules solved.certificate)
                 )
-                  (d.solveProgram { } invRules (baseFacts ++ edgeFacts ++ errFacts))
+                  (d.solveProgram { } invRules allFacts)
               )
-                (map (e: [
-                  "edge"
-                  e.sink
-                  e.from
-                  e.to
-                ]) routed.edges)
-                (map (e: [
-                  "error"
-                  (e.code or "error")
-                  (e.from or "<unknown>")
-                ]) allErrors)
-                (
-                  tree.edbFacts
-                  ++ act.memberFacts
-                  ++ act.hasFacts
-                  ++ b.concatLists (
-                    h.mapAttrsToList (relName: _: act.solved.db."rel:${relName}".rows or [ ]) decl.relations
-                  )
-                )
+                (allFactsOf decl tree act routed allErrors)
             )
               (b.filter (op: b.elem op.field refFields) tree.opaqueFields)
           )

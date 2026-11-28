@@ -159,6 +159,9 @@
           test "$(echo "$res" | jq -r .ok)" = "true"
           nix flake check --no-build "path:$PWD?dir=agent"
         '')
+        (cmdBin pkgs "lean-test" ''
+          nix flake check -L "path:$PWD?dir=lean"
+        '')
         (cmdBin pkgs "docs-write" ''
           nix run "path:$PWD?dir=docs#write-files"
         '')
@@ -194,7 +197,7 @@
           gh issue comment "$1" --edit-last --body-file "$2" || gh issue comment "$1" --body-file "$2"
         '')
         (cmdBin pkgs "ci" ''
-          for c in fmt-check lint engine-test std-test agent-test docs-test docs-e2e docs-check docs-build; do
+          for c in fmt-check lint engine-test std-test agent-test lean-test docs-test docs-e2e docs-check docs-build; do
             echo "== $c"
             "$c"
           done

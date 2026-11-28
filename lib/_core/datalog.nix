@@ -921,6 +921,118 @@ let
   sum = spec: mkAgg "sum" spec;
   min = spec: mkAgg "min" spec;
   max = spec: mkAgg "max" spec;
+
+  # ── Lean 4 independent verifier payload (`result.check.lean`) ──
+  keyTerm = t: if plan.isVar t then { inherit (t) var; } else k t;
+  keyAtom = map keyTerm;
+  keyRule = r: {
+    head = keyAtom r.head;
+    pos = map keyAtom (r.pos or [ ]);
+    neg = map keyAtom (r.neg or [ ]);
+  };
+
+  groundRuleForCert =
+    ext: upperDb: origRule: posVariant:
+    map
+      (env: {
+        head = subAtom env origRule.head;
+        pos = map (subAtom env) (b.filter (a: !(ext ? ${b.head a})) (origRule.pos or [ ]));
+        neg = map (subAtom env) (b.filter (a: !(ext ? ${b.head a})) (origRule.neg or [ ]));
+      })
+      (
+        b.filter (
+          env:
+          !b.any (a: ext.${b.head a} (b.tail (subAtom env a))) (
+            b.filter (a: ext ? ${b.head a}) (origRule.neg or [ ])
+          )
+        ) (execSteps ext upperDb upperDb upperDb posVariant.steps [ { } ])
+      );
+
+  exportRuleForLean =
+    r:
+    if (r.aggs or [ ]) != [ ] then
+      r
+      // {
+        pos = (r.pos or [ ]) ++ [ [ "aggregate" ] ];
+        aggs = [ ];
+      }
+    else
+      r;
+
+  leanCertFor =
+    allExt: normRules: normFacts: hasAggs:
+    if
+      normRules == [ ]
+      || hasAggs
+      || (plan.planProgram allExt (countsOfFacts normFacts) normRules).errors != [ ]
+    then
+      {
+        proved = [ ];
+        refuted = [ ];
+      }
+    else
+      (
+        posVariants:
+        (
+          colMap:
+          (
+            upperDb:
+            (
+              ground:
+              (
+                mentioned:
+                (
+                  verdictFacts:
+                  (solved: {
+                    proved = map (e: {
+                      atom = map k e.atom;
+                      inherit (e) stage;
+                      rule = keyRule e.rule;
+                    }) solved.certificate.true;
+                    refuted = map (e: {
+                      atom = map k e.atom;
+                      inherit (e) stage;
+                    }) solved.certificate.false;
+                  })
+                    (
+                      solveRules (
+                        ground
+                        ++ map (f: {
+                          head = f;
+                          pos = [ ];
+                          neg = [ ];
+                        }) verdictFacts
+                      )
+                    )
+                )
+                  (b.filter (f: mentioned ? ${k f}) normFacts)
+              )
+                (h.keySet (map k (b.concatMap (r: [ r.head ] ++ r.pos ++ r.neg) ground)))
+            )
+              (
+                b.attrValues (
+                  index (b.concatLists (h.zipWith (groundRuleForCert allExt upperDb) normRules posVariants))
+                )
+              )
+          )
+            (posClosureStep allExt colMap posVariants (initDb colMap normFacts))
+        )
+          (colsByRel (planIdxSpecs posVariants))
+      )
+        (map (r: plan.planVariant allExt { } (-1) { } (-1) (stripNegFromRule r)) normRules);
+
+  leanVerdict =
+    ext: rules: facts:
+    (allExt: normRules: normFacts: hasAggs: {
+      rules = map (r: keyRule (exportRuleForLean r)) normRules;
+      facts = map (map k) normFacts;
+      externals = map k (b.attrNames allExt ++ h.optional hasAggs "aggregate");
+      certificate = leanCertFor allExt normRules normFacts hasAggs;
+    })
+      (comparisons // ext)
+      (map ruleNorm rules)
+      (b.attrValues (index (map atom facts)))
+      (b.any (r: (r.aggs or [ ]) != [ ]) rules);
 in
 {
   inherit
@@ -933,6 +1045,7 @@ in
     solveProgram
     solveProgramWith
     verifyCertificate
+    leanVerdict
     why
     proof
     whyNot

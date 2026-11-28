@@ -64,6 +64,7 @@ in
       nix develop ./docs -c engine-test
       nix develop ./docs -c std-test
       nix develop ./docs -c agent-test
+      nix develop ./docs -c lean-test
       nix develop ./docs -c docs-test
       nix develop ./docs -c docs-check
       ```
