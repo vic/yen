@@ -69,10 +69,8 @@ in
       **Yen** is a pure-Nix reactive configuration framework with **zero external dependencies**.
       It unifies two ideas into one minimal engine:
 
-      1. **Pure-Nix Datalog (`at`, `yen.relations`, `yen.invariants`)** — every `at` selector compiles directly into stratified, semi-naive Datalog rules with bound-first join planning, aggregates, well-founded 3-valued fallback, and proof trees (`explain`, `why`, `whyNot`).
-      2. **Cycle.js reactive fixpoint (`sources -> sinks`)** — aspects, kits, and kinds are reactive components whose data flows **outward via typed sinks** and **inward via read-only sources**, with first-class interception (`yen.cycle.{wrap,compose,interceptTree,isolateSource,isolateSink,redirect,filterSink,wall,onBoundary}`).
-
-      Everything is typed with **first-class references** — never string tags.
+      1. [Tupu](https://github.com/vic/tupu) inspired **pure-Nix Datalog (`at`, `yen.relations`, `yen.invariants`)** — every `at` selector compiles directly into stratified, semi-naive Datalog rules with bound-first join planning, aggregates, well-founded 3-valued fallback, and proof trees (`explain`, `why`, `whyNot`).
+      2. [Cycle.js](https://cycle.js.org) inspired **reactive fixpoint (`sources -> sinks`)** — aspects, kits, and kinds are reactive components whose data flows **outward via typed sinks** and **inward via read-only sources**, with first-class interception (`yen.cycle.{wrap,compose,interceptTree,isolateSource,isolateSink,redirect,filterSink,wall,onBoundary}`).
 
       ## Repository layout
 
@@ -90,7 +88,7 @@ in
       ```nix
       { yen, types, reduce, ... }:
       {
-        # Data-only kind for enum values — refs, never strings
+        # Data-only kind for enum values
         yen.kinds.role = { };
         yen.role.web = { };
         yen.role.db = { };
