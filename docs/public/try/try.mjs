@@ -70,7 +70,7 @@ async function boot(name, subject) {
   work.writeFile("/_try.nix", `${subject.entry}\n`);
   work.writeFile(
     "/_try.sh",
-    subject.attrs(files, pins).map((a) => `echo '$ nix eval --json -f _try.nix ${a}'\nnix eval --offline --json -f _try.nix ${a}`).join("\n") + "\nexec sh\n",
+    subject.attrs(files, pins).map((a) => `echo '$ nix eval --json -f _try.nix ${a}'\nnix eval --json -f _try.nix ${a}`).join("\n") + "\nexec sh\n",
   );
 
   say("resolving nix, neovim and tmux");
@@ -114,9 +114,9 @@ async function boot(name, subject) {
       TERM: "xterm-256color",
       TMUX_TMPDIR: "/tmp",
       // Boehm GC starts with a larger heap so an eval runs fewer collections (half the guest memory)
-      GC_INITIAL_HEAP_SIZE: "2G",
+      GC_INITIAL_HEAP_SIZE: "1G",
       // no network in the guest: never look for substituters or refresh anything online
-      NIX_CONFIG: "experimental-features = nix-command\nbuild-users-group =\nstore = /tmp/store\nsubstitute = false\nsubstituters =",
+      NIX_CONFIG: "experimental-features = flakes nix-command\nbuild-users-group =\nstore = /tmp/store\nsubstitute = false\nsubstituters =",
     },
   });
   say(`${name}: Neovim on the left, a shell on the right (click a pane to focus it)`);
