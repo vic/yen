@@ -92,7 +92,7 @@ async function boot(name, subject) {
   const cpus = isolated ? Math.max(1, Math.min(touch ? 2 : 4, Math.floor((navigator.hardwareConcurrency || 2) / 2))) : 1;
   const vm = await createKernel({
     cmdline: "console=hvc0 rdinit=/init rcupdate.rcu_expedited=1",
-    memoryMiB: 10 * 2048,
+    memoryMiB: 1024,
     cpus,
     worker: isolated,
     mounts: { "/nix/store": store, "/yen": { fs: yen, readOnly: true }, "/w": work },

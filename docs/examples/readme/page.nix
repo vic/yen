@@ -46,8 +46,6 @@ in
         && demo.out.hm.web.alice.programs.zsh.shellAliases.d == "docker";
     };
     body = ''
-      # Yen
-
       **Yen** is a pure-Nix configuration and verification framework with zero external dependencies.
       Describe your machines, users, and services once as typed Nix data.
       Compose small self-contained feature modules for NixOS, Home Manager, macOS, Kubernetes, Terraform, or custom tools, and verify the whole fleet before building.
