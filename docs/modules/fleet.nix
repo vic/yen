@@ -173,6 +173,10 @@ let
     cyclejs = "[Cycle.js](https://cycle.js.org)";
     tupuHtml = ''<a href="https://github.com/vic/tupu">Tupu</a>'';
     cyclejsHtml = ''<a href="https://cycle.js.org">Cycle.js</a>'';
+    # GitHub URL of a repository path (relative, no leading slash), e.g. `templates/fleet/`
+    src = rel: "https://github.com/vic/yen/tree/main/${rel}";
+    # GitHub URL of one line of a repository file
+    srcLine = rel: line: "https://github.com/vic/yen/blob/main/${rel}#L${toString line}";
     file = path: title: fence "nix" ''title="${title}"'' (b.readFile path);
     fileLang =
       lang: path: title:

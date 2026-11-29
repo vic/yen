@@ -355,9 +355,9 @@ const glyphs: Record<string, GlyphName> = {
 
 			<div class="panel panel-templates">
 				<pre class="code"><code><span class="cm"># Start a fleet from a starter template, each one verified in CI</span>{templates.map((name) => (
-<span class="template-row"><span class="fn">nix flake init</span> -t <span class="fact">github:vic/yen#{name}</span><button type="button" class="yen-action yen-ghost try-template" data-try={`template=${name}`}>try it</button></span>))}</code></pre>
+<span class="template-row"><span class="fn">nix flake init</span> -t <span class="fact">github:vic/yen#{name}</span><span class="template-actions"><button type="button" class="yen-action yen-ghost template-icon" data-copy={`nix flake init -t github:vic/yen#${name}`} aria-label={`Copy the command for ${name}`} title="copy"><Glyph name="copy" size="0.95rem" class="icon-copy" /><Glyph name="check" size="0.95rem" class="icon-copied" /></button><button type="button" class="yen-action yen-ghost template-icon" data-try={`template=${name}`} aria-label={`Try ${name} in your browser`} title="try it"><Glyph name="play" size="0.95rem" /></button></span></span>))}</code></pre>
 				<div class="reply">
-					<pre><code><span class="prompt">&lt;-</span> <span class="fn">try it</span> boots Linux in this tab and opens the template in Neovim
+					<pre><code><span class="prompt">&lt;-</span> <span class="fn">▷</span> boots Linux in this tab and opens the template in Neovim · <span class="fn">⧉</span> copies the command
 <span class="ok">evaluated</span>  the fleet: <span class="fact">ok</span> and <span class="fact">out</span>, nothing to install
           NixOS systems need nixpkgs: those templates list their hosts</code></pre>
 					<div class="reply-foot">
@@ -372,6 +372,22 @@ const glyphs: Record<string, GlyphName> = {
 	</figure>
 	<TryDrawer />
 </div>
+
+<script>
+	// copy buttons: put the command on the clipboard, then show a check mark for a moment;
+	// a refused clipboard (no permission, insecure page) leaves the copy icon and says so in the tooltip
+	for (const button of document.querySelectorAll<HTMLElement>('[data-copy]')) {
+		button.addEventListener('click', () =>
+			navigator.clipboard.writeText(button.dataset.copy!).then(
+				() => {
+					button.classList.add('copied');
+					setTimeout(() => button.classList.remove('copied'), 1500);
+				},
+				() => (button.title = 'copy failed: select the command instead'),
+			),
+		);
+	}
+</script>
 
 <style>
 	.hero {
@@ -589,11 +605,36 @@ const glyphs: Record<string, GlyphName> = {
 		padding: 0.3rem 0;
 	}
 
-	/* the hero secondary action (yen.css .yen-action.yen-ghost), sized to fit a code line */
-	.try-template {
+	/* a row lights up while one of its buttons is hovered or focused: it shows which template acts */
+	.template-row:has(.template-icon:hover),
+	.template-row:has(.template-icon:focus-visible) {
+		margin: 0 -0.6rem;
+		padding-inline: 0.6rem;
+		border-radius: 0.4rem;
+		background: color-mix(in srgb, var(--sl-color-accent) 16%, transparent);
+	}
+
+	.template-actions {
+		display: flex;
+		gap: 0.4rem;
 		margin-left: auto;
-		padding: 0.28rem 0.8rem;
-		font-size: 0.72rem;
+	}
+
+	/* the hero secondary action (yen.css .yen-action.yen-ghost) as a round icon button */
+	.template-icon {
+		width: 1.9rem;
+		height: 1.9rem;
+		padding: 0;
+	}
+
+	.template-icon :global(.icon-copied),
+	.template-icon.copied :global(.icon-copy) {
+		display: none;
+	}
+
+	.template-icon.copied :global(.icon-copied) {
+		display: inline;
+		color: var(--sl-color-green);
 	}
 
 	.reply {

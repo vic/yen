@@ -3,7 +3,6 @@
 // Styled as the hero call-to-action (yen.css .yen-action.yen-primary).
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import TryDrawer from './TryDrawer.astro';
 
 // the page's example directory is named after its route's last segment (see TableOfContents.astro)
 const name = Astro.locals.starlightRoute.entry.id.split('/').pop();
@@ -15,9 +14,8 @@ const hasExample = existsSync(join(process.cwd(), 'examples', name, '_files'));
 	hasExample && (
 		<div class="try">
 			<button type="button" class="yen-action yen-primary" data-try={`page=${name}`}>
-				Run <code>nix eval .#yen.out</code>
+				Run <code>nix eval .#yen.ok</code>
 			</button>
-			<TryDrawer />
 		</div>
 	)
 }

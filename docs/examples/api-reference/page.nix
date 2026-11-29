@@ -8,11 +8,110 @@
 let
   b = builtins;
   apiText = b.readFile (rootDir + "/lib/api.nix");
-  lines = b.filter b.isString (b.split "\n" apiText);
-  docLines = b.concatMap (
-    line:
-    (m: if m != null then [ (b.head m) ] else [ ]) (b.match "[[:space:]]*#:[[:space:]]+(yen\\..*)" line)
-  ) lines;
+  splitLines = s: b.filter b.isString (b.split "\n" s);
+  lines = splitLines apiText;
+  lineAt = i: b.elemAt lines i;
+  docMatch = line: b.match "[[:space:]]*#:[[:space:]]+(yen\\..*)" line;
+  docLines = b.concatMap (line: (m: if m != null then [ (b.head m) ] else [ ]) (docMatch line)) lines;
+
+  # Where each documented symbol is defined: start at the code line under its `#:` comment and
+  # follow re-exports. A line that binds the name (`name = ...`) is the definition. A name in an
+  # `inherit (A)` list, where the file binds `A = self.<path>;`, continues at the attribute position
+  # in that lib/ leaf. A name in a bare `inherit` list continues at the file's top-level `name =`.
+  # `every-symbol-links-to-its-definition` checks that every result is a binding of the name.
+  dots = s: b.filter b.isString (b.split "\\." s);
+  lastSeg = s: (p: b.elemAt p (b.length p - 1)) (dots s);
+  isBinding = name: line: b.match "[[:space:]]*${name} =.*" line != null;
+  numbered = fileLines: b.genList (n: n + 1) (b.length fileLines);
+  # `A = self._core.types;` -> { A = [ "_core" "types" ]; }
+  aliasesIn =
+    fileLines:
+    b.listToAttrs (
+      b.concatMap (
+        l:
+        (
+          m:
+          if m == null then
+            [ ]
+          else
+            [
+              {
+                name = b.elemAt m 0;
+                value = dots (b.elemAt m 1);
+              }
+            ]
+        )
+          (b.match "[[:space:]]*([A-Za-z]+) = self\\.([A-Za-z_.]+);" l)
+      ) fileLines
+    );
+  relPath = file: b.substring (b.stringLength (toString rootDir) + 1) (-1) file;
+  # the `inherit` that owns line `line`: the nearest line at or above it that starts one
+  ownerOf =
+    fileLines: line:
+    b.head (
+      b.filter (m: m != null) (
+        map (n: b.match "[[:space:]]*inherit( \\(([A-Za-z]+)\\))?.*" (b.elemAt fileLines (n - 1))) (
+          b.genList (k: line - k) line
+        )
+      )
+      ++ [ null ]
+    );
+  resolve =
+    name: file: line:
+    (
+      fileLines:
+      (
+        owner:
+        if isBinding name (b.elemAt fileLines (line - 1)) || owner == null then
+          {
+            file = relPath file;
+            inherit line;
+          }
+        else if b.elemAt owner 1 != null && aliasesIn fileLines ? ${b.elemAt owner 1} then
+          (pos: resolve name pos.file pos.line) (
+            b.unsafeGetAttrPos name (
+              b.foldl' (acc: k: acc.${k}) yenPkg.loader.self (aliasesIn fileLines).${b.elemAt owner 1}
+            )
+          )
+        else
+          {
+            file = relPath file;
+            line = b.head (
+              b.filter (n: b.match "  ${name} =.*" (b.elemAt fileLines (n - 1)) != null) (numbered fileLines)
+              ++ [ line ]
+            );
+          }
+      )
+        (ownerOf fileLines line)
+    )
+      (splitLines (b.readFile file));
+  # the symbol documented at api.nix line index i starts at the code line below it
+  defAt = i: name: resolve name (toString (rootDir + "/lib/api.nix")) (i + 2);
+  # doc line -> definition site, for the table links
+  defs = b.listToAttrs (
+    b.concatMap (
+      i:
+      (
+        m:
+        if m == null then
+          [ ]
+        else
+          [
+            {
+              name = b.head m;
+              value = defAt i (lastSeg (b.head (b.match "yen\\.([A-Za-z0-9_.]+) .*" (b.head m))));
+            }
+          ]
+      )
+        (docMatch (lineAt i))
+    ) (b.genList (i: i) (b.length lines - 1))
+  );
+  defLinesOk = b.all (
+    d:
+    isBinding (lastSeg (b.head (b.match "yen\\.([A-Za-z0-9_.]+) .*" d))) (
+      b.elemAt (splitLines (b.readFile (rootDir + "/${defs.${d}.file}"))) (defs.${d}.line - 1)
+    )
+  ) docLines;
 
   # Verify every top-level symbol in `yenPkg.lib` has a `#: yen.<name> ` doc comment!
   topNames = b.attrNames yenPkg.lib;
@@ -74,9 +173,11 @@ let
     (
       m:
       if m != null then
-        "| `${escapeCell (b.elemAt m 0)}` | ${escapeCell (linkBrands (escapeMdxOutsideTicks (b.elemAt m 1)))} |"
+        "| [`${escapeCell (b.elemAt m 0)}`](${
+          docs.srcLine defs.${d}.file defs.${d}.line
+        }) | ${escapeCell (linkBrands (escapeMdxOutsideTicks (b.elemAt m 1)))} |"
       else
-        "| `` ${escapeCell d} `` | |"
+        "| [`` ${escapeCell d} ``](${docs.srcLine defs.${d}.file defs.${d}.line}) | |"
     )
       (b.match "(.*) -- (.*)" d);
 
@@ -99,9 +200,10 @@ in
       all-top-symbols-documented = missingTop == [ ];
       all-nested-symbols-documented = missingNested == [ ];
       has-substantial-api-docs = b.length docLines >= 70;
+      every-symbol-links-to-its-definition = defLinesOk;
     };
     body = ''
-      Every row below is extracted mechanically from `#:` comments in `lib/api.nix` and verified against `yen.lib`:
+      Every row below is extracted mechanically from `#:` comments in `lib/api.nix` and verified against `yen.lib`. Each symbol links to the line on GitHub where it is defined:
 
       ${renderedTable}
     '';

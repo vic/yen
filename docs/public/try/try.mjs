@@ -27,6 +27,10 @@ const fail = (m) => {
   term.write(`\r\n\x1b[31m${m}\x1b[0m\r\n`);
 };
 
+// The file Neovim opens in a directory tree: `fleet.nix`, else the first `.nix` file.
+const openIn = (tree) =>
+  "fleet.nix" in tree ? "fleet.nix" : Object.keys(tree).sort().find((n) => typeof tree[n] === "string" && n.endsWith(".nix"));
+
 // What the drawer opens: a docs page or a starter template. Both evaluate to `{ yen = <fleet>; }`,
 // so the shell shows `yen.ok` and `yen.out`; a page adds its documented `checks`.
 // A name reaches a Nix string below, so only plain names are accepted.
@@ -34,14 +38,14 @@ const kinds = {
   page: (name) => ({
     json: `pages/${name}.json`,
     entry: "(import /yen/docs/try { root = /yen; }).page ./.",
-    open: () => "page.nix",
+    dir: (files) => (files._files ? "_files" : "."),
     // a page without example files (`_files`) has only its checks
     attrs: (files) => [...(files._files ? ["yen.ok", "yen.out"] : []), "checks"],
   }),
   template: (name) => ({
     json: `templates/${name}.json`,
     entry: `{ yen = (import /yen/docs/try { root = /yen; }).template.eval { name = "${name}"; dir = ./.; }; }`,
-    open: (files) => `modules/${Object.keys(files.modules).sort()[0]}`,
+    dir: () => "modules",
     // what to evaluate comes from the docs build (docs/try/default.nix `template.shown`)
     attrs: (files, pins) => pins.templates[name],
   }),
@@ -86,7 +90,10 @@ async function boot(name, subject) {
   });
   // tmux: Neovim with the file tree on the left, a shell on the right that evaluates first and then stays open.
   // Each tmux argument is its own argv entry, so nothing here passes through a shell.
-  const nvim = `nvim -c Lexplore -c 'wincmd l' -c 'edit ${subject.open(files)}'`;
+  // the file tree (netrw) opens narrow on the example directory, the editor on its main file
+  const dir = subject.dir(files);
+  const tree = dir === "." ? files : files[dir];
+  const nvim = `nvim --cmd 'let g:netrw_winsize = 20' --cmd 'let g:netrw_banner = 0' -c 'Lexplore ${dir}' -c 'wincmd l' -c 'edit ${dir}/${openIn(tree)}'`;
   const tmux = ["-f", "/dev/null", "new-session", "-s", "yen", nvim, ";", "set", "-g", "mouse", "on", ";", "set", "-g", "status", "off"];
   const pty = await vm.spawn("tmux", [...tmux, ";", "split-window", "-h", "-l", "45%", "sh _try.sh"], {
     cols: term.cols,

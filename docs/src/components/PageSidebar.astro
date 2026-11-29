@@ -1,10 +1,14 @@
 ---
 import Default from '@astrojs/starlight/components/PageSidebar.astro';
 import Ad from './Ad.astro';
+import TryDrawer from './TryDrawer.astro';
 import TryPage from './TryPage.astro';
 ---
 
 <TryPage />
+
+<!-- one hidden drawer per page: opened by any [data-try] button (TryPage, Hero, the templates page) -->
+<TryDrawer />
 
 <Default />
 

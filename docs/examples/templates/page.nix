@@ -9,6 +9,11 @@
 let
   b = builtins;
   d = yen.helpers.docs;
+  # a template name links to its directory on GitHub; Run opens it in the "Try it" drawer
+  tplLink = name: "[`${name}`](${d.src "templates/${name}/"})";
+  runButton =
+    name:
+    ''<button type="button" class="yen-action yen-ghost" data-try="template=${name}">Run</button>'';
 
   noflakeRes = yenPkg.eval {
     args = {
@@ -64,37 +69,43 @@ in
       ''}
 
       ${d.table
-        [ "Template" "Best starting point for" "First command" ]
+        [ "Template" "Best starting point for" "First command" "" ]
         [
           [
-            "`minimal` (`default`)"
+            "${tplLink "minimal"} (`default`)"
             "Smallest single-host NixOS and embedded Home Manager flake"
             "`sudo nixos-rebuild switch --flake .#laptop`"
+            (runButton "minimal")
           ]
           [
-            "`fleet`"
+            (tplLink "fleet")
             "Semantic multi-file NixOS and Home Manager fleet with user pools and separated `access.nix` Datalog rules"
             "`sudo nixos-rebuild switch --flake .#office`"
+            (runButton "fleet")
           ]
           [
-            "`noflake`"
+            (tplLink "noflake")
             "Plain Nix (`default.nix`) without flakes"
             "`nix eval --json -f default.nix ok`"
+            (runButton "noflake")
           ]
           [
-            "`multi-platform`"
+            (tplLink "multi-platform")
             "NixOS, macOS (`nix-darwin`), and walled standalone Home Manager together"
             "`nix eval .#yen.ok`"
+            (runButton "multi-platform")
           ]
           [
-            "`kits-homelab`"
+            (tplLink "kits-homelab")
             "Multi-host `homelab` and `postgres` kits with separated `rules.nix` invariant"
             "`nix eval --json .#firewall`"
+            (runButton "kits-homelab")
           ]
           [
-            "`non-nixos`"
+            (tplLink "non-nixos")
             "Kubernetes/service manifests with a production replica invariant"
             "`nix eval --json .#manifests`"
+            (runButton "non-nixos")
           ]
         ]
       }
