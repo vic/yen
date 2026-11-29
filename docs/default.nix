@@ -20,18 +20,15 @@ let
 
   fleetAssertions = fleet.out.assertions or { };
 
-  # The "Try it" drawer evaluates one page through ./try.nix; it must see the same checks as the fleet.
+  # The "Try it" drawer evaluates one page through ./try; it must see the same checks as the fleet.
+  try = import ./try { root = ./..; };
   pageDirs = b.attrNames (b.readDir ./examples);
-  tryChecks =
-    dir:
-    (import ./try.nix {
-      root = ./..;
-      pageDir = ./examples + "/${dir}";
-    }).checks;
+  tryChecks = dir: (try.page (./examples + "/${dir}")).checks;
   tryKeys = b.concatMap (d: map (k: "${d}.${k}") (b.attrNames (tryChecks d))) pageDirs;
   isPageKey = k: b.any (d: b.substring 0 (b.stringLength d + 1) k == "${d}.") pageDirs;
   tryValuePage = "args-and-flake-outputs";
   tryValueChecks = tryChecks tryValuePage;
+  tryTemplates = try.template;
 
   assertions = fleetAssertions // {
     "try.page-check-names" =
@@ -42,6 +39,9 @@ let
       && b.all (k: tryValueChecks.${k} == fleetAssertions."${tryValuePage}.${k}") (
         b.attrNames tryValueChecks
       );
+    "try.templates-ok" =
+      tryTemplates.names != [ ]
+      && b.all (name: (tryTemplates.eval { inherit name; }).ok) tryTemplates.names;
   };
   failed = b.filter (k: !assertions.${k}) (b.attrNames assertions);
   total = b.length (b.attrNames assertions);

@@ -12,7 +12,10 @@ export function GET() {
     std: fileTree(at("std")),
     agent: fileTree(at("agent")),
     templates: fileTree(at("templates")),
-    docs: { modules: fileTree(at("docs/modules")), "try.nix": readFileSync(at("docs/try.nix"), "utf8") },
+    docs: {
+      modules: fileTree(at("docs/modules")),
+      try: fileTree(at("docs/try")),
+    },
   };
   return new Response(JSON.stringify(tree), { headers: { "content-type": "application/json" } });
 }

@@ -53,6 +53,8 @@
       tryPins."docs/public/try/pins.json" = b.toJSON {
         nix = tryPkgs.nix.outPath;
         neovim = tryPkgs.neovim.outPath;
+        tmux = tryPkgs.tmux.outPath;
+        templates = (import ./try { root = rootDir; }).template.names;
       };
 
       allGeneratedFiles = pureDocs.repoFiles // pureDocs.siteFiles // tryPins;

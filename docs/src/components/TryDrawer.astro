@@ -1,92 +1,77 @@
 ---
-// "Try it": a drawer that slides up from the bottom and runs this page's example in the browser
-// (/try/?page=<name>). Each open starts a fresh guest; closing the drawer stops it.
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-
-// the page's example directory is named after its route's last segment (see TableOfContents.astro)
-const name = Astro.locals.starlightRoute.entry.id.split('/').pop();
-const hasExample = existsSync(join(process.cwd(), 'examples', name, 'page.nix')); // astro runs from docs/
+// "Try it": one drawer per page that slides up from the bottom and runs /try/?<data-try> in an iframe.
+// Any element with `data-try="page=<name>"` or `data-try="template=<name>"` opens it.
+// Each open starts a fresh guest; closing the drawer removes the iframe and so stops the guest.
+// The window chrome matches the hero editor window (Hero.astro `.window`, `.dots`).
 ---
 
-{
-	hasExample && (
-		<div class="try" data-page={name}>
-			<button type="button" class="try-open">
-				Try it
-			</button>
-			<p class="try-hint">Edit this page's example in Neovim and run its checks, in your browser.</p>
-			<div class="try-drawer" role="dialog" aria-label="Try this example" hidden>
-				<div class="try-bar">
-					<span>
-						<code>{name}</code>: the VM runs in this tab; closing the drawer stops it
-					</span>
-					<button type="button" class="try-close" aria-label="Close and stop the VM">
-						✕
-					</button>
-				</div>
-			</div>
-		</div>
-	)
-}
+<div class="try-drawer" role="dialog" aria-label="Try it in your browser" hidden>
+	<div class="try-bar">
+		<span class="dots">
+			<button type="button" class="try-close" aria-label="Close and stop the VM"></button>
+			<i></i>
+			<i></i>
+		</span>
+		<code class="try-what"></code>
+		<span class="try-note">
+			Demo: Linux runs in this tab on <a href="https://unkernel.dev" target="_blank" rel="noopener">unkernel</a> (WebAssembly).
+			Evaluation is much slower here than with native Nix.
+		</span>
+	</div>
+</div>
 
 <script>
-	for (const root of document.querySelectorAll<HTMLElement>('.try')) {
-		const drawer = root.querySelector<HTMLElement>('.try-drawer')!;
-		// the sidebar is a containing block for `position: fixed`; the drawer must belong to the page body
-		document.body.append(drawer);
-		const open = () => {
-			if (!drawer.hidden) return;
-			const frame = document.createElement('iframe');
-			frame.src = `/try/?page=${encodeURIComponent(root.dataset.page!)}`;
-			frame.title = 'Try this example';
-			drawer.append(frame);
-			drawer.hidden = false;
-			requestAnimationFrame(() => drawer.classList.add('try-shown'));
-			frame.focus();
-		};
-		// removing the iframe ends its guest
-		const close = () => {
-			drawer.classList.remove('try-shown');
-			drawer.querySelector('iframe')?.remove();
-			drawer.hidden = true;
-		};
-		// no Escape shortcut: Neovim in the drawer needs that key
-		root.querySelector('.try-open')!.addEventListener('click', open);
-		drawer.querySelector('.try-close')!.addEventListener('click', close);
+	// the page may render this component more than once: keep the first drawer
+	const [drawer, ...extra] = document.querySelectorAll<HTMLElement>('.try-drawer');
+	extra.forEach((d) => d.remove());
+	// a sidebar is a containing block for `position: fixed`: the drawer must belong to the page body
+	document.body.append(drawer);
+
+	const close = () => {
+		drawer.classList.remove('try-shown');
+		drawer.querySelector('iframe')?.remove();
+		drawer.hidden = true;
+	};
+	const open = (what: string) => {
+		close();
+		const frame = document.createElement('iframe');
+		frame.src = `/try/?${what}`;
+		frame.title = 'Try it in your browser';
+		drawer.querySelector('.try-what')!.textContent = what.replace('=', ' ');
+		drawer.append(frame);
+		drawer.hidden = false;
+		requestAnimationFrame(() => drawer.classList.add('try-shown'));
+		frame.focus();
+	};
+	// no Escape shortcut: Neovim in the drawer needs that key
+	drawer.querySelector('.try-close')!.addEventListener('click', close);
+	for (const button of document.querySelectorAll<HTMLElement>('[data-try]')) {
+		button.addEventListener('click', () => open(button.dataset.try!));
 	}
 </script>
 
 <style>
-	.try {
-		margin: 1rem;
-		max-width: 16em;
-	}
-	.try-open {
-		width: 100%;
-		padding: 0.5rem 1rem;
-		border: 0;
-		border-radius: 0.5rem;
-		background: var(--sl-color-accent);
-		color: var(--sl-color-text-invert);
-		font-weight: 600;
-		cursor: pointer;
-	}
-	.try-hint {
-		margin-top: 0.5rem;
-		font-size: var(--sl-text-xs);
-		color: var(--sl-color-gray-3);
-	}
 	.try-drawer {
 		position: fixed;
-		inset: auto 0 0 0;
-		height: 70vh;
+		inset: auto 1.25rem 1rem 1.25rem;
+		height: 72vh;
 		z-index: 1000;
 		display: flex;
 		flex-direction: column;
-		background: #11111b;
-		box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.5);
-		transform: translateY(100%);
+		border: 1px solid transparent;
+		border-radius: 0.875rem;
+		overflow: hidden;
+		background:
+			linear-gradient(#11111b, #11111b) padding-box,
+			linear-gradient(
+					135deg,
+					color-mix(in srgb, var(--yen-cyan) 60%, transparent),
+					var(--sl-color-hairline) 50%,
+					color-mix(in srgb, var(--sl-color-accent) 60%, transparent)
+				)
+				border-box;
+		box-shadow: 0 30px 80px -20px color-mix(in srgb, var(--sl-color-accent) 55%, transparent);
+		transform: translateY(calc(100% + 1.5rem));
 		transition: transform 0.25s ease-out;
 	}
 	.try-drawer.try-shown {
@@ -94,18 +79,51 @@ const hasExample = existsSync(join(process.cwd(), 'examples', name, 'page.nix'))
 	}
 	.try-bar {
 		display: flex;
-		justify-content: space-between;
 		align-items: center;
-		padding: 0.25rem 0.75rem;
+		gap: 0.75rem;
+		padding: 0.48rem 0.75rem;
+		border-bottom: 1px solid color-mix(in srgb, #cdd6f4 12%, transparent);
 		font-size: var(--sl-text-xs);
 		color: #cdd6f4;
 	}
+	.dots {
+		display: flex;
+		flex-shrink: 0;
+		gap: 0.36rem;
+	}
+	.dots i,
 	.try-close {
+		width: 0.7rem;
+		height: 0.7rem;
+		padding: 0;
 		border: 0;
-		background: none;
-		color: inherit;
+		border-radius: 50%;
+	}
+	.try-close {
+		background: var(--sl-color-red);
 		cursor: pointer;
-		font-size: 1rem;
+	}
+	.try-close:hover,
+	.try-close:focus-visible {
+		outline: 2px solid color-mix(in srgb, var(--sl-color-red) 50%, transparent);
+	}
+	.dots i:nth-child(2) {
+		background: var(--sl-color-orange);
+	}
+	.dots i:last-child {
+		background: var(--sl-color-green);
+	}
+	.try-what {
+		color: #cdd6f4;
+		background: none;
+	}
+	.try-note {
+		margin-left: auto;
+		color: #a6adc8;
+		text-align: right;
+	}
+	.try-note a {
+		color: var(--sl-color-accent-high);
 	}
 	.try-drawer :global(iframe) {
 		flex: 1;

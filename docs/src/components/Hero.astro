@@ -1,10 +1,21 @@
 ---
 // Stigi-inspired split hero: claim and actions on the left,
-// interactive 12-tab editor window on the right showcasing minimalistic examples
+// interactive 13-tab editor window on the right showcasing minimalistic examples
 // of NixOS+HM, Datalog relations on `at`, reverse-ref joins, fleet invariants,
 // shared sinks, reactive `cycle` middleware, kits/assemblies, reusable libraries,
-// stored rollout waves, k8s+tf, MCP agent staging, and Lean 4 proof certificates.
+// stored rollout waves, k8s+tf, MCP agent staging, Lean 4 proof certificates,
+// and the starter templates (with "Try it" buttons that open the in-browser drawer).
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import Glyph, { type GlyphName } from './Glyph.astro';
+import TryDrawer from './TryDrawer.astro';
+import { repoRoot, tryTemplates } from '../scripts/try-tree';
+
+// every directory in templates/ is a flake template of the same name (flake.nix `templates`)
+const runnable = tryTemplates();
+const templates = readdirSync(join(repoRoot, 'templates'))
+	.sort()
+	.map((name) => ({ name, tryable: runnable.includes(name) }));
 
 const { data } = Astro.locals.starlightRoute.entry;
 const { title = data.title, tagline, actions = [] } = data.hero || {};
@@ -25,7 +36,7 @@ const glyphs: Record<string, GlyphName> = {
 			actions.length > 0 && (
 				<div class="actions">
 					{actions.map(({ icon, link, text, variant }) => (
-						<a class:list={['action', variant === 'minimal' ? 'ghost' : 'primary']} href={link}>
+						<a class:list={['yen-action', variant === 'minimal' ? 'ghost' : 'yen-primary']} href={link}>
 							{text}
 							{icon?.name && glyphs[icon.name] && <Glyph name={glyphs[icon.name]} size="1.1rem" />}
 						</a>
@@ -35,7 +46,7 @@ const glyphs: Record<string, GlyphName> = {
 		}
 	</div>
 
-	<figure class="window" aria-label="Yen examples: NixOS and Home Manager, Datalog relations, fleet wiring, verification, shared sinks, reactive cycle middleware, kits, reusable libraries, rollout waves, Kubernetes and Terraform, MCP agent staging, and Lean 4 certificate checking">
+	<figure class="window" aria-label="Yen examples: NixOS and Home Manager, Datalog relations, fleet wiring, verification, shared sinks, reactive cycle middleware, kits, reusable libraries, rollout waves, Kubernetes and Terraform, MCP agent staging, Lean 4 certificate checking, and starter templates">
 		<input type="radio" name="hero-tab" id="hero-tab-nixos" class="tab-input" checked />
 		<input type="radio" name="hero-tab" id="hero-tab-relations" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-fleet" class="tab-input" />
@@ -48,6 +59,7 @@ const glyphs: Record<string, GlyphName> = {
 		<input type="radio" name="hero-tab" id="hero-tab-beyond" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-mcp" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-lean" class="tab-input" />
+		<input type="radio" name="hero-tab" id="hero-tab-templates" class="tab-input" />
 		<div class="bar">
 			<span class="dots"><i></i><i></i><i></i></span>
 			<label for="hero-tab-nixos" class="tab tab-nixos">nixos+hm</label>
@@ -62,6 +74,7 @@ const glyphs: Record<string, GlyphName> = {
 			<label for="hero-tab-beyond" class="tab tab-beyond">k8s+tf</label>
 			<label for="hero-tab-mcp" class="tab tab-mcp">agent</label>
 			<label for="hero-tab-lean" class="tab tab-lean">lean</label>
+			<label for="hero-tab-templates" class="tab tab-templates">templates</label>
 		</div>
 
 		<div class="panels">
@@ -343,8 +356,25 @@ const glyphs: Record<string, GlyphName> = {
 					</div>
 				</div>
 			</div>
+
+			<div class="panel panel-templates">
+				<pre class="code"><code><span class="cm"># Start a fleet from a starter template, each one verified in CI</span>{templates.map(({ name, tryable }) => (
+<span class="template-row"><span class="fn">nix flake init</span> -t <span class="fact">github:vic/yen#{name}</span>{tryable && <button type="button" class="yen-action yen-primary try-template" data-try={`template=${name}`}>Run <code>nix eval .#yen.out</code></button>}</span>))}</code></pre>
+				<div class="reply">
+					<pre><code><span class="prompt">&lt;-</span> <span class="fn">Run</span> boots Linux in this tab and opens the template in Neovim
+<span class="ok">evaluated</span>  the fleet: <span class="fact">ok</span> and <span class="fact">out</span>, nothing to install
+          templates without nixpkgs run here; the rest need nixpkgs</code></pre>
+					<div class="reply-foot">
+						<span class="hint">{templates.length} templates · {templates.filter((t) => t.tryable).length} runnable in the browser</span>
+						<a class="learn-more" href="/start/templates/">
+							Learn more <Glyph name="arrow" class="arrow" size="0.9rem" />
+						</a>
+					</div>
+				</div>
+			</div>
 		</div>
 	</figure>
+	<TryDrawer />
 </div>
 
 <style>
@@ -391,37 +421,6 @@ const glyphs: Record<string, GlyphName> = {
 		margin-top: 0.5rem;
 	}
 
-	.action {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.55rem;
-		padding: 0.72rem 1.2rem;
-		border-radius: 999px;
-		font-family: var(--font-victor-mono);
-		font-size: 0.9rem;
-		font-weight: 600;
-		line-height: 1;
-		white-space: nowrap;
-		text-decoration: none;
-		transition:
-			transform 0.2s ease,
-			box-shadow 0.2s ease,
-			border-color 0.2s ease,
-			color 0.2s ease;
-	}
-
-	.primary {
-		color: var(--sl-color-black);
-		background: linear-gradient(110deg, var(--yen-cyan), var(--sl-color-accent));
-		box-shadow: 0 8px 24px -10px color-mix(in srgb, var(--sl-color-accent) 70%, transparent);
-	}
-
-	.primary:hover {
-		color: var(--sl-color-black);
-		transform: translateY(-1px);
-		box-shadow: 0 12px 30px -10px color-mix(in srgb, var(--sl-color-accent) 85%, transparent);
-	}
-
 	.ghost {
 		color: var(--sl-color-white);
 		border: 1px solid var(--sl-color-hairline-light);
@@ -430,11 +429,6 @@ const glyphs: Record<string, GlyphName> = {
 	.ghost:hover {
 		color: var(--sl-color-accent-high);
 		border-color: var(--sl-color-accent);
-	}
-
-	.action:focus-visible {
-		outline: 2px solid var(--sl-color-accent);
-		outline-offset: 3px;
 	}
 
 	/* Glowing editor window with live verdict below the code */
@@ -533,7 +527,8 @@ const glyphs: Record<string, GlyphName> = {
 	#hero-tab-waves:checked ~ .bar .tab-waves,
 	#hero-tab-beyond:checked ~ .bar .tab-beyond,
 	#hero-tab-mcp:checked ~ .bar .tab-mcp,
-	#hero-tab-lean:checked ~ .bar .tab-lean {
+	#hero-tab-lean:checked ~ .bar .tab-lean,
+	#hero-tab-templates:checked ~ .bar .tab-templates {
 		color: var(--sl-color-white);
 		background: color-mix(in srgb, var(--sl-color-accent) 22%, transparent);
 	}
@@ -549,7 +544,8 @@ const glyphs: Record<string, GlyphName> = {
 	#hero-tab-waves:focus-visible ~ .bar .tab-waves,
 	#hero-tab-beyond:focus-visible ~ .bar .tab-beyond,
 	#hero-tab-mcp:focus-visible ~ .bar .tab-mcp,
-	#hero-tab-lean:focus-visible ~ .bar .tab-lean {
+	#hero-tab-lean:focus-visible ~ .bar .tab-lean,
+	#hero-tab-templates:focus-visible ~ .bar .tab-templates {
 		outline: 2px solid var(--sl-color-accent);
 		outline-offset: 1px;
 	}
@@ -577,7 +573,8 @@ const glyphs: Record<string, GlyphName> = {
 	#hero-tab-waves:checked ~ .panels .panel-waves,
 	#hero-tab-beyond:checked ~ .panels .panel-beyond,
 	#hero-tab-mcp:checked ~ .panels .panel-mcp,
-	#hero-tab-lean:checked ~ .panels .panel-lean {
+	#hero-tab-lean:checked ~ .panels .panel-lean,
+	#hero-tab-templates:checked ~ .panels .panel-templates {
 		visibility: visible;
 		pointer-events: auto;
 	}
@@ -597,6 +594,19 @@ const glyphs: Record<string, GlyphName> = {
 	.code {
 		flex: 1 0 auto;
 		background: var(--sl-color-bg);
+	}
+
+	.template-row {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+	}
+
+	/* the hero action (yen.css .yen-action.yen-primary), sized to fit a code line */
+	.try-template {
+		margin-left: auto;
+		padding: 0.28rem 0.8rem;
+		font-size: 0.72rem;
 	}
 
 	.reply {

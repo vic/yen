@@ -69,3 +69,51 @@ html[data-has-hero] .sl-container {
   max-width: min(88rem, 100%);
   margin-inline: auto;
 }
+
+/* Hero call-to-action pill (Hero.astro); also every "Try it" button (TryPage.astro, Hero templates tab). */
+.yen-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  padding: 0.72rem 1.2rem;
+  border: 0;
+  border-radius: 999px;
+  font-family: var(--font-victor-mono);
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.yen-action:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 3px;
+}
+
+.yen-primary {
+  color: var(--sl-color-black);
+  background: linear-gradient(110deg, var(--yen-cyan), var(--sl-color-accent));
+  box-shadow: 0 8px 24px -10px color-mix(in srgb, var(--sl-color-accent) 70%, transparent);
+}
+
+.yen-primary:hover {
+  color: var(--sl-color-black);
+  transform: translateY(-1px);
+  box-shadow: 0 12px 30px -10px color-mix(in srgb, var(--sl-color-accent) 85%, transparent);
+}
+
+.yen-action code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}

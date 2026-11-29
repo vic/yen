@@ -1,6 +1,6 @@
-// "Try it": boot Linux in this tab, mount one docs page, and open it in Neovim with its checks running.
+// "Try it": boot Linux in this tab, mount one docs page or starter template, and open it in Neovim with its evaluation running.
 // Engine: unkernel (Linux as WebAssembly). Programs: nix and neovim closures from cache.nixos.org,
-// fetched lazily and verified. Yen sources and the page come from this site (/try/*.json).
+// fetched lazily and verified. Yen sources, pages and templates come from this site (/try/*.json).
 import { createKernel, MemoryFs, checkSupport } from "https://cdn.jsdelivr.net/npm/unkernel@0.2.0-261128-df6d726/dist/web.mjs";
 import { decompress } from "https://cdn.jsdelivr.net/npm/fzstd@0.1.1/+esm";
 import { closure } from "./closure.mjs";
@@ -27,28 +27,49 @@ const fail = (m) => {
   term.write(`\r\n\x1b[31m${m}\x1b[0m\r\n`);
 };
 
-const support = await checkSupport();
-const page = new URLSearchParams(location.search).get("page");
-if (!support.ok) fail(`This browser cannot run the guest: ${support.problems.join(", ")}`);
-else if (!page) fail("No page given: open /try/?page=<name>");
-else boot(page).catch((e) => fail(String(e?.message ?? e)));
+// What the drawer opens: a docs page or a starter template. Both evaluate to `{ yen = <fleet>; }`,
+// so the shell shows `yen.ok` and `yen.out`; a page adds its documented `checks`.
+// A name reaches a Nix string below, so only plain names are accepted.
+const kinds = {
+  page: (name) => ({
+    json: `pages/${name}.json`,
+    entry: "(import /yen/docs/try { root = /yen; }).page ./.",
+    open: () => "page.nix",
+    // a page without example files (`_files`) has only its checks
+    attrs: (files) => [...(files._files ? ["yen.ok", "yen.out"] : []), "checks"],
+  }),
+  template: (name) => ({
+    json: `templates/${name}.json`,
+    entry: `{ yen = (import /yen/docs/try { root = /yen; }).template.eval { name = "${name}"; dir = ./.; }; }`,
+    open: (files) => `modules/${Object.keys(files.modules).sort()[0]}`,
+    attrs: () => ["yen.ok", "yen.out"],
+  }),
+};
+const params = new URLSearchParams(location.search);
+const kind = Object.keys(kinds).find((k) => params.has(k));
+const name = kind && params.get(kind);
 
-async function boot(page) {
-  say("fetching yen sources and the page");
+const support = await checkSupport();
+if (!support.ok) fail(`This browser cannot run the guest: ${support.problems.join(", ")}`);
+else if (!kind || !/^[a-z0-9-]+$/.test(name)) fail("Open /try/?page=<name> or /try/?template=<name>");
+else boot(name, kinds[kind](name)).catch((e) => fail(String(e?.message ?? e)));
+
+async function boot(name, subject) {
+  say(`fetching yen sources and ${name}`);
   const [pins, yen, files] = await Promise.all(
-    ["pins.json", "yen.json", `pages/${encodeURIComponent(page)}.json`].map((f) =>
+    ["pins.json", "yen.json", subject.json].map((f) =>
       fetch(f).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${f}: HTTP ${r.status}`)))),
     ),
   );
   const work = new MemoryFs(files);
-  work.writeFile("/_try.nix", "import /yen/docs/try.nix { root = /yen; pageDir = ./.; }\n");
+  work.writeFile("/_try.nix", `${subject.entry}\n`);
   work.writeFile(
     "/_try.sh",
-    ["ok", "checks"].map((a) => `echo '$ nix eval --json -f _try.nix ${a}'\nnix eval --json -f _try.nix ${a}`).join("\n") + "\nexec sh\n",
+    subject.attrs(files).map((a) => `echo '$ nix eval --json -f _try.nix ${a}'\nnix eval --json -f _try.nix ${a}`).join("\n") + "\nexec sh\n",
   );
 
-  say("resolving nix and neovim");
-  const infos = await closure([pins.nix, pins.neovim]);
+  say("resolving nix, neovim and tmux");
+  const infos = await closure([pins.nix, pins.neovim, pins.tmux]);
   let loaded = 0;
   const store = lazyStore(infos, {
     MemoryFs,
@@ -62,18 +83,23 @@ async function boot(page) {
     mem: 1024,
     mounts: { "/nix/store": store, "/yen": { fs: yen, readOnly: true }, "/w": work },
   });
-  const pty = await vm.spawn("nvim", ["-c", "Lexplore", "-c", "wincmd l", "-c", "edit page.nix", "-c", "belowright split | terminal sh _try.sh"], {
+  // tmux: Neovim with the file tree on the left, a shell on the right that evaluates first and then stays open.
+  // Each tmux argument is its own argv entry, so nothing here passes through a shell.
+  const nvim = `nvim -c Lexplore -c 'wincmd l' -c 'edit ${subject.open(files)}'`;
+  const tmux = ["-f", "/dev/null", "new-session", "-s", "yen", nvim, ";", "set", "-g", "mouse", "on", ";", "set", "-g", "status", "off"];
+  const pty = await vm.spawn("tmux", [...tmux, ";", "split-window", "-h", "-l", "45%", "sh _try.sh"], {
     cols: term.cols,
     rows: term.rows,
     cwd: "/w",
     env: {
-      PATH: `${pins.nix}/bin:${pins.neovim}/bin:/bin:/usr/bin`,
+      PATH: `${pins.nix}/bin:${pins.neovim}/bin:${pins.tmux}/bin:/bin:/usr/bin`,
       HOME: "/tmp",
       TERM: "xterm-256color",
+      TMUX_TMPDIR: "/tmp",
       NIX_CONFIG: "experimental-features = nix-command\nbuild-users-group =\nstore = /tmp/store",
     },
   });
-  say(`${page}: nvim is running; the lower pane evaluates the page's checks`);
+  say(`${name}: Neovim on the left, a shell on the right (click a pane to focus it)`);
   pty.output.pipeTo(new WritableStream({ write: (b) => term.write(b) }));
   term.onData((d) => pty.write(d));
   term.onResize(({ cols, rows }) => pty.resize(cols, rows));
