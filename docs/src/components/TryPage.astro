@@ -14,7 +14,7 @@ const hasExample = existsSync(join(process.cwd(), 'examples', name, '_files'));
 	hasExample && (
 		<div class="try">
 			<button type="button" class="yen-action yen-primary" data-try={`page=${name}`}>
-				Run <code>nix eval .#yen.ok</code>
+				Try <code>nix eval .#yen.ok</code>
 			</button>
 		</div>
 	)
