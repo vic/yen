@@ -101,10 +101,8 @@ in
       ] aggSolved.model.true;
     };
     body = ''
-      Writing recursive graph walks by hand in Nix is easy to get wrong — one cycle turns `nix eval` into an infinite recursion stack overflow.
-
-      With `yen.relations`, you declare multi-hop rules in pure Nix using Yen's ${d.tupu}-inspired Datalog solver.
-      It computes transitive reachability deterministically, terminates cleanly even on cyclic graphs, and lets any aspect target the derived relation directly with `at = yen.relations.<name>`.
+      `yen.relations` lets you express multi-hop graph queries — like SSH bastion reachability or team access rules — declaratively in pure Nix using Yen's ${d.tupu}-inspired Datalog solver.
+      Keeping relations in their own semantic file (`modules/access.nix` or `modules/routing.nix`) separates topology logic cleanly from NixOS options, terminates deterministically even on cyclic graphs, and plugs straight into `at = yen.relations.<name>`.
 
       ## Multi-hop SSH bastion reachability
 

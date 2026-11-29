@@ -33,10 +33,8 @@ in
       targets-handle-exists = res.targets.host.web ? module;
     };
     body = ''
-      In a custom NixOS flake, reading your own host metadata inside a NixOS module means threading `specialArgs` through every `nixosSystem` call and `extraSpecialArgs` through Home Manager.
-
-      In Yen, you simply write `{ host, pkgs, lib, config, ... }:` directly in your aspect.
-      Yen fills in the arguments it owns (`host`, `user`, `settings`, `sinks`, `peers`) and leaves `pkgs`, `lib`, and `config` open for `nixpkgs.lib.nixosSystem` or `home-manager` to supply later.
+      Write `{ host, pkgs, lib, config, ... }:` directly inside any NixOS or Home Manager aspect — no `specialArgs` or `extraSpecialArgs` wiring required.
+      Yen fills the fleet arguments it owns (`host`, `user`, `settings`, `sinks`, `peers`) and leaves `pkgs`, `lib`, and `config` open for `nixpkgs.lib.nixosSystem` or `home-manager` to supply during evaluation.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 

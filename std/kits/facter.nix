@@ -5,7 +5,16 @@ let
 in
 {
   yen.kits.facter.roles.machine = {
-    settings.dir = types.path;
+    settings = {
+      dir = types.path;
+      strict = types.opt types.bool false;
+    };
+    errors =
+      { machine, settings, ... }:
+      if settings.strict && !(b.pathExists (settings.dir + "/${machine.name}.json")) then
+        "facter report `${machine.name}.json` not found in configured directory"
+      else
+        [ ];
     nixos =
       { machine, settings, ... }:
       if b.pathExists (settings.dir + "/${machine.name}.json") then

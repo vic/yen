@@ -1,11 +1,10 @@
-# Kit `homelab`: composes `sshd`, `borg`, `monitoring`, and `wireguard` via `parts` with zero boilerplate!
+# Kit `homelab`: clean `parts` composition bundling `sshd`, `borg`, and `monitoring` with safe defaults.
 { yen, ... }:
 {
   imports = [
     ./sshd.nix
     ./borg.nix
     ./monitoring.nix
-    ./wireguard.nix
   ];
 
   yen.kits.homelab = {
@@ -14,34 +13,28 @@
         min = 1;
         max = 1;
       };
-      node = {
-        min = 1;
-      };
+      node.min = 1;
     };
-    parts = { roles, ... }: {
-      sshd = yen.kits.sshd {
-        server.at = [
-          roles.hub.at
-          roles.node.at
-        ];
+    parts =
+      { roles, ... }:
+      {
+        sshd = yen.kits.sshd {
+          server.at = [
+            roles.hub.at
+            roles.node.at
+          ];
+        };
+        backups = yen.kits.borg {
+          server.at = roles.hub.at;
+          client.at = roles.node.at;
+        };
+        metrics = yen.kits.monitoring {
+          server.at = roles.hub.at;
+          agent.at = [
+            roles.hub.at
+            roles.node.at
+          ];
+        };
       };
-      backups = yen.kits.borg {
-        server.at = roles.hub.at;
-        client.at = roles.node.at;
-      };
-      metrics = yen.kits.monitoring {
-        server.at = roles.hub.at;
-        agent.at = [
-          roles.hub.at
-          roles.node.at
-        ];
-      };
-      mesh = yen.kits.wireguard {
-        peer.at = [
-          roles.hub.at
-          roles.node.at
-        ];
-      };
-    };
   };
 }

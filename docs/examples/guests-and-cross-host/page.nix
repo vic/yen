@@ -39,11 +39,9 @@ in
           ];
     };
     body = ''
-      Two classic multi-host NixOS problems cause endless headaches:
-      1. **Guests inside hosts**: embedding MicroVMs or NixOS containers inside a parent host means passing config modules back and forth by hand.
-      2. **Peer meshes**: reading another host's IP from `nixosConfigurations` triggers infinite recursion unless you maintain a separate hand-written peer table.
-
-      In Yen, `std.modules.all` spawns every `guest` under its parent host (`on = yen.host.box1`), `std.lib.microvmGuest` forwards guest `nixos` modules straight into `microvm.vms.<guest>.config`, and `tree.select` reads every host's typed data without touching `nixosConfigurations`:
+      Two common multi-host patterns stay concise and cycle-free in Yen:
+      1. **Guests inside hosts**: `std.modules.all` spawns every `guest` under its parent host (`on = yen.host.box1`), and `std.lib.microvmGuest` forwards guest `nixos` modules straight into `microvm.vms.<guest>.config`.
+      2. **Peer meshes**: `tree.select` reads every host's typed address directly without touching `nixosConfigurations`, avoiding cyclic imports.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 

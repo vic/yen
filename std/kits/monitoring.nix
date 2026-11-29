@@ -1,26 +1,41 @@
-# Kit `monitoring`: real Prometheus server scraping node exporters across all `agent` peers.
+# Kit `monitoring`: generic Prometheus server scraping node-exporter agents (opt-in firewall).
 { types, ... }:
 {
   yen.kits.monitoring.roles = {
     server = {
       min = 1;
       max = 1;
-      settings.port = types.opt types.port 9090;
-      persist.directories = [ "/var/lib/prometheus2" ];
-      firewall = { settings, ... }: {
-        tcp = [ settings.port ];
+      settings = {
+        port = types.opt types.port 9090;
+        stateDir = types.maybe types.str;
+        openFirewall = types.opt types.bool false;
+        persist = types.opt types.bool true;
       };
+      persist =
+        { settings, ... }:
+        if settings.persist then
+          {
+            directories = [
+              (if settings.stateDir != null then "/var/lib/${settings.stateDir}" else "/var/lib/prometheus2")
+            ];
+          }
+        else
+          { };
+      firewall =
+        { settings, ... }:
+        if settings.openFirewall then { tcp = [ settings.port ]; } else { };
       nixos =
         {
           settings,
           assembly,
           peers,
+          lib,
           ...
         }:
         {
           services.prometheus = {
-            enable = true;
-            inherit (settings) port;
+            enable = lib.mkDefault true;
+            port = lib.mkDefault settings.port;
             scrapeConfigs = [
               {
                 job_name = assembly.name;
@@ -31,25 +46,41 @@
                 ];
               }
             ];
-          };
+          }
+          // (if settings.stateDir != null then { inherit (settings) stateDir; } else { });
         };
     };
     agent = {
       min = 1;
-      settings.port = types.opt types.port 9100;
+      settings = {
+        port = types.opt types.port 9100;
+        openFirewall = types.opt types.bool false;
+      };
       exports.target = types.str;
-      emit = { machine, settings, ... }: {
-        exports.target = "${machine.addr}:${toString settings.port}";
-      };
-      firewall = { settings, ... }: {
-        tcp = [ settings.port ];
-      };
-      nixos = { settings, ... }: {
-        services.prometheus.exporters.node = {
-          enable = true;
-          inherit (settings) port;
+      errors =
+        { machine, ... }:
+        if machine.addr == null then
+          "monitoring agent `${machine.name}` requires `addr` for Prometheus scraping"
+        else
+          [ ];
+      emit =
+        { machine, settings, ... }:
+        {
+          exports.target = "${
+            if machine.addr != null then machine.addr else machine.name
+          }:${toString settings.port}";
         };
-      };
+      firewall =
+        { settings, ... }:
+        if settings.openFirewall then { tcp = [ settings.port ]; } else { };
+      nixos =
+        { settings, lib, ... }:
+        {
+          services.prometheus.exporters.node = {
+            enable = lib.mkDefault true;
+            port = lib.mkDefault settings.port;
+          };
+        };
     };
   };
 }

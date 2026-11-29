@@ -30,10 +30,9 @@ in
       nested-disk-mounted = res.out.nixos.web.fileSystems."/mnt/data".fsType == "xfs";
     };
     body = ''
-      In a multi-host NixOS repo, onboarding a new engineer or adding a production server means editing `users.users` across ten host files.
-      Mounting extra disks means repeating boilerplate `fileSystems` blocks per machine.
+      When multiple servers share operators or carry per-host disks, declaring membership and sub-resources directly on your data keeps every host concise.
 
-      Yen models your fleet as a tree of active placements (called **scopes**), such as `host:web/user:alice` or `host:web/disk:data`.
+      Yen models your fleet as a tree of active placements (called **scopes**), such as `host:web/operator:alice` or `host:web/disk:data`.
       Parent kinds attach children with `spawns`, and any child feature automatically emits into its parent host's `nixos` config.
 
       ${d.file ./_files/fleet.nix "modules/schema.nix"}
@@ -59,7 +58,7 @@ in
       - **Back-pointer on the child (`yen.lib.pointing`)**: used by `guest` and standalone `home` (`yen.guest.api.on = yen.host.box;`) so each guest or home names the host it runs on.
       - **Nested kinds (`kinds.disk`)**: scoped strictly to their parent host (`yen.host.web.disk.data`), ideal for disks, network interfaces, or host-local services.
 
-      Next, stop fighting `lib.mkDefault` and `lib.mkForce` in [No More `mkForce` Wars](/model/queried-not-merged/).
+      Next, see how Yen handles defaults and layered overrides cleanly in [Explicit Defaults & Layered Overrides](/model/queried-not-merged/).
     '';
   };
 }

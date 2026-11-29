@@ -1,13 +1,18 @@
 # Standard Resource Protocol (`yen.std.modules.resources`):
 # Composable typed sinks for persist/cache, secrets, firewall, services, unfree/insecure,
-# raw overlays (`raw = true`), homebrew, liveLinks, and agentExtensions.
+# binary caches, raw overlays (`raw = true`), homebrew, liveLinks, and agentExtensions.
 {
   yen,
-  types,
   reduce,
   ...
 }:
 {
+  yen.kinds.user.sinks.unfree = {
+    reduce = reduce.flat;
+    allowOrphan = true;
+    intoParent.unfree = { unfree, ... }: unfree;
+  };
+
   yen.kinds.place.sinks = {
     persistHome = {
       reduce = reduce.list;
@@ -46,6 +51,10 @@
       allowOrphan = true;
     };
     cache = {
+      reduce = reduce.list;
+      allowOrphan = true;
+    };
+    caches = {
       reduce = reduce.list;
       allowOrphan = true;
     };

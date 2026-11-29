@@ -1,4 +1,4 @@
-# Yen standard library: pure-Nix domain modules (`machines`, `resources`, `targets`) and real kits.
+# Yen standard library: pure-Nix domain modules (`machines`, `resources`, `targets`) and generic kits.
 # Zero external dependencies; usable both as a flake (`github:vic/yen?dir=std`) and directly via import.
 yen:
 let
@@ -22,6 +22,8 @@ let
     remote-builders = ./kits/remote-builders.nix;
     disko = ./kits/disko.nix;
     facter = ./kits/facter.nix;
+    host-files = ./kits/host-files.nix;
+    dotfiles = ./kits/dotfiles.nix;
     homelab = ./kits/homelab.nix;
   };
 in

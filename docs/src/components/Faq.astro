@@ -4,13 +4,13 @@ import Glyph from './Glyph.astro';
 
 const items = [
 	{
-		q: 'What advantage does Yen give me over my years-long custom NixOS flake?',
-		a: 'One feature configures NixOS, Home Manager, unfree packages, firewall ports, and persistence together. Whole-fleet rules catch cross-host bugs (like duplicate IPs or staging-to-prod leaks) before nixos-rebuild runs, and you can share reusable libraries without forking.',
+		q: 'What does Yen add alongside NixOS and Home Manager?',
+		a: 'You keep standard NixOS and Home Manager modules. Yen lets one feature configure both OS and user settings together, verifies cross-host rules before building, and makes reusable libraries and multi-host kits easy to share.',
 		href: '/start/overview/',
 	},
 	{
-		q: 'Do I have to rewrite my whole NixOS config to try Yen?',
-		a: 'No. Start with a 15-line check-only file that verifies your hosts and IPs via nix eval .#yen.ok, or plug .#yen.targets.host.<name>.module straight into your existing nixosSystem call.',
+		q: 'Do I have to rewrite my existing NixOS config to try Yen?',
+		a: 'No. Keep your existing configuration.nix and plug fleet.targets.host.<name>.module straight into your current nixosSystem call, moving one feature over at a time.',
 		href: '/migrate/from-nixos-and-flakes/',
 	},
 	{
@@ -25,7 +25,7 @@ const items = [
 	},
 	{
 		q: 'Why does Yen use checked refs instead of string tags?',
-		a: 'String tags fail silently when you mistype them. Declaring a tiny ref kind like yen.gpu.nvidia catches typos at eval time with spelling suggestions.',
+		a: 'Checked refs such as yen.gpu.nvidia catch typos at eval time with spelling suggestions instead of silently skipping a feature.',
 		href: '/model/kinds-and-extends/',
 	},
 	{

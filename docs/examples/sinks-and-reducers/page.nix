@@ -51,10 +51,8 @@ in
       key-conflict-caught = !clash.ok && b.any (e: e.code == "key-conflict") clash.errors;
     };
     body = ''
-      In plain NixOS modules, importing the same helper module through two paths can duplicate list entries silently, and two features claiming the same key can overwrite each other without warning.
-
-      In Yen, every output bucket — called a **sink** — declares an explicit combine rule (`reduce`).
-      `std.modules.all` already gives you `nixos`, `darwin`, `hm`, `firewall`, `unfree`, `persist`, `secrets`, and `services`, and you can add your own custom sinks to any kind.
+      Every output bucket in Yen — called a **sink** — declares an explicit combine rule (`reduce`).
+      `reduce.modules` deduplicates diamond imports cleanly via provenance keys, `reduce.keyed` catches duplicate names immediately, and `std.modules.all` ships `nixos`, `darwin`, `hm`, `firewall`, `unfree`, `persist`, `secrets`, and `services` ready to use.
 
       ${d.file ./_files/fleet.nix "modules/sinks.nix"}
 

@@ -35,9 +35,7 @@ in
         res.out.nixos.nas.services.openssh.enable && !(res.out.nixos.nas.services ? pipewire);
     };
     body = ''
-      In a hand-rolled NixOS config, adding a new laptop means copying a host file, remembering to import `tlp.nix`, `pipewire.nix`, and `intel.nix`, and praying you did not mistype a string tag like `form = "lpatop"`.
-
-      With Yen, each machine is just three lines of typed data, and every hardware or role feature targets the checked refs it cares about.
+      When each machine is described by checked hardware and form-factor references (`yen.form.laptop`, `yen.gpu.nvidia`), power management, audio, GPU drivers, and server defaults attach automatically with zero risk of mistyping a tag.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 

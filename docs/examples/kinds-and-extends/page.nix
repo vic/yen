@@ -33,12 +33,8 @@ in
         res.out.darwin.book.networking.hostName == "book" && !(res.out.darwin.book ? services);
     };
     body = ''
-      In a typical NixOS repo, machines carry string tags like `gpu = "nvidia"` and modules check `lib.mkIf (host.gpu == "nvida")`.
-      One typo silently turns off your GPU driver without a single warning.
-
-      Yen replaces string tags with checked references.
-      Declare a tiny empty kind (`yen.kinds.gpu = { };`) and list its valid values (`yen.gpu.nvidia`, `yen.gpu.amd`, `yen.gpu.apple`).
-      Now a mistyped reference fails immediately at evaluation time.
+      Tagging machines with checked Nix references (`yen.gpu.nvidia`, `yen.gpu.amd`, `yen.gpu.apple`) turns typos into immediate eval-time errors with spelling suggestions.
+      Declare a small empty kind (`yen.kinds.gpu = { };`) and list its valid values once — every module in your repo can reference them safely.
 
       ## Sharing fields across Linux and macOS (`extends`)
 

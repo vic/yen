@@ -96,11 +96,8 @@ in
       ) badFleet.check.lean.certificate.proved;
     };
     body = ''
-      NixOS `assertions` only see one machine at a time.
-      They cannot tell you that two servers share the same IP address, or that a staging app points at a production database.
-
-      In Yen, `yen.invariants.<name>` checks rules across your **entire fleet** in one pass using a pure-Nix ${d.tupu}-inspired Datalog solver.
-      If any rule triggers, `yen.mkFlake` refuses to export `nixosConfigurations` and points straight at the offending machines.
+      While per-host `assertions` verify each machine individually, `yen.invariants.<name>` checks rules across your **entire fleet** together in one pure-Nix ${d.tupu}-inspired Datalog solver.
+      If any rule triggers — such as two hosts sharing an IP address or debug mode enabled in production — `yen.mkFlake` holds back deployable outputs and points straight at the offending machines.
 
       ## 1. Write two whole-fleet rules
 

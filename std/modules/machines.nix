@@ -1,8 +1,8 @@
 # Standard multi-platform machine topology:
-# - Data-kind refs for `system` and `homeMode` (zero string tags!)
-# - Kind inheritance via `extends` (`host`/`mac`/`guest` <: `machine` <: `place`; `home` <: `place`)
-# - `home.wall = true` isolates standalone `u@h` homes under hosts while preserving `osConfig`
-# - Unified `os`, `nixos`, `darwin`, `wsl`, `droid`, `home`, `homeLinux`, `homeDarwin`, `hjem`, `maid` sinks
+# - Ref-typed `system`, `channel`, and `homeMode` kinds (zero string tags!)
+# - Kind inheritance via `extends` (`host`/`guest` <: `linux` <: `machine` <: `place`; `mac`/`droid` <: `machine`; `home` <: `place`)
+# - `home.wall = true` isolates standalone `u@h` homes while spawning `user` cleanly and preserving `osConfig`
+# - Platform-guarded `hmLinux` / `hmDarwin` and unified `os`, `nixos`, `darwin`, `wsl`, `droid`, `hm`, `hjem`, `maid` sinks
 {
   yen,
   at,
@@ -40,7 +40,7 @@ let
   isDarwinPlace = yen.kinds.place.where { system.darwin = true; };
 in
 {
-  # ── Ref-typed system and home-mode kinds (zero string tags!) ──
+  # ── Ref-typed system, channel, and home-mode kinds (zero string tags!) ──
   yen.kinds.system.fields = {
     linux = types.opt types.bool false;
     darwin = types.opt types.bool false;
@@ -49,6 +49,12 @@ in
   yen.system.aarch64-linux.linux = true;
   yen.system.x86_64-darwin.darwin = true;
   yen.system.aarch64-darwin.darwin = true;
+
+  yen.kinds.channel.fields = {
+    nixpkgs = types.maybe types.any;
+    homeManager = types.maybe types.any;
+    darwin = types.maybe types.any;
+  };
 
   yen.kinds.homeMode = { };
   yen.homeMode.embedded = { };
@@ -69,11 +75,13 @@ in
         allowOrphan = true;
       };
       hmLinux = {
+        at = at.nearest yen.kinds.place isLinuxPlace;
         reduce = reduce.modules;
         allowOrphan = true;
         into.hm = { hmLinux, ... }: yen.lib.many hmLinux;
       };
       hmDarwin = {
+        at = at.nearest yen.kinds.place isDarwinPlace;
         reduce = reduce.modules;
         allowOrphan = true;
         into.hm = { hmDarwin, ... }: yen.lib.many hmDarwin;
@@ -93,6 +101,7 @@ in
   yen.kinds.place = {
     fields = {
       system = types.opt yen.kinds.system yen.system.x86_64-linux;
+      channel = types.maybe yen.kinds.channel;
       trusted = types.opt types.bool false;
       sharedPkgs = types.opt types.bool false;
       addr = types.maybe types.str;
@@ -158,8 +167,12 @@ in
     };
   };
 
-  yen.kinds.host = {
+  yen.kinds.linux = {
     extends = yen.kinds.machine;
+  };
+
+  yen.kinds.host = {
+    extends = yen.kinds.linux;
     spawns = {
       user = usersForMachine;
       guest = yen.lib.pointing yen.kinds.guest.fields.on yen.guest;
@@ -176,20 +189,26 @@ in
     };
   };
 
-  yen.kinds.guest = {
+  yen.kinds.android = {
     extends = yen.kinds.machine;
+    fields.system = types.opt yen.kinds.system yen.system.aarch64-linux;
+    spawns.user = usersForMachine;
+  };
+
+  yen.kinds.guest = {
+    extends = yen.kinds.linux;
     fields.on = yen.kinds.host;
     spawns.user = usersForMachine;
   };
 
-  # Standalone home (`wall = true` blocks OS sinks from leaking up to parent host while allowing `out`)
+  # Standalone home (`wall = true` blocks OS sinks from leaking up to parent machine while allowing `out`)
   yen.kinds.home = {
     extends = yen.kinds.place;
     wall = true;
     passUp = [ yen.kinds.root.sinks.out ];
     fields = {
       user = yen.kinds.user;
-      on = types.maybe yen.kinds.host;
+      on = types.maybe yen.kinds.machine;
       graphical = types.opt types.bool false;
     };
   };
@@ -197,6 +216,7 @@ in
   yen.kinds.root.spawns = {
     host = _: yen.host;
     mac = _: yen.mac;
+    android = _: yen.android;
     home = hostlessHomes;
   };
 }

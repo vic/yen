@@ -24,6 +24,7 @@ let
     "descendants"
     "scopesOf"
     "holds"
+    "active"
     "instances"
     "scopes"
     "graph"
@@ -143,6 +144,8 @@ let
       )
     else if q ? holds then
       scopeMatchesSel decl tree act scope q.holds
+    else if q ? active then
+      act.activeByScope.${scope.id} or [ ]
     else if q ? instances && h.isKindRef q.instances then
       b.concatMap (
         subK:

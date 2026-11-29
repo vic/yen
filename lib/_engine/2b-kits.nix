@@ -87,9 +87,9 @@ let
     roles = h.genAttrs roleNames (mkAsmRoleRef asmName kitName);
   };
 
-  # Resolve role settings against the role's declared typed `settings` schema.
-  resolveRoleSettings =
-    subtypes: from: schema: raw:
+  # Resolve role settings against the role's declared typed `settings` schema (supports nested groups).
+  resolveRoleSettingsAt =
+    subtypes: from: path: schema: raw:
     (
       unknownErrs:
       (fieldRes: {
@@ -101,39 +101,55 @@ let
             (
               acc: k:
               (
-                ty:
-                if raw ? ${k} then
-                  {
+                entry:
+                if !(t.isType entry) && h.isPlainAttrs entry then
+                  (sub: {
                     value = acc.value // {
-                      ${k} = raw.${k};
+                      ${k} = sub.value;
                     };
-                    errors = acc.errors ++ t.checkWith subtypes from [ "settings" k ] ty raw.${k};
-                  }
-                else if ty.hasDefault then
-                  {
-                    value = acc.value // {
-                      ${k} = ty.default;
-                    };
-                    inherit (acc) errors;
-                  }
+                    errors = acc.errors ++ sub.errors;
+                  })
+                    (
+                      resolveRoleSettingsAt subtypes from (path ++ [ k ]) entry (
+                        if h.isPlainAttrs (raw.${k} or null) then raw.${k} else { }
+                      )
+                    )
                 else
-                  {
-                    value = acc.value // {
-                      ${k} = null;
-                    };
-                    errors = acc.errors ++ [
-                      (h.errWith from "missing required setting `${k}`" {
-                        code = "missing-setting";
-                        path = [
-                          "settings"
-                          k
+                  (
+                    ty:
+                    if raw ? ${k} then
+                      {
+                        value = acc.value // {
+                          ${k} = raw.${k};
+                        };
+                        errors = acc.errors ++ t.checkWith subtypes from (path ++ [ k ]) ty raw.${k};
+                      }
+                    else if ty.hasDefault then
+                      {
+                        value = acc.value // {
+                          ${k} = ty.default;
+                        };
+                        inherit (acc) errors;
+                      }
+                    else
+                      {
+                        value = acc.value // {
+                          ${k} = null;
+                        };
+                        errors = acc.errors ++ [
+                          (h.errWith from "missing required setting `${h.renderKind (b.tail (path ++ [ k ]))}`" {
+                            code = "missing-setting";
+                            path = path ++ [ k ];
+                            fix = "provide `settings.${
+                              h.renderKind (b.tail (path ++ [ k ]))
+                            }` in the assembly role configuration";
+                          })
                         ];
-                        fix = "provide `settings.${k}` in the assembly role configuration";
-                      })
-                    ];
-                  }
+                      }
+                  )
+                    (t.toType entry)
               )
-                (t.toType schema.${k})
+                schema.${k}
             )
             {
               value = { };
@@ -147,16 +163,17 @@ let
           k:
           h.errWith from "unknown role setting `${k}`" {
             code = "unknown-setting";
-            path = [
-              "settings"
-              k
-            ];
+            path = path ++ [ k ];
             near = h.near k (h.names schema);
             want = h.names schema;
             fix = "use one of the role's declared settings";
           }
         ) (b.filter (k: !(schema ? ${k})) (h.names raw))
       );
+
+  resolveRoleSettings =
+    subtypes: from: schema: raw:
+    resolveRoleSettingsAt subtypes from [ "settings" ] schema raw;
 
   # Normalize a role binding in an assembly (`{ at; settings ? {}; }` or bare selector -> `{ at = sel; settings = {}; }`).
   normRoleSpec =

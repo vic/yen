@@ -597,6 +597,107 @@ let
         [ ]
     ) list;
 
+  schemaDefaults =
+    schemaNode:
+    b.listToAttrs (
+      b.concatMap (
+        sk:
+        (
+          entry:
+          if t.isType entry then
+            (
+              ty:
+              h.optional ty.hasDefault {
+                name = sk;
+                value = ty.default;
+              }
+            )
+              (t.toType entry)
+          else if h.isPlainAttrs entry then
+            (
+              sub:
+              h.optional (sub != { }) {
+                name = sk;
+                value = sub;
+              }
+            )
+              (schemaDefaults entry)
+          else
+            [ ]
+        )
+          schemaNode.${sk}
+      ) (h.names schemaNode)
+    );
+
+  checkSettingsNode =
+    decl: aKey: scope: path: schemaNode: valNode:
+    b.foldl'
+      (
+        acc: sk:
+        (
+          entry:
+          if !(t.isType entry) && h.isPlainAttrs entry then
+            (sub: {
+              value = acc.value // {
+                ${sk} = sub.value;
+              };
+              errors = acc.errors ++ sub.errors;
+            })
+              (
+                checkSettingsNode decl aKey scope (path ++ [ sk ]) entry (
+                  if h.isPlainAttrs (valNode.${sk} or null) then valNode.${sk} else { }
+                )
+              )
+          else
+            (
+              ty:
+              if valNode ? ${sk} then
+                {
+                  value = acc.value // {
+                    ${sk} = valNode.${sk};
+                  };
+                  errors =
+                    acc.errors
+                    ++ t.checkWith decl.subtypes "aspect:${aKey}@${scope.id}" (path ++ [ sk ]) ty valNode.${sk};
+                }
+              else if ty.hasDefault then
+                {
+                  value = acc.value // {
+                    ${sk} = ty.default;
+                  };
+                  inherit (acc) errors;
+                }
+              else
+                {
+                  value = acc.value // {
+                    ${sk} = null;
+                  };
+                  errors = acc.errors ++ [
+                    (h.errWith "aspect:${aKey}@${scope.id}"
+                      "missing required setting `${
+                        h.renderKind (b.tail (path ++ [ sk ]))
+                      }` for aspect `${aKey}` at `${scope.id}`"
+                      {
+                        code = "missing-setting";
+                        aspect = aKey;
+                        scope = scope.id;
+                        path = path ++ [ sk ];
+                        fix = "supply `${h.renderKind (b.tail (path ++ [ sk ]))}` via `set` or `${aKey} { ... }`";
+                      }
+                    )
+                  ];
+                }
+            )
+              (t.toType entry)
+        )
+          schemaNode.${sk}
+      )
+      {
+        value = { };
+        errors = [ ];
+      }
+      (h.names schemaNode);
+
   resolveSettingsFor =
     decl: activeByScope: scope: aKey: asp:
     if asp.settingsSchema == { } then
@@ -625,84 +726,24 @@ let
                 ) merged.errors
                 ++ checked.errors;
             })
-              (
-                b.foldl'
-                  (
-                    acc: sk:
-                    (
-                      ty:
-                      if merged.value ? ${sk} then
-                        {
-                          value = acc.value // {
-                            ${sk} = merged.value.${sk};
-                          };
-                          errors =
-                            acc.errors
-                            ++ t.checkWith decl.subtypes "aspect:${aKey}@${scope.id}" [ "settings" sk ] ty merged.value.${sk};
-                        }
-                      else if ty.hasDefault then
-                        {
-                          value = acc.value // {
-                            ${sk} = ty.default;
-                          };
-                          inherit (acc) errors;
-                        }
-                      else
-                        {
-                          value = acc.value // {
-                            ${sk} = null;
-                          };
-                          errors = acc.errors ++ [
-                            (h.errWith "aspect:${aKey}@${scope.id}"
-                              "missing required setting `${sk}` for aspect `${aKey}` at `${scope.id}`"
-                              {
-                                code = "missing-setting";
-                                aspect = aKey;
-                                scope = scope.id;
-                                path = [
-                                  "settings"
-                                  sk
-                                ];
-                                fix = "supply `${sk}` via `set` or `${aKey} { ${sk} = ...; }`";
-                              }
-                            )
-                          ];
-                        }
-                    )
-                      (t.toType asp.settingsSchema.${sk})
-                  )
-                  {
-                    value = { };
-                    errors = [ ];
-                  }
-                  (h.names asp.settingsSchema)
-              )
+              (checkSettingsNode decl aKey scope [ "settings" ] asp.settingsSchema merged.value)
           )
             (r.layers (defaultLayer ++ ancSetLayers ++ selfSetLayers ++ aspUseLayers ++ selfUseLayers))
         )
-          (h.optional
-            (b.any (sk: (t.toType asp.settingsSchema.${sk}).hasDefault) (h.names asp.settingsSchema))
-            {
-              from = "default";
-              aspect = aKey;
-              origin = "default";
-              value = {
-                rank = 0;
-                set = b.listToAttrs (
-                  b.concatMap (
-                    sk:
-                    (
-                      ty:
-                      h.optional ty.hasDefault {
-                        name = sk;
-                        value = ty.default;
-                      }
-                    )
-                      (t.toType asp.settingsSchema.${sk})
-                  ) (h.names asp.settingsSchema)
-                );
-              };
-            }
+          (
+            (
+              defs:
+              h.optional (defs != { }) {
+                from = "default";
+                aspect = aKey;
+                origin = "default";
+                value = {
+                  rank = 0;
+                  set = defs;
+                };
+              }
+            )
+              (schemaDefaults asp.settingsSchema)
           )
           (b.concatMap (anc: bindEntriesFor targetKey "set@${anc.id}" (10 + anc.depth) anc.set) (
             b.tail scope.rup

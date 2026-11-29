@@ -12,8 +12,4 @@
     workstation = true;
     users = [ yen.user.alice ];
   };
-
-  yen.host.server = {
-    addr = "198.51.100.10";
-  };
 }

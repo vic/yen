@@ -35,8 +35,8 @@ in
         && !(res.out.nixos.app1 ? services);
     };
     body = ''
-      In a hand-wired NixOS repo, adding a database means editing both the database host and every app host, then maintaining parallel `imports` lists or `lib.mkIf` guards.
       In Yen, each feature is an **aspect** that declares *where* it applies using `at`.
+      Adding a database link (`app1.db = yen.host.db1`) lets both the server feature and client feature activate automatically from one shared fact.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 

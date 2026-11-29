@@ -259,6 +259,75 @@ let
   );
 
   multiChildOsKeys = map (m: m.key) multiChildIntoParent.out.osMods.h1;
+
+  # Regression: `targets.<k>.<n>.module` with empty `darwin` + populated `nixos` + `hm`,
+  # `types.record` (validation + secret redaction), nested `settings`, and `{ active = true; }`.
+  myActive = {
+    active = true;
+  };
+
+  coreFeaturesRes = yen.eval (
+    {
+      yen,
+      types,
+      reduce,
+      ...
+    }:
+    {
+      yen.kinds.host = {
+        fields.endpoints = types.opt (types.listOf (
+          types.record {
+            inherit (types) port;
+            token = types.secret types.str;
+          }
+        )) [ ];
+        sinks = {
+          nixos.reduce = reduce.modules;
+          darwin.reduce = reduce.modules;
+          hm.reduce = reduce.modules;
+        };
+      };
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.host.box.endpoints = [
+        {
+          port = 443;
+          token = "secret-xyz";
+        }
+      ];
+      yen.aspects.web-tls = {
+        at = yen.host.box;
+        settings.tls.port = types.opt types.port 8443;
+        nixos = { settings, ... }: { port = settings.tls.port; };
+      };
+      yen.aspects.tagger = {
+        at = yen.host.box;
+        cycle =
+          { tree, ... }:
+          {
+            tree = [ myActive ];
+            out.activeOnBox = tree.select myActive;
+          };
+      };
+      yen.host.box.use = [ (yen.aspects.web-tls { tls.port = 9443; }) ];
+    }
+  );
+
+  badRecordRes = yen.eval (
+    {
+      yen,
+      types,
+      ...
+    }:
+    {
+      yen.kinds.host.fields.cfg = types.record {
+        inherit (types) port;
+      };
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.host.bad.cfg = {
+        prot = 80;
+      };
+    }
+  );
 in
 {
   reactive-ok = yes reactiveFleet.ok;
@@ -306,5 +375,19 @@ in
     multiChildIntoParent.ok
     && b.length multiChildOsKeys == 2
     && b.elemAt multiChildOsKeys 0 != b.elemAt multiChildOsKeys 1
+  );
+  targets-module-null-safe-and-nested-settings = yes (
+    coreFeaturesRes.ok
+    && b.length coreFeaturesRes.targets.host.box.module.imports == 1
+    && (b.head (b.head coreFeaturesRes.targets.host.box.module.imports).imports).port == 9443
+  );
+  record-type-redacts-secrets-and-catches-bad-fields = yes (
+    b.match "sha256:[0-9a-f]{64}" (b.head coreFeaturesRes.inventory.host.box.endpoints).token != null
+    && !badRecordRes.ok
+    && hasCode badRecordRes "unknown-field"
+    && hasCode badRecordRes "missing-field"
+  );
+  tree-active-query-returns-scope-aspects = yes (
+    b.elem "web-tls" coreFeaturesRes.out.activeOnBox && b.elem "tagger" coreFeaturesRes.out.activeOnBox
   );
 }

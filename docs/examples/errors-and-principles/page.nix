@@ -39,8 +39,7 @@ in
         && b.any (e: b.match ".*no backup target.*" e.error != null) blocked.errors;
     };
     body = ''
-      NixOS `evalModules` stops at the first `throw` or `abort` and prints a long stack trace.
-      Yen never calls `throw` or `abort` inside the engine — it collects every type error, conflict, and policy violation into structured records (`{ code; from; error; fix; near?; }`) and refuses to export deployable outputs until `.#yen.ok` is `true`.
+      Yen collects every type error, field conflict, and policy violation as structured JSON data (`{ code; from; error; fix; near?; }`) instead of stopping at the first `throw` or `abort`, and holds back deployable outputs until `.#yen.ok` is `true`.
 
       ## 1. Dead-sink warnings and custom errors
 
@@ -86,8 +85,8 @@ in
             "Checked ref enums (`yen.gpu.nvidia`) + `at = yen.kinds.host.where { ... }`"
           ]
           [
-            "`lib.mkDefault` / `lib.mkForce` priority battles"
-            "Loud `two-answers` on data conflicts + explicit `cascade`, aspect `settings`, and `reduce.layers`"
+            "`lib.mkDefault` / `lib.mkForce` priority layering"
+            "Explicit `two-answers` on data conflicts + `cascade`, aspect `settings`, and `reduce.layers`"
           ]
           [
             "Duplicate list items on diamond imports"

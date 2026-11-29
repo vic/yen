@@ -1,4 +1,4 @@
-# Start: A real multi-host fleet — reverse-ref service inference, cross-host rule, and blocked edit.
+# Start: Growing from two hosts to a multi-host fleet with reverse-ref placement and separated fleet rules.
 {
   yen,
   yenPkg,
@@ -39,11 +39,11 @@ let
 in
 {
   yen.page.one-page-fleet = {
-    title = "A Real Multi-Host Fleet";
+    title = "Growing to a Multi-Host Fleet";
     section = yen.section.start;
     target = "docs/one-page-fleet.md";
     order = 30;
-    summary = "Wire services automatically from host links, enforce a cross-host rule, and block a staging-to-prod mistake before build.";
+    summary = "Derive services from host relationships and keep whole-fleet policy in its own dedicated rules file.";
     checks = {
       fleet-ok = res.ok;
       pg-got-postgres-backups-and-port =
@@ -54,25 +54,25 @@ in
       bad-change-refused = !staged.ok && b.any (v: v.invariant == "db-same-env") staged.newViolations;
     };
     body = ''
-      A plain NixOS `assertions` check only sees one machine at a time.
-      If a staging app points at a production database, `nixos-rebuild` on the staging host has no idea what environment the database belongs to.
+      Once your setup spans multiple servers that depend on each other, Yen lets services derive their own placement from host links and lets whole-fleet rules check every host together before building.
 
-      In Yen, one shared model lets services infer their own placement and lets rules check every host together.
+      ## 1. Declare the relationship (`modules/hosts.nix`)
 
-      ## 1. Declare the relationship once
+      Extend `host` with two typed fields (`env` and `db`), then point `web.db` directly at `yen.host.pg`:
 
-      Extend the standard `host` kind with two fields (`env` and `db`), then point `web.db` directly at `yen.host.pg`.
-      There is no string hostname to mistype.
+      ${d.file ./_files/fleet.nix "modules/hosts.nix"}
 
-      ${d.file ./_files/fleet.nix "modules/fleet.nix"}
+      ## 2. Derive services (`modules/services.nix`)
 
-      ## 2. Derive services and enforce a fleet rule
-
-      Nobody adds PostgreSQL, port `5432`, or Borg backups to `pg` by hand.
-      `at.targetOf` watches the `db` field and activates `postgres` on any host that another machine points to.
-      At the same time, `db-same-env` forbids any host from pointing to a database in a different environment.
+      `at.targetOf` activates `postgres` (along with port `5432` and `borg-backup`) on any host referenced by another machine's `db` field:
 
       ${d.file ./_files/services.nix "modules/services.nix"}
+
+      ## 3. Keep fleet policy in its own file (`modules/rules.nix`)
+
+      Putting whole-fleet invariants in `rules.nix` keeps policy cleanly separated from service modules:
+
+      ${d.file ./_files/rules.nix "modules/rules.nix"}
 
       Verify the fleet and inspect what Yen generated for `pg` and `web`:
 
@@ -83,14 +83,14 @@ in
 
       ${d.output "nix eval .#nixos + .#firewall" res.out}
 
-      ## 3. Catch a cross-host mistake before deployment
+      ## 4. Catch a cross-environment link before deployment
 
-      Now suppose someone (or an AI assistant) adds a staging host wired to the production database:
+      Suppose a change adds a staging host pointing at the production database:
 
       ${d.file ./_files/_staging-leak.nix "changes/staging-leak.nix"}
 
-      If that file lands in `modules/`, Yen refuses to export any `nixosConfigurations` and explains the violation at `nix eval --json .#invalid-flake-errors`.
-      You can also test a proposed change without touching your repo using `agent.stage.stage`:
+      Yen refuses to export deployable outputs and reports the violation at `nix eval --json .#invalid-flake-errors`.
+      Staging the edit first with `agent.stage.stage` gives the same verdict without touching your repo:
 
       ${d.output "agent.stage.stage verdict" {
         inherit (staged) ok reasons;

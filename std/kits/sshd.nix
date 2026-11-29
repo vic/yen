@@ -1,29 +1,33 @@
-# Kit `sshd`: real OpenSSH server with hardened defaults, firewall port, and exported port.
+# Kit `sshd`: generic OpenSSH daemon wiring with zero opinionated hardening overrides.
 { types, ... }:
 {
   yen.kits.sshd.roles.server = {
     min = 1;
     settings = {
-      port = types.opt types.port 22;
-      passwordAuth = types.opt types.bool false;
-      permitRootLogin = types.opt types.bool false;
+      port = types.maybe types.port;
+      openFirewall = types.opt types.bool false;
+      settings = types.opt types.attrs { };
     };
     exports.port = types.port;
-    emit = { settings, ... }: {
-      exports.port = settings.port;
-    };
-    firewall = { settings, ... }: {
-      tcp = [ settings.port ];
-    };
-    nixos = { settings, ... }: {
-      services.openssh = {
-        enable = true;
-        ports = [ settings.port ];
-        settings = {
-          PasswordAuthentication = settings.passwordAuth;
-          PermitRootLogin = if settings.permitRootLogin then "prohibit-password" else "no";
-        };
+    emit =
+      { settings, ... }:
+      {
+        exports.port = if settings.port != null then settings.port else 22;
       };
-    };
+    firewall =
+      { settings, ... }:
+      if settings.openFirewall then
+        { tcp = [ (if settings.port != null then settings.port else 22) ]; }
+      else
+        { };
+    nixos =
+      { settings, lib, ... }:
+      {
+        services.openssh = {
+          enable = lib.mkDefault true;
+        }
+        // (if settings.port != null then { ports = [ settings.port ]; } else { })
+        // (if settings.settings != { } then { inherit (settings) settings; } else { });
+      };
   };
 }

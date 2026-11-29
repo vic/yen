@@ -183,6 +183,16 @@ let
     };
   attrsOf = t: attrsOfWith (toType t);
 
+  record =
+    fields:
+    mkType {
+      name = "record({ ${b.concatStringsSep ", " (h.names fields)} })";
+      desc = "a structured record with fields ${b.concatStringsSep ", " (h.names fields)}";
+      outerKind = "record";
+      fields = b.mapAttrs (_: toType) fields;
+      checkFn = h.isPlainAttrs;
+    };
+
   derive = t: fn: (toType t) // { deriveFn = fn; };
   combine = combiner: t: (toType t) // { combine = combiner; };
 
@@ -230,6 +240,41 @@ let
     else
       b.concatMap (k: checkWith subtypes from (path ++ [ k ]) ty.elemType val.${k}) (h.names val);
 
+  checkRecord =
+    subtypes: from: path: ty: val:
+    if !h.isPlainAttrs val then
+      typeErr from path ty val "expected ${ty.desc}"
+    else
+      (b.concatMap (
+        k:
+        if ty.fields ? ${k} then
+          checkWith subtypes from (path ++ [ k ]) ty.fields.${k} val.${k}
+        else
+          [
+            (h.errWith from "unknown field `${k}` in record" {
+              code = "unknown-field";
+              path = path ++ [ k ];
+              near = h.near k (h.names ty.fields);
+              want = h.names ty.fields;
+              fix = "use one of the declared record fields";
+            })
+          ]
+      ) (h.names val))
+      ++ (b.concatMap (
+        k:
+        if val ? ${k} || ty.fields.${k}.hasDefault then
+          [ ]
+        else
+          [
+            (h.errWith from "missing required field `${k}` in record" {
+              code = "missing-field";
+              path = path ++ [ k ];
+              want = ty.fields.${k}.desc;
+              fix = "provide `${k}` or mark it with `types.opt` / `types.maybe`";
+            })
+          ]
+      ) (h.names ty.fields));
+
   checkTy =
     subtypes: from: path: ty: val:
     if val == null && ty.nullable then
@@ -240,6 +285,8 @@ let
       checkList subtypes from path ty val
     else if (ty.outerKind or null) == "attrsOf" then
       checkAttrs subtypes from path ty val
+    else if (ty.outerKind or null) == "record" then
+      checkRecord subtypes from path ty val
     else if ty.kindRef != null then
       if checkKindRef subtypes ty.kindRef val then [ ] else typeErr from path ty val "expected ${ty.desc}"
     else if ty.checkFn val then
@@ -290,7 +337,15 @@ let
 
   secretHash = v: "sha256:${b.hashString "sha256" (b.toJSON (jsonSafe v))}";
 
-  hasSecret = t: (toType t).secret || ((toType t).elemType != null && hasSecret (toType t).elemType);
+  hasSecret =
+    t:
+    (
+      ty:
+      ty.secret
+      || (ty.elemType != null && hasSecret ty.elemType)
+      || ((ty.outerKind or null) == "record" && b.any hasSecret (b.attrValues ty.fields))
+    )
+      (toType t);
 
   redactTy =
     ty: val:
@@ -309,6 +364,8 @@ let
       map (redactByType ty.elemType) val
     else if (ty.outerKind or null) == "attrsOf" && h.isPlainAttrs val then
       b.mapAttrs (_: redactByType ty.elemType) val
+    else if (ty.outerKind or null) == "record" && h.isPlainAttrs val then
+      b.mapAttrs (k: v: if ty.fields ? ${k} then redactByType ty.fields.${k} v else v) val
     else
       val;
 
@@ -350,6 +407,7 @@ in
     maybe
     listOf
     attrsOf
+    record
     derive
     combine
     secret

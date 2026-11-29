@@ -36,11 +36,8 @@ in
         res.out.nixos.web.services.openssh.enable && res.out.nixos.nas1.services.openssh.enable;
     };
     body = ''
-      Writing a reusable multi-host service in plain NixOS modules is painful.
-      You either hardcode hostnames (so you can never run two clusters side by side) or build fragile helper functions that pass IPs back and forth by hand.
-
-      A **kit** (`yen.kits.<name>`) is a parameterized multi-role blueprint.
-      An **assembly** (`yen.assemblies.<name>`) stamps that kit onto concrete hosts — and two assemblies of the same kit stay completely isolated so `peers.server.one` in one assembly never mixes with another.
+      A **kit** (`yen.kits.<name>`) is a generic, parameterized multi-role blueprint with zero hardcoded hostnames or personal settings.
+      An **assembly** (`yen.assemblies.<name>`) wires that kit onto concrete machines — and separate assemblies of the same kit stay completely isolated so `peers.server.one` in `daily` never mixes with `offsite`.
 
       ## 1. Define a kit and bundle it with `parts`
 

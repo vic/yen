@@ -36,10 +36,10 @@ in
         && res.out.home."alice@laptop".programs.git.enable;
     };
     body = ''
-      Desktop NixOS setups hit an awkward two-way dependency:
-      - Your **user** config wants Docker or 1Password, which requires enabling a daemon on the **host** (`nixos`).
-      - Your **user** config also needs to inspect **host** settings (like hostname or whether Wayland is enabled).
-      - Meanwhile, a **standalone** `home-manager` profile (on macOS, WSL, or a shared server) must never accidentally emit OS-level `nixos` settings upward.
+      Desktop configurations naturally flow in two directions:
+      - A **user** feature (like Docker or 1Password) can enable its matching daemon on the **host** (`nixos`) while configuring shell aliases in Home Manager.
+      - User features can read **host** facts downward (like hostname or Wayland flags).
+      - Meanwhile, a **standalone** `home-manager` profile (on macOS, WSL, or a shared server) stays cleanly isolated from OS-level `nixos` sinks.
 
       Yen solves all three with ${d.cyclejs}-style dataflow built into `std.modules.all`.
 

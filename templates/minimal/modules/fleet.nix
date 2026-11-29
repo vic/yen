@@ -27,13 +27,15 @@ in
     nixos =
       { host, ... }:
       {
+        # Import your generated hardware file here (or use `std.kits.host-files`):
+        # imports = [ ./_hardware/${host.name}.nix ];
         networking.hostName = host.name;
         system.stateVersion = "25.05";
       };
   };
 
-  yen.aspects.alice-home = {
-    at = yen.user.alice;
+  yen.aspects.user-accounts = {
+    at = yen.kinds.user;
     nixos =
       { user, ... }:
       {

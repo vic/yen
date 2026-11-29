@@ -49,6 +49,19 @@ let
       )
     ) tree.instData;
 
+  modSinkList =
+    sinkVals:
+    b.concatLists (
+      map (sn: if b.isList (sinkVals.${sn} or null) then sinkVals.${sn} else [ ]) [
+        "nixos"
+        "darwin"
+        "hm"
+        "home"
+        "wsl"
+        "droid"
+      ]
+    );
+
   # Build `targets.<kind>.<name>.module` for incremental adoption / Clan / VM test reuse!
   buildTargets =
     decl: tree: routed:
@@ -62,9 +75,10 @@ let
             kd:
             (sinkVals: {
               inherit (scObj) id;
+              scopes = map (s: s.id) scList;
               sinks = sinkVals;
               module = {
-                imports = (sinkVals.nixos or [ ]) ++ (sinkVals.darwin or [ ]) ++ (sinkVals.home or [ ]);
+                imports = modSinkList sinkVals;
               };
             })
               (h.genAttrs (h.names (kd.sinks or { })) (sn: (routed.memo.${sn}.${scObj.id}.value or null)))

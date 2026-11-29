@@ -56,6 +56,8 @@ let
     inherit (t) listOf;
     #: yen.types.attrsOf :: Type -> Type -- attrset whose values all satisfy the inner type
     inherit (t) attrsOf;
+    #: yen.types.record :: Attrs -> Type -- structured typed record with field validation, defaults, and secret redaction
+    inherit (t) record;
     #: yen.types.derive :: Type -> (inst -> a) -> Type -- field with derived default from instance
     inherit (t) derive;
     #: yen.types.combine :: Reducer -> Type -> Type -- field override combine strategy for per-parent overrides

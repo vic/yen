@@ -38,11 +38,11 @@ in
       explain-tracks-web-edge = (res.explain "web-edge" "host:web").active;
     };
     body = ''
-      When a custom NixOS repo reaches ten hosts, two questions eat hours of debugging:
-      - *"Why did `web` get this firewall rule or service?"*
-      - *"What else breaks if I change `pg`, and in what order should CI deploy these hosts?"*
+      As a fleet grows, two practical questions come up before every rollout:
+      - *"Why did `web` receive this firewall rule or service?"*
+      - *"Which hosts depend on `pg`, and in what parallel order should CI deploy them?"*
 
-      Yen answers both right from your terminal using `.#yen` inspection attributes and named queries under `yen.queries`.
+      Yen answers both directly from your terminal using `.#yen` inspection attributes and named queries under `yen.queries`.
 
       ## 1. Model host dependencies once
 

@@ -1,4 +1,4 @@
-# Start: Five verified starter templates including the full minimal flake and fleet module.
+# Start: Six verified starter templates including `minimal` and the semantic multi-file `fleet` template.
 {
   yen,
   yenPkg,
@@ -38,7 +38,7 @@ in
     section = yen.section.start;
     target = "docs/templates.md";
     order = 50;
-    summary = "Five ready-to-run starter templates tested continuously in CI.";
+    summary = "Six ready-to-run starter templates tested continuously in CI.";
     checks = {
       noflake-ok = noflakeRes.ok && noflakeRes.out.ports.box == [ 22 ];
       homelab-ok =
@@ -68,12 +68,17 @@ in
         [
           [
             "`minimal` (`default`)"
-            "A NixOS machine with embedded Home Manager using `yen` and `std`"
+            "Smallest single-host NixOS and embedded Home Manager flake"
             "`sudo nixos-rebuild switch --flake .#laptop`"
           ]
           [
+            "`fleet`"
+            "Semantic multi-file NixOS and Home Manager fleet with user pools and separated `access.nix` Datalog rules"
+            "`sudo nixos-rebuild switch --flake .#office`"
+          ]
+          [
             "`noflake`"
-            "Plain Nix (`import` / `default.nix`) without flakes"
+            "Plain Nix (`default.nix`) without flakes"
             "`nix eval --json -f default.nix ok`"
           ]
           [
@@ -83,12 +88,12 @@ in
           ]
           [
             "`kits-homelab`"
-            "Multi-host `homelab` and `postgres` kits with a fleet rule"
+            "Multi-host `homelab` and `postgres` kits with separated `rules.nix` invariant"
             "`nix eval --json .#firewall`"
           ]
           [
             "`non-nixos`"
-            "Kubernetes/service manifests with a production replica rule"
+            "Kubernetes/service manifests with a production replica invariant"
             "`nix eval --json .#manifests`"
           ]
         ]
@@ -96,17 +101,19 @@ in
 
       ## Inside the `minimal` template
 
-      Here is the complete `minimal` starter so you can see how little wiring a real NixOS + Home Manager flake needs.
+      Here is the complete `minimal` starter so you can see how concise a working NixOS and Home Manager flake stays:
 
       ${d.file (rootDir + "/templates/minimal/flake.nix") "flake.nix"}
 
       ${d.file (rootDir + "/templates/minimal/modules/fleet.nix") "modules/fleet.nix"}
 
+      For a multi-file layout organized by semantic concern (`users.nix`, `hosts.nix`, `access.nix`, `tools.nix`, `outputs.nix`), run `nix flake init -t github:vic/yen#fleet`.
+
       And if you are generating non-NixOS manifests with the `non-nixos` template, `nix eval --json .#manifests` outputs:
 
       ${d.output "nix eval .#manifests" nonNixosRes.out.manifests}
 
-      Next, learn how to replace fragile string tags with checked references in [Typed Inventory & Ref Enums](/model/kinds-and-extends/).
+      Next, see how checked references model hardware and machines in [Typed Inventory & Ref Enums](/model/kinds-and-extends/).
     '';
   };
 }

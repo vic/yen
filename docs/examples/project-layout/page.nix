@@ -39,8 +39,7 @@ in
       same-output = byEval.out == builtins.removeAttrs byFlake [ "yen" ] && byFlake.yen.ok;
     };
     body = ''
-      Most custom NixOS repos accumulate fragile `imports = [ ... ]` lists or pull in a third-party directory loader like `import-tree`.
-      Yen walks any directory you pass to `yen.mkFlake` or `yen.eval` automatically in sorted order.
+      Pass any directory path to `yen.mkFlake` or `yen.eval`, and Yen loads every `*.nix` file recursively in sorted order — no manual `imports = [ ... ]` list or extra loader needed.
       Any file or folder starting with `_` is ignored, making `_hardware/` or `_notes.nix` easy to keep beside your modules.
 
       <FileTree>

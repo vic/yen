@@ -225,7 +225,7 @@ let
     })
       (readSink from sinks);
 
-  # Collect `persist` resource sink into real `environment.persistence` module!
+  # Collect `persist` resource sink (plain path strings or `{ directories?; files?; }`) into `environment.persistence`!
   persistModule =
     {
       from,
@@ -237,34 +237,82 @@ let
     }:
     (entries: {
       environment.persistence.${root} = {
-        directories = b.concatMap (e: e.directories or [ ]) entries;
-        files = b.concatMap (e: e.files or [ ]) entries;
+        directories = b.concatMap (e: if b.isString e then [ e ] else e.directories or [ ]) entries;
+        files = b.concatMap (e: if b.isString e then [ ] else e.files or [ ]) entries;
       };
     })
       (readSink from sinks);
 
-  # Collect `unfree` & `overlays` resource sinks into real `nixpkgs` config module!
+  # Collect `unfree`, `insecure`, and `overlays` into a `nixpkgs` module (safe with `home-manager.useGlobalPkgs`)!
   nixpkgsModule =
     {
       unfreeFrom ? null,
+      insecureFrom ? null,
       overlaysFrom ? null,
+      respectGlobalPkgs ? false,
     }:
     {
       sinks,
       ...
     }:
-    (allowed: ovs: {
-      nixpkgs =
-        (if ovs != [ ] then { overlays = ovs; } else { })
-        // (
-          if allowed != [ ] then
-            { config.allowUnfreePredicate = pkg: b.elem (pkg.pname or "") allowed; }
-          else
+    (
+      allowed: insecure: ovs:
+      (
+        body:
+        if !respectGlobalPkgs then
+          body
+        else
+          args@{
+            config ? { },
+            ...
+          }:
+          if
+            (config.submoduleSupport.enable or false) && (args.osConfig.home-manager.useGlobalPkgs or false)
+          then
             { }
-        );
-    })
+          else
+            body
+      )
+        {
+          nixpkgs =
+            (if ovs != [ ] then { overlays = ovs; } else { })
+            // (
+              if allowed != [ ] || insecure != [ ] then
+                {
+                  config =
+                    (
+                      if allowed != [ ] then
+                        { allowUnfreePredicate = pkg: b.elem (pkg.pname or pkg.name or "") allowed; }
+                      else
+                        { }
+                    )
+                    // (if insecure != [ ] then { permittedInsecurePackages = insecure; } else { });
+                }
+              else
+                { }
+            );
+        }
+    )
       (if unfreeFrom != null then readSink unfreeFrom sinks else [ ])
+      (if insecureFrom != null then readSink insecureFrom sinks else [ ])
       (if overlaysFrom != null then readSink overlaysFrom sinks else [ ]);
+
+  # Collect `caches` resource sink (`{ url; publicKey; }`) into `nix.settings`!
+  cachesModule =
+    {
+      from,
+    }:
+    {
+      sinks,
+      ...
+    }:
+    (entries: {
+      nix.settings = {
+        extra-substituters = b.concatMap (e: if e ? url then [ e.url ] else [ ]) entries;
+        extra-trusted-public-keys = b.concatMap (e: if e ? publicKey then [ e.publicKey ] else [ ]) entries;
+      };
+    })
+      (readSink from sinks);
 
   # Collect `flakeFile` sink for flake-file generation
   flakeFile =
@@ -315,6 +363,7 @@ in
     firewallModule
     persistModule
     nixpkgsModule
+    cachesModule
     flakeFile
     devshell
     ;

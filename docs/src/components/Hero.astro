@@ -1,8 +1,9 @@
 ---
 // Stigi-inspired split hero: claim and actions on the left,
-// interactive 10-tab editor window on the right showcasing minimalistic examples
+// interactive 12-tab editor window on the right showcasing minimalistic examples
 // of NixOS+HM, Datalog relations on `at`, reverse-ref joins, fleet invariants,
-// shared sinks, kits/assemblies, reusable libraries, k8s+tf, MCP agent staging, and Lean 4 proofs.
+// shared sinks, reactive `cycle` middleware, kits/assemblies, reusable libraries,
+// stored rollout waves, k8s+tf, MCP agent staging, and Lean 4 proof certificates.
 import Glyph, { type GlyphName } from './Glyph.astro';
 
 const { data } = Astro.locals.starlightRoute.entry;
@@ -34,14 +35,16 @@ const glyphs: Record<string, GlyphName> = {
 		}
 	</div>
 
-	<figure class="window" aria-label="Yen examples: NixOS and Home Manager, Datalog relations, fleet wiring, verification, shared sinks, kits, reusable libraries, Kubernetes and Terraform, MCP agent staging, and Lean 4 certificate checking">
+	<figure class="window" aria-label="Yen examples: NixOS and Home Manager, Datalog relations, fleet wiring, verification, shared sinks, reactive cycle middleware, kits, reusable libraries, rollout waves, Kubernetes and Terraform, MCP agent staging, and Lean 4 certificate checking">
 		<input type="radio" name="hero-tab" id="hero-tab-nixos" class="tab-input" checked />
 		<input type="radio" name="hero-tab" id="hero-tab-relations" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-fleet" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-verify" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-sinks" class="tab-input" />
+		<input type="radio" name="hero-tab" id="hero-tab-cycle" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-kits" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-library" class="tab-input" />
+		<input type="radio" name="hero-tab" id="hero-tab-waves" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-beyond" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-mcp" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-lean" class="tab-input" />
@@ -52,8 +55,10 @@ const glyphs: Record<string, GlyphName> = {
 			<label for="hero-tab-fleet" class="tab tab-fleet">fleet</label>
 			<label for="hero-tab-verify" class="tab tab-verify">verify</label>
 			<label for="hero-tab-sinks" class="tab tab-sinks">sinks</label>
+			<label for="hero-tab-cycle" class="tab tab-cycle">cycle</label>
 			<label for="hero-tab-kits" class="tab tab-kits">kits</label>
 			<label for="hero-tab-library" class="tab tab-library">library</label>
+			<label for="hero-tab-waves" class="tab tab-waves">waves</label>
 			<label for="hero-tab-beyond" class="tab tab-beyond">k8s+tf</label>
 			<label for="hero-tab-mcp" class="tab tab-mcp">agent</label>
 			<label for="hero-tab-lean" class="tab tab-lean">lean</label>
@@ -184,22 +189,43 @@ const glyphs: Record<string, GlyphName> = {
 				</div>
 			</div>
 
+			<div class="panel panel-cycle">
+				<pre class="code"><code><span class="cm"># Reuse a normal NixOS aspect inside a container without editing it</span>
+<span class="kw">yen.kinds.guest.intercept</span> = <span class="fn">cycle.compose</span> [
+  (<span class="fn">cycle.redirect</span> <span class="ty">yen.kinds.guest.sinks.nixos</span> <span class="ty">yen.kinds.host.sinks.containers</span>
+    (&#123; guest, ... &#125;: cfg: &#123; $&#123;guest.name&#125; = cfg; &#125;))
+  (<span class="fn">cycle.isolateSink</span> <span class="ty">yen.kinds.guest.sinks.firewall</span>
+    (_: rule: rule // &#123; tcp = map (p: p + <span class="fact">10000</span>) rule.tcp; &#125;))
+];</code></pre>
+				<div class="reply">
+					<pre><code><span class="prompt">$</span> nix eval .#containers.nas &amp;&amp; nix eval .#guestPorts
+<span class="ok">ok</span>  containers.nas.gitea.services.gitea.enable = <span class="fact">true</span>
+<span class="ok">ok</span>  guestPorts.gitea = [ <span class="fact">13000</span> ] (shifted +10000 cleanly)</code></pre>
+					<div class="reply-foot">
+						<span class="hint">Cycle.js middleware · redirect &amp; transform upstream sinks</span>
+						<a class="learn-more" href="/behavior/cycle-reactivity/">
+							Learn more <Glyph name="arrow" class="arrow" size="0.9rem" />
+						</a>
+					</div>
+				</div>
+			</div>
+
 			<div class="panel panel-kits">
-				<pre class="code"><code><span class="cm"># Wire multi-host kits into isolated assemblies with zero boilerplate</span>
+				<pre class="code"><code><span class="cm"># Wire generic multi-host kits into isolated assemblies</span>
 <span class="kw">yen.assemblies.home</span> = <span class="fn">yen.kits.homelab</span> &#123;
   hub.at  = <span class="fn">yen.host.nas</span>;
   node.at = <span class="fn">yen.host.worker</span>;
 &#125;;
 <span class="kw">yen.assemblies.app-db</span> = <span class="fn">yen.kits.postgres</span> &#123;
-  server = &#123; at = <span class="fn">yen.host.nas</span>; settings.database = <span class="fact">"app"</span>; &#125;;
+  server = &#123; at = <span class="fn">yen.host.nas</span>; settings = &#123; databases = [<span class="fact">"app"</span>]; openFirewall = <span class="fact">true</span>; &#125;; &#125;;
   client.at = <span class="fn">yen.host.worker</span>;
 &#125;;</code></pre>
 				<div class="reply">
 					<pre><code><span class="prompt">$</span> nix eval .#yen.ok &amp;&amp; sudo nixos-rebuild switch --flake .#nas
-<span class="ok">ok</span>  nas: ports [ <span class="fact">22</span> <span class="fact">5432</span> <span class="fact">9090</span> <span class="fact">9100</span> <span class="fact">51820</span> ] · persist /var/lib/postgresql
-<span class="ok">ok</span>  worker: sshd + wireguard + node-exporter + pg client</code></pre>
+<span class="ok">ok</span>  nas: sshd + borg + prometheus + postgres (port <span class="fact">5432</span>) · persist /var/lib/postgresql
+<span class="ok">ok</span>  worker: sshd + borg client + node-exporter + pg peer exports</code></pre>
 					<div class="reply-foot">
-						<span class="hint">composable parts · assembly-isolated peers</span>
+						<span class="hint">generic unopinionated kits · composable parts</span>
 						<a class="learn-more" href="/std/kits-and-assemblies/">
 							Learn more <Glyph name="arrow" class="arrow" size="0.9rem" />
 						</a>
@@ -221,8 +247,28 @@ const glyphs: Record<string, GlyphName> = {
 <span class="ok">ok</span>  workstation: openssh port = <span class="fact">2222</span> · alice: cargo + zsh
 <span class="ok">ok</span>  bob: opted out of lib-shell-defaults (zero forks)</code></pre>
 					<div class="reply-foot">
-						<span class="hint">zero personal data in library · zero mkEnableOption glue</span>
+						<span class="hint">zero personal data in library · decoupled opt-in &amp; opt-out</span>
 						<a class="learn-more" href="/std/reusable-libraries/">
+							Learn more <Glyph name="arrow" class="arrow" size="0.9rem" />
+						</a>
+					</div>
+				</div>
+			</div>
+
+			<div class="panel panel-waves">
+				<pre class="code"><code><span class="cm"># Stored fleet query: compute parallel rollout waves from host deps</span>
+<span class="kw">yen.host.api.after</span> = [ <span class="fn">yen.host.pg</span> <span class="fn">yen.host.redis</span> ];
+<span class="kw">yen.host.web.after</span> = [ <span class="fn">yen.host.api</span> ];
+
+<span class="kw">yen.queries.deployWaves.answer</span> = &#123; result &#125;:
+  <span class="fn">yen.lib.graphs.waves</span> (<span class="fn">yen.lib.graphs.fromEdges</span> hostEdges);</code></pre>
+				<div class="reply">
+					<pre><code><span class="prompt">$</span> nix eval --json .#yen.ask.deployWaves --apply 'f: f &#123;&#125;'
+<span class="ok">ok</span>  [ [ <span class="fact">"pg"</span>, <span class="fact">"redis"</span> ], [ <span class="fact">"api"</span> ], [ <span class="fact">"web"</span> ] ]
+<span class="ok">ok</span>  0 dependency cycles · ready for CI or colmena</code></pre>
+					<div class="reply-foot">
+						<span class="hint">stored queries · impact blast-radius · explain proofs</span>
+						<a class="learn-more" href="/datalog/queries-and-graphs/">
 							Learn more <Glyph name="arrow" class="arrow" size="0.9rem" />
 						</a>
 					</div>
@@ -415,8 +461,8 @@ const glyphs: Record<string, GlyphName> = {
 		display: flex;
 		flex-wrap: nowrap;
 		align-items: center;
-		gap: 0.18rem;
-		padding: 0.48rem 0.65rem;
+		gap: 0.14rem;
+		padding: 0.48rem 0.6rem;
 		overflow-x: auto;
 		scrollbar-width: none;
 		border-bottom: 1px solid var(--sl-color-hairline);
@@ -429,13 +475,13 @@ const glyphs: Record<string, GlyphName> = {
 	.dots {
 		display: flex;
 		flex-shrink: 0;
-		gap: 0.3rem;
-		margin-right: 0.28rem;
+		gap: 0.28rem;
+		margin-right: 0.24rem;
 	}
 
 	.dots i {
-		width: 0.56rem;
-		height: 0.56rem;
+		width: 0.54rem;
+		height: 0.54rem;
 		border-radius: 50%;
 		background: var(--sl-color-gray-5);
 	}
@@ -461,10 +507,10 @@ const glyphs: Record<string, GlyphName> = {
 	.tab {
 		flex-shrink: 0;
 		white-space: nowrap;
-		padding: 0.18rem 0.42rem;
-		border-radius: 0.38rem;
+		padding: 0.16rem 0.36rem;
+		border-radius: 0.36rem;
 		font-family: var(--font-victor-mono);
-		font-size: 0.68rem;
+		font-size: 0.66rem;
 		color: var(--sl-color-gray-3);
 		cursor: pointer;
 		transition:
@@ -481,8 +527,10 @@ const glyphs: Record<string, GlyphName> = {
 	#hero-tab-fleet:checked ~ .bar .tab-fleet,
 	#hero-tab-verify:checked ~ .bar .tab-verify,
 	#hero-tab-sinks:checked ~ .bar .tab-sinks,
+	#hero-tab-cycle:checked ~ .bar .tab-cycle,
 	#hero-tab-kits:checked ~ .bar .tab-kits,
 	#hero-tab-library:checked ~ .bar .tab-library,
+	#hero-tab-waves:checked ~ .bar .tab-waves,
 	#hero-tab-beyond:checked ~ .bar .tab-beyond,
 	#hero-tab-mcp:checked ~ .bar .tab-mcp,
 	#hero-tab-lean:checked ~ .bar .tab-lean {
@@ -495,8 +543,10 @@ const glyphs: Record<string, GlyphName> = {
 	#hero-tab-fleet:focus-visible ~ .bar .tab-fleet,
 	#hero-tab-verify:focus-visible ~ .bar .tab-verify,
 	#hero-tab-sinks:focus-visible ~ .bar .tab-sinks,
+	#hero-tab-cycle:focus-visible ~ .bar .tab-cycle,
 	#hero-tab-kits:focus-visible ~ .bar .tab-kits,
 	#hero-tab-library:focus-visible ~ .bar .tab-library,
+	#hero-tab-waves:focus-visible ~ .bar .tab-waves,
 	#hero-tab-beyond:focus-visible ~ .bar .tab-beyond,
 	#hero-tab-mcp:focus-visible ~ .bar .tab-mcp,
 	#hero-tab-lean:focus-visible ~ .bar .tab-lean {
@@ -521,8 +571,10 @@ const glyphs: Record<string, GlyphName> = {
 	#hero-tab-fleet:checked ~ .panels .panel-fleet,
 	#hero-tab-verify:checked ~ .panels .panel-verify,
 	#hero-tab-sinks:checked ~ .panels .panel-sinks,
+	#hero-tab-cycle:checked ~ .panels .panel-cycle,
 	#hero-tab-kits:checked ~ .panels .panel-kits,
 	#hero-tab-library:checked ~ .panels .panel-library,
+	#hero-tab-waves:checked ~ .panels .panel-waves,
 	#hero-tab-beyond:checked ~ .panels .panel-beyond,
 	#hero-tab-mcp:checked ~ .panels .panel-mcp,
 	#hero-tab-lean:checked ~ .panels .panel-lean {
@@ -540,6 +592,15 @@ const glyphs: Record<string, GlyphName> = {
 		color: var(--sl-color-white);
 		background: transparent;
 		border: 0;
+	}
+
+	/* Left-formatted code centered cleanly inside the editor window */
+	pre code {
+		display: block;
+		width: fit-content;
+		min-width: 0;
+		margin-inline: auto;
+		text-align: left;
 	}
 
 	.code {

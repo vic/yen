@@ -1,4 +1,4 @@
-# Std: Catalog of all 9 zero-dependency kits shipped in `std/kits/`.
+# Std: Catalog of all 11 generic, unopinionated kits shipped in `std/kits/`.
 {
   yen,
   yenPkg,
@@ -43,7 +43,7 @@ in
     section = yen.section.std;
     target = "docs/standard-kits.md";
     order = 50;
-    summary = "Drop 9 zero-dependency kits from `std` into any fleet: sshd, borg, postgres, wireguard, monitoring, remote-builders, disko, facter, and homelab.";
+    summary = "Compose 11 generic, zero-dependency kits from std without opinionated settings that conflict with your NixOS configuration.";
     checks = {
       eval-ok = res.ok;
       nas-scrapes-both-hosts =
@@ -52,69 +52,80 @@ in
         res.out.nixos.nas.services.postgresql.enable
         && b.elem "/var/lib/postgresql" res.out.persist.nas
         && b.elem 5432 res.out.ports.nas;
-      box-got-ssh-and-wg = b.elem 22 res.out.ports.box && b.elem 51820 res.out.ports.box;
+      firewall-stayed-opt-in-for-prometheus = !(b.elem 9090 res.out.ports.nas);
     };
     body = ''
-      The `std/` sub-flake ships 9 zero-dependency kits ready to drop into any fleet with `yen.assemblies`:
+      The `std/` sub-flake ships **11 generic, zero-dependency kits**.
+      Every kit follows strict user-safety rules: defaults use `lib.mkDefault`, firewall ports stay closed until you set `openFirewall = true`, and disk/key kits never hardcode device paths or synthesize placeholder keys.
 
       ${d.table
-        [ "Kit" "Roles" "What it wires automatically" ]
+        [ "Kit" "Roles" "What it wires" ]
         [
           [
             "`std.kits.sshd`"
             "`server`"
-            "Hardened OpenSSH daemon and TCP port `22`"
+            "Enables OpenSSH with optional port, custom `settings`, and opt-in `openFirewall`"
           ]
           [
             "`std.kits.borg`"
             "`server`, `client`"
-            "Borg backup repository on server and scheduled client jobs"
+            "BorgBackup repos and client jobs wired via peer exports (no forced SSH or surprise paths)"
           ]
           [
             "`std.kits.postgres`"
             "`server`, `client`"
-            "PostgreSQL service, `/var/lib/postgresql` persistence, port `5432`, and client connection exports"
+            "PostgreSQL service, peer exports (`host`, `port`, `databases`), persistence, and opt-in `openFirewall`"
           ]
           [
             "`std.kits.wireguard`"
             "`peer`"
-            "Full-mesh WireGuard peer lists and UDP port `51820`"
+            "Valid non-overlapping WireGuard peer mesh from typed per-peer `tunnelIp` and `publicKey` records (NAT-safe)"
           ]
           [
             "`std.kits.monitoring`"
             "`server`, `agent`"
-            "Prometheus server scraping every agent's IP:9100 automatically"
+            "Prometheus server scraping every agent's IP:port automatically with opt-in `openFirewall`"
           ]
           [
             "`std.kits.remote-builders`"
             "`builder`, `client`"
-            "Distributed Nix build machines wired from builder specs"
+            "Cross-platform Nix distributed builds (`nixos` builders, `os` clients for Linux and macOS)"
           ]
           [
             "`std.kits.disko`"
-            "`target`"
-            "Typed disk layouts (`single-ext4`, `btrfs-luks`, `zfs-mirror`) via checked refs"
+            "`machine`"
+            "Layout-agnostic Disko wiring importing each host's own disko file without imposing any disk layout"
           ]
           [
             "`std.kits.facter`"
-            "`target`"
-            "Per-host `nixos-facter` hardware report wiring"
+            "`machine`"
+            "Attaches per-host `nixos-facter` JSON report paths when present (optional `strict = true`)"
+          ]
+          [
+            "`std.kits.host-files`"
+            "`machine`"
+            "Auto-imports existing per-host Nix files (such as `hardware-configuration.nix`) from a directory"
+          ]
+          [
+            "`std.kits.dotfiles`"
+            "`user`"
+            "Validates declared `dots` paths at eval time and switches cleanly between store copies and live symlinks"
           ]
           [
             "`std.kits.homelab`"
             "`hub`, `node`"
-            "Bundle kit composing `sshd`, `borg`, `wireguard`, and `monitoring` via `parts`"
+            "Bundle kit composing `sshd`, `borg`, and `monitoring` via `parts`"
           ]
         ]
       }
 
-      ## Wiring a full homelab + Postgres in 20 lines
+      ## Wiring a homelab and PostgreSQL in 20 lines
 
-      Here two assemblies configure OpenSSH, a WireGuard mesh, Borg backups, Prometheus scraping, and PostgreSQL across `nas` and `box` — without repeating a single IP address or port number:
+      Here two assemblies wire OpenSSH, Borg backups, Prometheus scraping, and PostgreSQL across `nas` and `box`:
 
       ${d.file ./_files/homelab.nix "modules/homelab.nix"}
 
-      Notice Prometheus on `nas` automatically discovered both `198.51.100.10:9100` and `198.51.100.20:9100`, opened all required firewall ports, and registered `/var/lib/postgresql` and `/var/lib/prometheus2` in `persist`:
+      Prometheus on `nas` automatically discovers both `198.51.100.10:9100` and `198.51.100.20:9100`, persistence collects `/srv/borg`, `/var/lib/postgresql`, and `/var/lib/prometheus2`, and only explicitly opted-in firewall ports (`5432`) open:
 
       ${d.output "nix eval .#nixos.nas (Prometheus + Postgres) + .#ports + .#persist" {
         prometheusTargets = promTargets;

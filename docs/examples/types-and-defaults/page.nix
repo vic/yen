@@ -48,8 +48,7 @@ in
         hasCode "unknown-field" && b.any (e: b.elem "addr" (e.near or [ ])) bad.errors;
     };
     body = ''
-      NixOS `lib.types` checks one machine at a time, stops on the first error, and prints sensitive fields in plain text when you inspect them with `nix eval`.
-      Yen validates every host in your fleet in one pass, suggests close spellings for typos, and hashes `types.secret` values before exporting inventory or logs.
+      Yen validates every host in your fleet in one pass, collects all type errors and spelling suggestions together, and hashes `types.secret` values before exporting inventory JSON.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
@@ -97,6 +96,10 @@ in
           [
             "`types.listOf T` / `types.attrsOf T`"
             "Typed lists and attribute sets"
+          ]
+          [
+            "`types.record { field = T; }`"
+            "Structured typed records with field validation, defaults, and secret redaction (composable inside `listOf` / `attrsOf`)"
           ]
           [
             "`types.secret T`"

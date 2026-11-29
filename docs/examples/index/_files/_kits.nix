@@ -1,11 +1,11 @@
-# Verifies the `kits.nix` hero tab: reusable homelab + postgres kits wired across nas and worker.
+# Verifies the `kits` hero tab: generic homelab + postgres kits wired across nas and worker.
 { yen, ... }:
 let
   b = builtins;
 in
 {
-  yen.host.nas.addr = "192.0.2.10";
-  yen.host.worker.addr = "192.0.2.11";
+  yen.host.nas.addr = "198.51.100.10";
+  yen.host.worker.addr = "198.51.100.11";
 
   yen.assemblies.home = yen.kits.homelab {
     hub.at = yen.host.nas;
@@ -15,7 +15,10 @@ in
   yen.assemblies.app-db = yen.kits.postgres {
     server = {
       at = yen.host.nas;
-      settings.database = "app";
+      settings = {
+        databases = [ "app" ];
+        openFirewall = true;
+      };
     };
     client.at = yen.host.worker;
   };

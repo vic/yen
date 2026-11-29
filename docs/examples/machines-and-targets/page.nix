@@ -56,9 +56,8 @@ in
       prod-ha-enforced = !badCloud.ok && b.any (v: v.invariant == "prod-ha") badCloud.check.violations;
     };
     body = ''
-      Most setups fragment across separate repos: one flake for NixOS, another for `nix-darwin`, a third for Home Manager, and hand-edited YAML/HCL for Kubernetes and Terraform.
-
-      Because Yen core has zero NixOS dependencies, one typed inventory can emit **all** of them under the same whole-fleet checks.
+      With Yen, Linux servers, macOS laptops, standalone Home Manager profiles, Kubernetes manifests, and Terraform JSON can all live under one typed inventory and one set of whole-fleet checks.
+      Because Yen core has zero NixOS dependencies, every target emits cleanly from the same model.
 
       ## 1. NixOS, macOS, and standalone Home Manager (`std.modules.all`)
 

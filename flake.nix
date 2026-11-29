@@ -26,6 +26,10 @@
           path = ./templates/minimal;
           description = "Minimal Yen + std NixOS & Home Manager fleet";
         };
+        fleet = {
+          path = ./templates/fleet;
+          description = "Semantic multi-file NixOS & Home Manager fleet with user pools and separated Datalog access rules";
+        };
         noflake = {
           path = ./templates/noflake;
           description = "Pure-Nix Yen fleet without flakes";

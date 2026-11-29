@@ -1,23 +1,14 @@
 { yen, ... }:
 {
-  # Every host gets SSH and its hostname.
-  yen.aspects.base-ssh = {
-    at = yen.kinds.host;
+  # One feature configures NixOS, Home Manager, and unfree together.
+  yen.aspects.dev-laptop = {
+    at = yen.host.laptop;
     nixos =
       { host, ... }:
       {
         networking.hostName = host.name;
-        services.openssh.enable = true;
+        virtualisation.docker.enable = true;
       };
-  };
-
-  # One feature configures NixOS, Home Manager, and unfree together.
-  yen.aspects.workstation-dev = {
-    at = yen.kinds.host.where { workstation = true; };
-    nixos = {
-      hardware.bluetooth.enable = true;
-      virtualisation.docker.enable = true;
-    };
     on.user = {
       unfree = [ "vscode" ];
       hm = {

@@ -38,11 +38,7 @@ in
         && b.match ".*Never force-push main.*" files.".claude/CLAUDE.md".text != null;
     };
     body = ''
-      In a typical Nix config, every time you adopt a second tool that needs the same data, you end up duplicating definitions.
-      You configure MCP servers and coding rules for Claude Code, then copy the same list for Codex or Cursor.
-      Or you list your web services once for Caddy and a second time for Prometheus.
-
-      Yen removes that coupling by putting a **shared sink** in the middle:
+      When multiple tools consume the same configuration — such as MCP servers and coding rules shared between Claude Code and Codex, or service routes shared between Caddy and Prometheus — putting a **shared sink** in the middle keeps producers and consumers completely decoupled:
       - **Producers** (your feature modules) emit data once into a neutral sink (`aiMcp`, `aiRules`, `endpoints`, `backupJobs`).
       - **Consumers** (each tool adapter) read the reduced sink and render their own config format.
       - Adding a third tool never touches any feature module, and opting out of one tool (`drop = [ yen.aspects.codex-cli ]`) leaves the other untouched.

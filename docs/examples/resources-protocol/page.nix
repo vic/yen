@@ -50,12 +50,8 @@ in
         && res.out.secrets.box."app-key".path == "/run/secrets/app-key";
     };
     body = ''
-      Every NixOS user knows this friction:
-      - You enable VS Code in Home Manager, run `nixos-rebuild`, and hit an unfree package error until you ALSO whitelist `"vscode"` in your host's `nixpkgs.config.allowUnfreePredicate`.
-      - You add a service, then remember to edit three other files for `networking.firewall`, `environment.persistence`, and secrets.
-
-      `std.modules.resources` (included in `std.modules.all`) fixes this by putting shared resource sinks directly onto every machine and place.
-      Any feature — even a user-level Home Manager aspect — emits what it needs right where it lives, and Yen bubbles it up and checks for name clashes.
+      `std.modules.resources` (included in `std.modules.all`) puts shared resource sinks directly onto every machine, user, and place.
+      A Home Manager aspect can declare `"vscode"` in `unfree` right beside installing it, and a service aspect can declare its firewall port, `/persist` directory, and secret in the same file — Yen bubbles user needs upward and checks for duplicate names automatically.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 

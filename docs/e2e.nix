@@ -26,6 +26,20 @@ let
 
   laptopCfg = minimalRes.out.nixosConfigurations.laptop.config;
 
+  # 1b. Real `templates/fleet` NixOS + embedded Home Manager + separated Datalog `access.nix`!
+  fleetTemplateRes = yen.eval {
+    args = {
+      inputs = {
+        inherit nixpkgs home-manager;
+        yen-std = std;
+      };
+      inherit std;
+    };
+    modules = rootDir + "/templates/fleet/modules";
+  };
+  officeCfg = fleetTemplateRes.out.nixosConfigurations.office.config;
+  qaBoxCfg = fleetTemplateRes.out.nixosConfigurations.qa-box.config;
+
   # 2. Real NixOS partial arg-filling (`{ host, lib, config, ... }:`) + diamond `reduce.modules` dedup + standalone HM!
   richRes = yen.eval {
     args = {
@@ -59,7 +73,10 @@ let
           };
 
           yen.assemblies.ssh = yen.kits.sshd {
-            server.at = yen.host.work;
+            server = {
+              at = yen.host.work;
+              settings.openFirewall = true;
+            };
           };
 
           # Diamond aspect graph: both `branch-a` and `branch-b` use `shared-pkg`!
@@ -133,6 +150,15 @@ let
     minimal-nixos-hostname = laptopCfg.networking.hostName == "laptop";
     minimal-nixos-state-version = laptopCfg.system.stateVersion == "25.05";
     minimal-embedded-hm-user = laptopCfg.home-manager.users.alice.home.username == "alice";
+    fleet-template-ok =
+      fleetTemplateRes.ok
+      && officeCfg.users.users.alice.isNormalUser
+      && officeCfg.users.users.bob.isNormalUser
+      && officeCfg.users.users.carol.isNormalUser
+      && qaBoxCfg.users.users.alice.isNormalUser
+      && !(qaBoxCfg.users.users ? bob)
+      && !(qaBoxCfg.users.users ? carol)
+      && qaBoxCfg.home-manager.users.alice.programs.zsh.shellAliases.qa == "pytest";
     rich-fleet-ok = richRes.ok;
     partial-arg-filling-resolved-both-host-and-config =
       workCfg.networking.hostName == "work" && workCfg.environment.variables.YEN_HOST_MIRROR == "work";
@@ -140,7 +166,7 @@ let
     kit-sshd-and-firewall-wired-to-nixos =
       workCfg.services.openssh.enable && b.elem 22 workCfg.networking.firewall.allowedTCPPorts;
     home-wall-blocked-permit-root-leak =
-      (workCfg.services.openssh.settings.PermitRootLogin or "no") == "no";
+      (workCfg.services.openssh.settings.PermitRootLogin or "no") != "yes";
     standalone-hm-evaluated =
       standaloneHmCfg.home.username == "vic" && standaloneHmCfg.programs.git.enable;
   };

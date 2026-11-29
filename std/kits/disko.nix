@@ -1,38 +1,49 @@
-# Kit `disko`: real Disko declarative disk layout module on matched machines.
+# Kit `disko`: layout-agnostic Disko wiring — imports each host's own disko file without imposing any disk or filesystem layout.
 { types, ... }:
+let
+  b = builtins;
+in
 {
   yen.kits.disko.roles.machine = {
     settings = {
-      device = types.opt types.str "/dev/nvme0n1";
-      fsType = types.opt types.str "btrfs";
+      dir = types.maybe types.path;
+      file = types.maybe types.path;
+      diskoModule = types.maybe types.any;
+      strict = types.opt types.bool false;
     };
-    nixos = { settings, ... }: {
-      disko.devices.disk.main = {
-        inherit (settings) device;
-        type = "disk";
-        content = {
-          type = "gpt";
-          partitions = {
-            esp = {
-              size = "512M";
-              type = "EF00";
-              content = {
-                type = "filesystem";
-                format = "vfat";
-                mountpoint = "/boot";
-              };
-            };
-            root = {
-              size = "100%";
-              content = {
-                type = "filesystem";
-                format = settings.fsType;
-                mountpoint = "/";
-              };
-            };
-          };
-        };
-      };
-    };
+    errors =
+      { machine, settings, ... }:
+      (
+        target:
+        if settings.strict && (target == null || !(b.pathExists target)) then
+          "disko config for `${machine.name}` not found"
+        else
+          [ ]
+      )
+        (
+          if settings.file != null then
+            settings.file
+          else if settings.dir != null then
+            settings.dir + "/${machine.name}.nix"
+          else
+            null
+        );
+    nixos =
+      { machine, settings, ... }:
+      (
+        target:
+        (mods: if mods == [ ] then { } else { imports = mods; }) (
+          (if settings.diskoModule != null then [ settings.diskoModule ] else [ ])
+          ++ (if target != null && b.pathExists target then [ target ] else [ ])
+        )
+      )
+        (
+          if settings.file != null then
+            settings.file
+          else if settings.dir != null then
+            settings.dir + "/${machine.name}.nix"
+          else
+            null
+        );
   };
 }
