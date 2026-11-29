@@ -54,7 +54,7 @@
         nix = tryPkgs.nix.outPath;
         neovim = tryPkgs.neovim.outPath;
         tmux = tryPkgs.tmux.outPath;
-        templates = (import ./try { root = rootDir; }).template.shown;
+        inherit (import ./try { root = rootDir; }) start;
       };
 
       allGeneratedFiles = pureDocs.repoFiles // pureDocs.siteFiles // tryPins;

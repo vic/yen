@@ -1,4 +1,4 @@
-// "Try it": boot Linux in this tab, mount one docs page or starter template, and open it in Neovim with its evaluation running
+// "Try it": boot Linux in this tab, mount one docs page or starter template, and open it in Neovim next to a `nix repl` over its evaluation
 // Engine: unkernel (Linux as WebAssembly). Programs: nix and neovim closures from cache.nixos.org,
 // fetched lazily and verified. Yen sources, pages and templates come from this site (/try/*.json).
 import { createKernel, MemoryFs, checkSupport } from "https://cdn.jsdelivr.net/npm/unkernel@0.2.0-261128-df6d726/dist/web.mjs";
@@ -31,23 +31,23 @@ const fail = (m) => {
 const openIn = (tree) =>
   "fleet.nix" in tree ? "fleet.nix" : Object.keys(tree).sort().find((n) => typeof tree[n] === "string" && n.endsWith(".nix"));
 
-// What the drawer opens: a docs page or a starter template. Both evaluate to `{ yen = <fleet>; }`,
-// so the shell shows `yen.ok` and `yen.out`; a page adds its documented `checks`.
+// What the drawer opens: a docs page or a starter template. The right pane is one `nix repl` whose
+// scope (`yen`, `checks`, the `help` tour) comes from docs/try/default.nix `repl`. `:r` there
+// evaluates the files again after an edit on the left.
 // A name reaches a Nix string below, so only plain names are accepted.
 const kinds = {
   page: (name) => ({
     json: `pages/${name}.json`,
-    entry: "(import /yen/docs/try { root = /yen; }).page ./.",
+    entry: "(import /yen/docs/try { root = /yen; }).repl.page ./.",
     dir: (files) => (files._files ? "_files" : "."),
-    // a page without example files (`_files`) has only its checks
-    attrs: (files) => [...(files._files ? ["yen.ok", "yen.out"] : []), "checks"],
+    // the lines tmux types first come from the docs build (docs/try/default.nix `start`)
+    start: (pins) => pins.start.pages[name],
   }),
   template: (name) => ({
     json: `templates/${name}.json`,
-    entry: `{ yen = (import /yen/docs/try { root = /yen; }).template.eval { name = "${name}"; dir = ./.; }; }`,
+    entry: `(import /yen/docs/try { root = /yen; }).repl.template { name = "${name}"; dir = ./.; }`,
     dir: () => "modules",
-    // what to evaluate comes from the docs build (docs/try/default.nix `template.shown`)
-    attrs: (files, pins) => pins.templates[name],
+    start: (pins) => pins.start.templates[name],
   }),
 };
 const params = new URLSearchParams(location.search);
@@ -67,11 +67,6 @@ async function boot(name, subject) {
     ),
   );
   const work = new MemoryFs(files);
-  work.writeFile("/_try.nix", `${subject.entry}\n`);
-  work.writeFile(
-    "/_try.sh",
-    subject.attrs(files, pins).map((a) => `echo '$ nix eval --json -f _try.nix ${a}'\nnix eval --json -f _try.nix ${a}`).join("\n") + "\nexec sh\n",
-  );
 
   say("resolving nix, neovim and tmux");
   const infos = await closure([pins.nix, pins.neovim, pins.tmux]);
@@ -97,14 +92,18 @@ async function boot(name, subject) {
     worker: isolated,
     mounts: { "/nix/store": store, "/yen": { fs: yen, readOnly: true }, "/w": work },
   });
-  // tmux: Neovim with the file tree on the left, a shell on the right that evaluates first and then stays open.
-  // Each tmux argument is its own argv entry, so nothing here passes through a shell.
+  // tmux: Neovim with the file tree on the left, a `nix repl` on the right (a shell stays when it exits).
+  // Each tmux argument is its own argv entry; only the two pane commands pass through a shell.
   // the file tree (netrw) opens narrow on the example directory, the editor on its main file
   const dir = subject.dir(files);
   const tree = dir === "." ? files : files[dir];
   const nvim = `nvim --cmd 'let g:netrw_winsize = 20' --cmd 'let g:netrw_banner = 0' -c 'Lexplore ${dir}' -c 'wincmd l' -c 'edit ${dir}/${openIn(tree)}'`;
   const tmux = ["-f", "/dev/null", "new-session", "-s", "yen", nvim, ";", "set", "-g", "mouse", "on", ";", "set", "-g", "status", "off"];
-  const pty = await vm.spawn("tmux", [...tmux, ";", "split-window", "-h", "-l", "45%", "sh _try.sh"], {
+  // The pane turns terminal echo off and only then signals `repl`; tmux waits for it before it types
+  // the start lines, so they show once, at the REPL prompt, and not echoed above the banner.
+  const repl = `stty -echo; tmux wait-for -S repl; nix repl --expr '${subject.entry}'; stty echo; exec sh`;
+  const typed = subject.start(pins).flatMap((line) => [";", "send-keys", "-l", line, ";", "send-keys", "Enter"]);
+  const pty = await vm.spawn("tmux", [...tmux, ";", "split-window", "-h", "-l", "45%", repl, ";", "wait-for", "repl", ...typed], {
     cols: term.cols,
     rows: term.rows,
     cwd: "/w",
@@ -121,7 +120,7 @@ async function boot(name, subject) {
       NIX_CONFIG: "experimental-features = flakes nix-command\nbuild-users-group =\nstore = /tmp/store\nsubstitute = false\nsubstituters =",
     },
   });
-  say(`${name}: Neovim on the left, a shell on the right (click a pane to focus it)`);
+  say(`${name}: Neovim on the left, nix repl on the right (click a pane to focus it; :r reloads after :w)`);
   pty.output.pipeTo(new WritableStream({ write: (b) => term.write(b) }));
   term.onData((d) => pty.write(d));
   term.onResize(({ cols, rows }) => pty.resize(cols, rows));

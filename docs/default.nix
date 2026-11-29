@@ -43,6 +43,17 @@ let
     "try.templates-ok" =
       tryTemplates.names == b.attrNames (b.readDir ../templates)
       && b.all (name: (tryTemplates.eval { inherit name; }).ok) tryTemplates.names;
+    # the REPL tmux opens for every page and template: start lines that end in the tour, and a tour
+    # that evaluates (its examples come from the fleet)
+    "try.repl-start" =
+      b.attrNames try.start.pages == pageDirs
+      && b.attrNames try.start.templates == tryTemplates.names
+      && b.all (l: l != [ ] && b.elemAt l (b.length l - 1) == ":p help") (
+        b.attrValues try.start.pages ++ b.attrValues try.start.templates
+      );
+    "try.repl-tour" =
+      b.all (d: b.isString (try.repl.page (./examples + "/${d}")).help) pageDirs
+      && b.all (name: b.isString (try.repl.template { inherit name; }).help) tryTemplates.names;
   };
   failed = b.filter (k: !assertions.${k}) (b.attrNames assertions);
   total = b.length (b.attrNames assertions);
