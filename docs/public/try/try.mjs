@@ -84,8 +84,17 @@ async function boot(name, subject) {
   });
 
   say("booting");
+  // Same settings as trynix (site/js/unkernel.js): several CPUs on the SMP kernel, each in a worker,
+  // where the page is cross-origin isolated (/coi-sw.js); 2 GiB on a computer, 512 MiB on a touch
+  // screen; expedited RCU, so the extra CPUs do not slow the boot. Nix's GC marks in parallel.
+  const isolated = globalThis.crossOriginIsolated === true;
+  const touch = matchMedia("(pointer: coarse)").matches;
+  const cpus = isolated ? Math.max(1, Math.min(touch ? 2 : 4, Math.floor((navigator.hardwareConcurrency || 2) / 2))) : 1;
   const vm = await createKernel({
-    mem: 1024,
+    cmdline: "console=hvc0 rdinit=/init rcupdate.rcu_expedited=1",
+    memoryMiB: 2048,
+    cpus,
+    worker: isolated,
     mounts: { "/nix/store": store, "/yen": { fs: yen, readOnly: true }, "/w": work },
   });
   // tmux: Neovim with the file tree on the left, a shell on the right that evaluates first and then stays open.

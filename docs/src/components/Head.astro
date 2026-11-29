@@ -9,3 +9,17 @@ import DefaultHead from '@astrojs/starlight/components/Head.astro';
 <Font cssVariable="--font-jetbrains-mono" preload />
 
 <script src="./svg-zoom.js"/>
+
+<script is:inline>
+	// Cross-origin isolation through /coi-sw.js (GitHub Pages sets no headers). The first visit
+	// installs the worker and reloads once, so the page itself loads isolated; the "Try it" guest
+	// then runs on several CPUs. A browser without service workers or `credentialless` skips this.
+	if (!crossOriginIsolated && isSecureContext && 'serviceWorker' in navigator && 'credentialless' in HTMLIFrameElement.prototype) {
+		navigator.serviceWorker.register('/coi-sw.js').then(() => {
+			if (!navigator.serviceWorker.controller && !sessionStorage.getItem('coi-reloaded')) {
+				sessionStorage.setItem('coi-reloaded', '1');
+				navigator.serviceWorker.ready.then(() => location.reload());
+			}
+		});
+	}
+</script>
