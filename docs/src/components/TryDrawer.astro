@@ -1,0 +1,115 @@
+---
+// "Try it": a drawer that slides up from the bottom and runs this page's example in the browser
+// (/try/?page=<name>). Each open starts a fresh guest; closing the drawer stops it.
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
+// the page's example directory is named after its route's last segment (see TableOfContents.astro)
+const name = Astro.locals.starlightRoute.entry.id.split('/').pop();
+const hasExample = existsSync(join(process.cwd(), 'examples', name, 'page.nix')); // astro runs from docs/
+---
+
+{
+	hasExample && (
+		<div class="try" data-page={name}>
+			<button type="button" class="try-open">
+				Try it
+			</button>
+			<p class="try-hint">Edit this page's example in Neovim and run its checks, in your browser.</p>
+			<div class="try-drawer" role="dialog" aria-label="Try this example" hidden>
+				<div class="try-bar">
+					<span>
+						<code>{name}</code>: the VM runs in this tab; closing the drawer stops it
+					</span>
+					<button type="button" class="try-close" aria-label="Close and stop the VM">
+						✕
+					</button>
+				</div>
+			</div>
+		</div>
+	)
+}
+
+<script>
+	for (const root of document.querySelectorAll<HTMLElement>('.try')) {
+		const drawer = root.querySelector<HTMLElement>('.try-drawer')!;
+		// the sidebar is a containing block for `position: fixed`; the drawer must belong to the page body
+		document.body.append(drawer);
+		const open = () => {
+			if (!drawer.hidden) return;
+			const frame = document.createElement('iframe');
+			frame.src = `/try/?page=${encodeURIComponent(root.dataset.page!)}`;
+			frame.title = 'Try this example';
+			drawer.append(frame);
+			drawer.hidden = false;
+			requestAnimationFrame(() => drawer.classList.add('try-shown'));
+			frame.focus();
+		};
+		// removing the iframe ends its guest
+		const close = () => {
+			drawer.classList.remove('try-shown');
+			drawer.querySelector('iframe')?.remove();
+			drawer.hidden = true;
+		};
+		// no Escape shortcut: Neovim in the drawer needs that key
+		root.querySelector('.try-open')!.addEventListener('click', open);
+		drawer.querySelector('.try-close')!.addEventListener('click', close);
+	}
+</script>
+
+<style>
+	.try {
+		margin: 1rem;
+		max-width: 16em;
+	}
+	.try-open {
+		width: 100%;
+		padding: 0.5rem 1rem;
+		border: 0;
+		border-radius: 0.5rem;
+		background: var(--sl-color-accent);
+		color: var(--sl-color-text-invert);
+		font-weight: 600;
+		cursor: pointer;
+	}
+	.try-hint {
+		margin-top: 0.5rem;
+		font-size: var(--sl-text-xs);
+		color: var(--sl-color-gray-3);
+	}
+	.try-drawer {
+		position: fixed;
+		inset: auto 0 0 0;
+		height: 70vh;
+		z-index: 1000;
+		display: flex;
+		flex-direction: column;
+		background: #11111b;
+		box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.5);
+		transform: translateY(100%);
+		transition: transform 0.25s ease-out;
+	}
+	.try-drawer.try-shown {
+		transform: translateY(0);
+	}
+	.try-bar {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		padding: 0.25rem 0.75rem;
+		font-size: var(--sl-text-xs);
+		color: #cdd6f4;
+	}
+	.try-close {
+		border: 0;
+		background: none;
+		color: inherit;
+		cursor: pointer;
+		font-size: 1rem;
+	}
+	.try-drawer :global(iframe) {
+		flex: 1;
+		width: 100%;
+		border: 0;
+	}
+</style>

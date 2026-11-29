@@ -18,7 +18,31 @@ let
     ];
   };
 
-  assertions = fleet.out.assertions or { };
+  fleetAssertions = fleet.out.assertions or { };
+
+  # The "Try it" drawer evaluates one page through ./try.nix; it must see the same checks as the fleet.
+  pageDirs = b.attrNames (b.readDir ./examples);
+  tryChecks =
+    dir:
+    (import ./try.nix {
+      root = ./..;
+      pageDir = ./examples + "/${dir}";
+    }).checks;
+  tryKeys = b.concatMap (d: map (k: "${d}.${k}") (b.attrNames (tryChecks d))) pageDirs;
+  isPageKey = k: b.any (d: b.substring 0 (b.stringLength d + 1) k == "${d}.") pageDirs;
+  tryValuePage = "args-and-flake-outputs";
+  tryValueChecks = tryChecks tryValuePage;
+
+  assertions = fleetAssertions // {
+    "try.page-check-names" =
+      b.all (k: fleetAssertions ? ${k}) tryKeys
+      && b.length tryKeys == b.length (b.filter isPageKey (b.attrNames fleetAssertions));
+    "try.page-check-values" =
+      tryValueChecks != { }
+      && b.all (k: tryValueChecks.${k} == fleetAssertions."${tryValuePage}.${k}") (
+        b.attrNames tryValueChecks
+      );
+  };
   failed = b.filter (k: !assertions.${k}) (b.attrNames assertions);
   total = b.length (b.attrNames assertions);
 in

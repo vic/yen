@@ -48,7 +48,14 @@
           }) systems
         );
 
-      allGeneratedFiles = pureDocs.repoFiles // pureDocs.siteFiles;
+      # The "Try it" guest is aarch64 (unkernel): it fetches these closures from cache.nixos.org.
+      tryPkgs = inputs.nixpkgs.legacyPackages.aarch64-linux;
+      tryPins."docs/public/try/pins.json" = b.toJSON {
+        nix = tryPkgs.nix.outPath;
+        neovim = tryPkgs.neovim.outPath;
+      };
+
+      allGeneratedFiles = pureDocs.repoFiles // pureDocs.siteFiles // tryPins;
 
       writeCmdFor = pkgs: path: content: ''
         mkdir -p "$(dirname ${pkgs.lib.escapeShellArg path})"
