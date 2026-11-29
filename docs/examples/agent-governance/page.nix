@@ -71,7 +71,7 @@ in
 
       ## 1. Define a permission grant with real refs
 
-      Notice `webGrant` uses checked references (`yen.host.web` and `yen.kinds.machine.sinks.firewall`).
+      Notice `webGrant` uses checked references (`yen.host.web` and the machine ${d.std.sinks.machine.firewall} sink).
       By default `allowLaws = false`, so an agent can never silently weaken or delete a `yen.invariants` rule either.
 
       ${d.file ./_files/base.nix "modules/base.nix"}

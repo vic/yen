@@ -42,7 +42,7 @@ in
       ## 1. Define a kit and bundle it with `parts`
 
       Here `backup` defines a `server` role (exporting its IP via `exports.repoHost`) and a `client` role (configuring a BorgBackup job from `peers.server.one`).
-      Then `managed-backup` composes `backup` and `std.kits.sshd` together using `parts` with zero glue code:
+      Then `managed-backup` composes `backup` and ${d.std.kits.sshd} together using `parts` with zero glue code:
 
       ${d.file ./_files/kit.nix "modules/kits/backup.nix"}
 

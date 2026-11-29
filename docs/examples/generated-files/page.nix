@@ -48,7 +48,7 @@ in
 
       ## Writing files and checking drift in CI
 
-      Expose a small writer app in `flake.nix` (or wire `std.lib.flakeFile` for `flake-file`) so one command updates every generated file and CI fails if anyone forgets to regenerate:
+      Expose a small writer app in `flake.nix` (or wire ${d.std.lib.flakeFile} for `flake-file`) so one command updates every generated file and CI fails if anyone forgets to regenerate:
 
       ${d.sh ''
         # Regenerate flake.nix, CI workflows, and fleet docs

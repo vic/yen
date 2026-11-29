@@ -61,7 +61,7 @@ in
 
       - **AI coding assistants**: share `aiMcp`, `aiSkills`, `aiAgents`, and `aiRules` across Claude Code, Codex, Antigravity, or OpenCode.
       - **Web & observability**: emit service routes once; let Caddy generate reverse proxies and Prometheus generate scrape targets from the same sink.
-      - **Security & persistence**: `std.modules.resources` uses this exact pattern for `unfree`, `firewall`, `persist`, and `secrets` (see [Bubbling `unfree`, Firewall, Secrets & Persist](/std/resources-protocol/)).
+      - **Security & persistence**: ${d.std.modules.resources} uses this exact pattern for `unfree`, `firewall`, `persist`, and `secrets` (see [Bubbling `unfree`, Firewall, Secrets & Persist](/std/resources-protocol/)).
 
       Next, see how Yen lets you mix fleet fields with `pkgs` and `config` without `specialArgs` in [Mixing Fleet Data with `pkgs` and `config`](/behavior/args-and-flake-outputs/).
     '';

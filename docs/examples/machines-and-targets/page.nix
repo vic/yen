@@ -59,16 +59,16 @@ in
       With Yen, Linux servers, macOS laptops, standalone Home Manager profiles, Kubernetes manifests, and Terraform JSON can all live under one typed inventory and one set of whole-fleet checks.
       Because Yen core has zero NixOS dependencies, every target emits cleanly from the same model.
 
-      ## 1. NixOS, macOS, and standalone Home Manager (`std.modules.all`)
+      ## 1. NixOS, macOS, and standalone Home Manager (${d.std.modules.all})
 
-      `std.modules.machines` gives you `host` (Linux), `mac` (macOS), `guest` (MicroVM/container), `user`, and walled standalone `home`.
+      ${d.std.modules.machines} gives you `host` (Linux), `mac` (macOS), `guest` (MicroVM/container), `user`, and walled standalone `home`.
       Shared settings emitted to `os` forward automatically to both `nixos` and `darwin`:
 
       ${d.file ./_files/machines.nix "modules/machines.nix"}
 
       ${d.output "nix eval .#nixos + .#darwin + .#home" res.out}
 
-      Wire those sinks to real flake outputs with `std.lib.nixos`, `std.lib.darwin`, and `std.lib.homeManager`, then activate with standard commands:
+      Wire those sinks to real flake outputs with ${d.std.lib.nixos}, ${d.std.lib.darwin}, and ${d.std.lib.homeManager}, then activate with standard commands:
 
       ${d.sh ''
         sudo nixos-rebuild switch --flake .#workstation
@@ -98,31 +98,33 @@ in
         [ "Builder" "Target output" ]
         [
           [
-            "`std.lib.nixos` / `std.lib.darwin`"
+            "${d.std.lib.nixos} / ${d.std.lib.darwin}"
             "`nixosConfigurations` and `darwinConfigurations`"
           ]
           [
-            "`std.lib.homeManager` / `std.lib.hmIntoHost`"
+            "${d.std.lib.homeManager} / ${d.std.lib.hmIntoHost}"
             "Standalone `homeConfigurations` or embedded `home-manager.users.<name>`"
           ]
           [
-            "`std.lib.microvmGuest`"
+            "${d.std.lib.microvmGuest}"
             "Embeds guest `nixos` modules into parent host `microvm.vms.<guest>`"
           ]
           [
-            "`std.lib.k8s` / `std.lib.terranix` / `std.lib.nvf`"
+            "${d.std.lib.k8s} / ${d.std.lib.terranix} / ${d.std.lib.nvf}"
             "Kubernetes (`nixidy`), Terraform (`terranix`), and Neovim (`nvf`)"
           ]
           [
-            "`std.lib.deployRs` / `std.lib.colmena`"
+            "${d.std.lib.deployRs} / ${d.std.lib.colmena}"
             "Remote fleet deployment nodes"
           ]
           [
-            "`std.lib.firewallModule` / `persistModule` / `nixpkgsModule`"
+            "${d.std.lib.firewallModule} / ${d.std.lib.persistModule} / ${d.std.lib.nixpkgsModule}"
             "Converts resource sinks into real NixOS modules"
           ]
         ]
       }
+
+      All builders and their arguments are listed in [Std Library Reference](/reference/std-lib-reference/).
 
       Next, see how user-level `unfree`, firewall ports, secrets, and persistence bubble automatically in [Bubbling `unfree`, Firewall, Secrets & Persist](/std/resources-protocol/).
     '';

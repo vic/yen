@@ -62,59 +62,59 @@ in
         [ "Kit" "Roles" "What it wires" ]
         [
           [
-            "`std.kits.sshd`"
+            "${d.std.kits.sshd}"
             "`server`"
             "Enables OpenSSH with optional port, custom `settings`, and opt-in `openFirewall`"
           ]
           [
-            "`std.kits.borg`"
+            "${d.std.kits.borg}"
             "`server`, `client`"
             "BorgBackup repos and client jobs wired via peer exports (no forced SSH or surprise paths)"
           ]
           [
-            "`std.kits.postgres`"
+            "${d.std.kits.postgres}"
             "`server`, `client`"
             "PostgreSQL service, peer exports (`host`, `port`, `databases`), persistence, and opt-in `openFirewall`"
           ]
           [
-            "`std.kits.wireguard`"
+            "${d.std.kits.wireguard}"
             "`peer`"
             "Valid non-overlapping WireGuard peer mesh from typed per-peer `tunnelIp` and `publicKey` records (NAT-safe)"
           ]
           [
-            "`std.kits.monitoring`"
+            "${d.std.kits.monitoring}"
             "`server`, `agent`"
             "Prometheus server scraping every agent's IP:port automatically with opt-in `openFirewall`"
           ]
           [
-            "`std.kits.remote-builders`"
+            "${d.std.kits.remote-builders}"
             "`builder`, `client`"
             "Cross-platform Nix distributed builds (`nixos` builders, `os` clients for Linux and macOS)"
           ]
           [
-            "`std.kits.disko`"
+            "${d.std.kits.disko}"
             "`machine`"
             "Layout-agnostic Disko wiring importing each host's own disko file without imposing any disk layout"
           ]
           [
-            "`std.kits.facter`"
+            "${d.std.kits.facter}"
             "`machine`"
             "Attaches per-host `nixos-facter` JSON report paths when present (optional `strict = true`)"
           ]
           [
-            "`std.kits.host-files`"
+            "${d.std.kits.host-files}"
             "`machine`"
             "Auto-imports existing per-host Nix files (such as `hardware-configuration.nix`) from a directory"
           ]
           [
-            "`std.kits.dotfiles`"
+            "${d.std.kits.dotfiles}"
             "`user`"
             "Validates declared `dots` paths at eval time and switches cleanly between store copies and live symlinks"
           ]
           [
-            "`std.kits.homelab`"
+            "${d.std.kits.homelab}"
             "`hub`, `node`"
-            "Bundle kit composing `sshd`, `borg`, and `monitoring` via `parts`"
+            "Bundle kit composing ${d.std.kits.sshd}, ${d.std.kits.borg}, and ${d.std.kits.monitoring} via `parts`"
           ]
         ]
       }
@@ -133,7 +133,9 @@ in
         inherit (res.out) ports persist;
       }}
 
-      With `std.lib.firewallModule`, `std.lib.persistModule`, and `std.lib.nixos` wired in `flake.nix`, deploy with `sudo nixos-rebuild switch --flake .#nas`.
+      With ${d.std.lib.firewallModule}, ${d.std.lib.persistModule}, and ${d.std.lib.nixos} wired in `flake.nix`, deploy with `sudo nixos-rebuild switch --flake .#nas`.
+
+      Every role, setting, default, and export of these kits is listed in [Std Kits Reference](/reference/std-kits-reference/).
 
       Next, see everyday NixOS fleet patterns in [Scaling Across Hardware & Form Factors](/recipes/nixos-hosts-and-roles/).
     '';

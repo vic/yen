@@ -98,7 +98,7 @@ in
           ]
           [
             "Duplicating `allowUnfreePredicate` in OS + HM"
-            "`std.modules.resources` bubbles `unfree`, `firewall`, `persist`, and `secrets` automatically"
+            "${d.std.modules.resources} bubbles `unfree`, `firewall`, `persist`, and `secrets` automatically"
           ]
           [
             "Copy-pasting MCP/skill configs across tools"

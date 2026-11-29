@@ -51,7 +51,7 @@ in
         [
           [
             "`den.schema.host`, `user`, `home`"
-            "`std.modules.machines` (included in `std.modules.all`)"
+            "${d.std.modules.machines} (included in ${d.std.modules.all})"
           ]
           [
             "`den.hosts.<sys>.<name>` / `den.homes`"
@@ -79,7 +79,7 @@ in
           ]
           [
             "Parametric batteries"
-            "`yen.kits.<name>` + `yen.assemblies.<name>` + `std.kits.*`"
+            "`yen.kits.<name>` + `yen.assemblies.<name>` + [`std.kits.*`](${d.src "std/kits/"})"
           ]
         ]
       }

@@ -37,11 +37,11 @@ in
     };
     body = ''
       Desktop configurations naturally flow in two directions:
-      - A **user** feature (like Docker or 1Password) can enable its matching daemon on the **host** (`nixos`) while configuring shell aliases in Home Manager.
+      - A **user** feature (like Docker or 1Password) can enable its matching daemon on the **host** (${d.std.sinks.machine.nixos}) while configuring shell aliases in Home Manager.
       - User features can read **host** facts downward (like hostname or Wayland flags).
-      - Meanwhile, a **standalone** `home-manager` profile (on macOS, WSL, or a shared server) stays cleanly isolated from OS-level `nixos` sinks.
+      - Meanwhile, a **standalone** `home-manager` profile (on macOS, WSL, or a shared server) stays cleanly isolated from OS-level ${d.std.sinks.machine.nixos} sinks.
 
-      Yen solves all three with ${d.cyclejs}-style dataflow built into `std.modules.all`.
+      Yen solves all three with ${d.cyclejs}-style dataflow built into ${d.std.modules.all}.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
@@ -49,7 +49,7 @@ in
       1. `publish-host-info` exposes host facts via `osConfig` so any child user or standalone home can read them.
       2. `user-docker` lives on `yen.user.alice`, yet enables `virtualisation.docker` upward on `laptop` and sets Alice's `d` alias in Home Manager together.
       3. `shell-env` runs on both embedded `user` and standalone `home` (`alice@laptop`), reading `osConfig.hostName` downward in both places.
-      4. `standalone-profile` tries to emit `PermitRootLogin = "yes"` onto `nixos`. Because `std.modules.machines` sets `wall = true` on `home`, Yen blocks that OS leak cleanly at the boundary.
+      4. `standalone-profile` tries to emit `PermitRootLogin = "yes"` onto ${d.std.sinks.machine.nixos}. Because ${d.std.modules.machines} sets `wall = true` on `home`, Yen blocks that OS leak cleanly at the boundary.
 
       ${d.file ./_files/aspects.nix "modules/aspects.nix"}
 

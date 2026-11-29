@@ -97,7 +97,7 @@ in
           ]
           [
             (tplLink "kits-homelab")
-            "Multi-host `homelab` and `postgres` kits with separated `rules.nix` invariant"
+            "Multi-host ${d.std.kits.homelab} and ${d.std.kits.postgres} kits with separated `rules.nix` invariant"
             "`nix eval --json .#firewall`"
             (runButton "kits-homelab")
           ]

@@ -40,7 +40,7 @@ in
     };
     body = ''
       Two common multi-host patterns stay concise and cycle-free in Yen:
-      1. **Guests inside hosts**: `std.modules.all` spawns every `guest` under its parent host (`on = yen.host.box1`), and `std.lib.microvmGuest` forwards guest `nixos` modules straight into `microvm.vms.<guest>.config`.
+      1. **Guests inside hosts**: ${d.std.modules.all} spawns every `guest` under its parent host (`on = yen.host.box1`), and ${d.std.lib.microvmGuest} forwards guest `nixos` modules straight into `microvm.vms.<guest>.config`.
       2. **Peer meshes**: `tree.select` reads every host's typed address directly without touching `nixosConfigurations`, avoiding cyclic imports.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}

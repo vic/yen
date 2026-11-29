@@ -38,7 +38,7 @@ in
     body = ''
       Desktop features almost always span the OS and the user session: GDM lives in NixOS, `dconf` lives in Home Manager, and your standalone `home-manager switch` profile still wants to know facts about the host it runs on (`osConfig`).
 
-      Because `std.modules.all` already defines `host`, `user`, `osConfig`, and walled `home`, you only write the feature itself:
+      Because ${d.std.modules.all} already defines `host`, `user`, `osConfig`, and walled `home`, you only write the feature itself:
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
@@ -48,7 +48,7 @@ in
 
       ${d.output "nix eval .#nixos + .#hm + .#home" res.out}
 
-      With `std.lib.nixos`, `std.lib.hmIntoHost`, and `std.lib.homeManager` wired in `flake.nix`, deploy the host and standalone profile independently:
+      With ${d.std.lib.nixos}, ${d.std.lib.hmIntoHost}, and ${d.std.lib.homeManager} wired in `flake.nix`, deploy the host and standalone profile independently:
 
       ${d.sh ''
         sudo nixos-rebuild switch --flake .#desk

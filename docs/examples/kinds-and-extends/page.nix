@@ -38,7 +38,7 @@ in
 
       ## Sharing fields across Linux and macOS (`extends`)
 
-      In `std.modules.all`, both `host` (NixOS) and `mac` (nix-darwin) inherit from `machine` via `extends = yen.kinds.machine;`.
+      In ${d.std.modules.all}, both `host` (NixOS) and `mac` (nix-darwin) inherit from `machine` via `extends = yen.kinds.machine;`.
       Adding one field to `machine` automatically gives every Linux host and MacBook that field.
 
       ${d.file ./_files/model.nix "modules/model.nix"}

@@ -52,7 +52,7 @@ in
     };
     body = ''
       Every output bucket in Yen — called a **sink** — declares an explicit combine rule (`reduce`).
-      `reduce.modules` deduplicates diamond imports cleanly via provenance keys, `reduce.keyed` catches duplicate names immediately, and `std.modules.all` ships `nixos`, `darwin`, `hm`, `firewall`, `unfree`, `persist`, `secrets`, and `services` ready to use.
+      `reduce.modules` deduplicates diamond imports cleanly via provenance keys, `reduce.keyed` catches duplicate names immediately, and ${d.std.modules.all} ships ${d.std.sinks.machine.nixos}, ${d.std.sinks.machine.darwin}, ${d.std.sinks.user.hm}, ${d.std.sinks.machine.firewall}, ${d.std.sinks.place.unfree}, ${d.std.sinks.machine.persist}, ${d.std.sinks.machine.secrets}, and ${d.std.sinks.machine.services} ready to use.
 
       ${d.file ./_files/fleet.nix "modules/sinks.nix"}
 
@@ -118,8 +118,8 @@ in
 
       ## Forwarding sinks (`into` and `intoParent`)
 
-      - **`into.<target>`**: turns a reduced sink into another sink on the same machine or on `root` (`out`). For example, `std.modules.machines` forwards `os` into both `nixos` and `darwin`.
-      - **`intoParent.<target>`**: forwards a child's sink up to its parent host (for example, embedding a user's `hm` sink into the host's `home-manager.users.<name>`).
+      - **`into.<target>`**: turns a reduced sink into another sink on the same machine or on `root` (`out`). For example, ${d.std.modules.machines} forwards ${d.std.sinks.machine.os} into both ${d.std.sinks.machine.nixos} and ${d.std.sinks.machine.darwin}.
+      - **`intoParent.<target>`**: forwards a child's sink up to its parent host (for example, embedding a user's ${d.std.sinks.user.hm} sink into the host's `home-manager.users.<name>`).
       - **`yen.lib.many [ a b ]`**: emit multiple items from one aspect; **`yen.lib.lit fn`**: emit a raw function without Yen pre-filling its arguments.
 
       Next, see how users request host services upward while standalone homes stay isolated in [Host ↔ User Wiring & Walled Homes](/behavior/bidirectional-composition/).

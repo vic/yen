@@ -49,7 +49,7 @@ in
 
       ## A tiny first example
 
-      First, declare a user and a machine using `std.modules.all`:
+      First, declare a user and a machine using ${d.std.modules.all}:
 
       ${d.file ./_files/fleet.nix "modules/hosts.nix"}
 
@@ -67,7 +67,7 @@ in
 
       ${d.output "nix eval .#nixos + .#hm + .#unfree" res.out}
 
-      With `std.lib.nixos` wired in `flake.nix`, activate your laptop with `sudo nixos-rebuild switch --flake .#laptop`.
+      With ${d.std.lib.nixos} wired in `flake.nix`, activate your laptop with `sudo nixos-rebuild switch --flake .#laptop`.
 
       ## Four building blocks
 
@@ -76,7 +76,7 @@ in
         [
           [
             "**Kind & instance**"
-            "A typed record for a machine, user, or service (`std.modules.all` provides `host`, `mac`, `guest`, `user`, `home`)."
+            "A typed record for a machine, user, or service (${d.std.modules.all} provides `host`, `mac`, `guest`, `user`, `home`)."
             "`yen.host.laptop`, `yen.user.alice`"
           ]
           [

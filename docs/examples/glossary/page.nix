@@ -19,7 +19,7 @@ in
         [
           [
             "**Kind**"
-            "A typed record schema (`yen.kinds.host`, `yen.kinds.service`) declaring fields, sinks, and children. `std.modules.all` already defines `host`, `mac`, `guest`, `user`, and `home`. See [Typed Inventory & Ref Enums](/model/kinds-and-extends/)."
+            "A typed record schema (`yen.kinds.host`, `yen.kinds.service`) declaring fields, sinks, and children. ${d.std.modules.all} already defines `host`, `mac`, `guest`, `user`, and `home`. See [Typed Inventory & Ref Enums](/model/kinds-and-extends/)."
           ]
           [
             "**Data kind (ref enum)**"

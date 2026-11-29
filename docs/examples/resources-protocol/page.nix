@@ -50,7 +50,7 @@ in
         && res.out.secrets.box."app-key".path == "/run/secrets/app-key";
     };
     body = ''
-      `std.modules.resources` (included in `std.modules.all`) puts shared resource sinks directly onto every machine, user, and place.
+      ${d.std.modules.resources} (included in ${d.std.modules.all}) puts shared resource sinks directly onto every machine, user, and place.
       A Home Manager aspect can declare `"vscode"` in `unfree` right beside installing it, and a service aspect can declare its firewall port, `/persist` directory, and secret in the same file — Yen bubbles user needs upward and checks for duplicate names automatically.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
@@ -74,7 +74,7 @@ in
         };
       ''}
 
-      ## Resource sinks included in `std.modules.all`
+      ## Resource sinks included in ${d.std.modules.all}
 
       ${d.table
         [ "Sink" "Combine rule" "What it collects" ]
@@ -82,7 +82,7 @@ in
           [
             "`unfree`, `insecure`"
             "`reduce.flat`"
-            "Package names whitelisted via `std.lib.nixpkgsModule`"
+            "Package names whitelisted via ${d.std.lib.nixpkgsModule}"
           ]
           [
             "`overlays`"
@@ -92,12 +92,12 @@ in
           [
             "`firewall`"
             "`reduce.list`"
-            "`{ tcp = [...]; udp = [...]; }` rules fed to `std.lib.firewallModule`"
+            "`{ tcp = [...]; udp = [...]; }` rules fed to ${d.std.lib.firewallModule}"
           ]
           [
             "`persist`, `cache`"
             "`reduce.list`"
-            "Impermanence directories and files fed to `std.lib.persistModule`"
+            "Impermanence directories and files fed to ${d.std.lib.persistModule}"
           ]
           [
             "`services`, `secrets`"
@@ -121,6 +121,8 @@ in
           ]
         ]
       }
+
+      Every std kind and sink is listed in [Std Kinds & Sinks Reference](/reference/std-kinds-reference/).
 
       Next, package multi-host services into reusable blueprints in [Building Composable Kits & Assemblies](/std/kits-and-assemblies/).
     '';

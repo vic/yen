@@ -53,7 +53,7 @@ in
 
       ## Three ways to attach children (`spawns`)
 
-      - **List on the parent** (default in `std.modules.machines`): `yen.host.laptop.users = [ yen.user.alice ];`.
+      - **List on the parent** (default in ${d.std.modules.machines}): `yen.host.laptop.users = [ yen.user.alice ];`.
       - **Selector on the child (`yen.lib.matching`)**: shown above — `alice` joins every `prod` host automatically when you add new servers.
       - **Back-pointer on the child (`yen.lib.pointing`)**: used by `guest` and standalone `home` (`yen.guest.api.on = yen.host.box;`) so each guest or home names the host it runs on.
       - **Nested kinds (`kinds.disk`)**: scoped strictly to their parent host (`yen.host.web.disk.data`), ideal for disks, network interfaces, or host-local services.

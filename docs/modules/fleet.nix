@@ -178,7 +178,7 @@ let
   numbered = fileLines: b.genList (n: n + 1) (b.length fileLines);
   bindsAt =
     indent: name: fileLines: n:
-    b.match "${indent}${name} =.*" (b.elemAt fileLines (n - 1)) != null;
+    b.match "${indent}([A-Za-z_.]+\\.)?${name} =.*" (b.elemAt fileLines (n - 1)) != null;
   defLine =
     name: pos:
     (
@@ -200,6 +200,32 @@ let
         inherit name;
       })
         (b.unsafeGetAttrPos name std.${group});
+  # The `yen.kinds` a std file writes. Its arguments are never forced: positions only.
+  fileKinds =
+    file:
+    ((f: f (b.mapAttrs (_: _: null) (b.functionArgs f))) (yenPkg.loader.self._meta.importFile file))
+    .yen.kinds or { };
+  stdFiles = b.filter b.isPath (b.attrValues std.modules ++ b.attrValues std.kits);
+  # A kind is declared where a line binds it (`yen.kinds.user = {`), not where a sink is added.
+  kindDefs =
+    file:
+    (
+      kinds:
+      b.filter
+        (d: bindsAt "[[:space:]]*" d.name (splitLines (b.readFile (rootDir + "/${d.file}"))) d.line)
+        (
+          map (
+            k:
+            (pos: {
+              file = relPath pos.file;
+              inherit (pos) line;
+              name = k;
+            })
+              (b.unsafeGetAttrPos k kinds)
+          ) (b.attrNames kinds)
+        )
+    )
+      (fileKinds file);
   # Every sink a std module or kit file declares, read from its attribute position.
   sinkDefs =
     file:
@@ -220,34 +246,39 @@ let
         }) (b.attrNames (kinds.${k}.sinks or { }))
       ) (b.attrNames kinds)
     )
-      ((f: f (b.mapAttrs (_: _: null) (b.functionArgs f))) (yenPkg.loader.self._meta.importFile file))
-      .yen.kinds or { };
+      (fileKinds file);
   stdDefs = {
+    kinds = b.listToAttrs (
+      map (d: {
+        inherit (d) name;
+        value = d;
+      }) (b.concatMap kindDefs stdFiles)
+    );
     kits = b.mapAttrs (stdDef "kits") std.kits;
     modules = b.mapAttrs (stdDef "modules") std.modules;
     lib = b.mapAttrs (stdDef "lib") std.lib;
-    sinks =
-      b.foldl'
-        (
-          acc: d:
-          acc
-          // {
-            ${d.kind} = (acc.${d.kind} or { }) // {
-              ${d.sink} = d.def;
-            };
-          }
-        )
-        { }
-        (b.concatMap sinkDefs (b.filter b.isPath (b.attrValues std.modules ++ b.attrValues std.kits)));
+    sinks = b.foldl' (
+      acc: d:
+      acc
+      // {
+        ${d.kind} = (acc.${d.kind} or { }) // {
+          ${d.sink} = d.def;
+        };
+      }
+    ) { } (b.concatMap sinkDefs stdFiles);
   };
-  defUrl = def: if def ? line then docsHelper.srcLine def.file def.line else docsHelper.src def.file;
+  defUrl =
+    def:
+    if def ? line then
+      docsHelper.srcLine def.file def.line
+    else
+      "https://github.com/vic/yen/blob/main/${def.file}";
   stdLinks = {
+    kinds = b.mapAttrs (n: def: "[`yen.kinds.${n}`](${defUrl def})") stdDefs.kinds;
     kits = b.mapAttrs (n: def: "[`std.kits.${n}`](${defUrl def})") stdDefs.kits;
     modules = b.mapAttrs (n: def: "[`std.modules.${n}`](${defUrl def})") stdDefs.modules;
     lib = b.mapAttrs (n: def: "[`std.lib.${n}`](${defUrl def})") stdDefs.lib;
-    sinks = b.mapAttrs (
-      k: b.mapAttrs (s: def: "[`yen.kinds.${k}.sinks.${s}`](${defUrl def})")
-    ) stdDefs.sinks;
+    sinks = b.mapAttrs (_: b.mapAttrs (s: def: "[`${s}`](${defUrl def})")) stdDefs.sinks;
   };
   allStdLinks =
     b.concatMap b.attrValues [
@@ -289,8 +320,11 @@ let
   docsHelper = {
     inherit mergeModules stdOut;
     # Markdown source links: `std.kits.<name>`, `std.modules.<name>`, `std.lib.<name>`,
-    # and `sinks.<kind>.<sink>` for every sink a std file declares.
+    # and `sinks.<kind>.<sink>` (link text: the sink name) for every sink a std file declares.
     std = stdLinks;
+    # Definition sites (`{ file; line?; name?; }`) behind `std`, plus `kinds` a std file declares.
+    inherit stdDefs;
+    stdUrl = defUrl;
     tupu = "[Tupu](https://github.com/vic/tupu)";
     cyclejs = "[Cycle.js](https://cycle.js.org)";
     tupuHtml = ''<a href="https://github.com/vic/tupu">Tupu</a>'';

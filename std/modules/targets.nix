@@ -12,6 +12,7 @@ let
     if b.isAttrs (scope.system or null) then scope.system.name else scope.system or "x86_64-linux";
 
   # Uniform OS/target builder: `{ from; builder; system ? sysName; pkgs ? null; extraArgs ? {}; }`
+  #: Build one OS configuration per scope from the modules of the `from` sink, at `<output>.<scope.name>`.
   mkSystem =
     {
       from,
@@ -37,9 +38,12 @@ let
       );
     };
 
+  #: Build `nixosConfigurations.<name>` from the `from` sink. Takes the `std.lib.mkSystem` arguments.
   nixos = args: mkSystem ({ output = "nixosConfigurations"; } // args);
+  #: Build `darwinConfigurations.<name>` from the `from` sink. Takes the `std.lib.mkSystem` arguments.
   darwin = args: mkSystem ({ output = "darwinConfigurations"; } // args);
 
+  #: Build standalone `homeConfigurations.<name>` from the `from` sink with a per-system `pkgs`.
   homeManager =
     {
       from,
@@ -65,6 +69,7 @@ let
     };
 
   # Embed user `home` sink modules into host NixOS/Darwin `home-manager.users.<user>`!
+  #: Import the modules of a user sink into `home-manager.users.<user>` of the host.
   hmIntoHost =
     {
       from,
@@ -79,6 +84,7 @@ let
     };
 
   # Embed guest `nixos` modules into parent host `microvm.vms.<guest>.config`!
+  #: Import the `nixos` modules of a guest into `microvm.vms.<guest>.config` of its parent host.
   microvmGuest =
     {
       from,
@@ -93,6 +99,7 @@ let
     };
 
   # Non-NixOS builders (Terranix, Kubernetes/nixidy, NVF/Nixvim) — zero NixOS leakage!
+  #: Build `terraformConfigurations.<name>` from the `from` sink with Terranix.
   terranix =
     {
       from,
@@ -113,6 +120,7 @@ let
       };
     };
 
+  #: Build `k8sConfigurations.<name>` from the `from` sink with a Kubernetes builder such as nixidy.
   k8s =
     {
       from,
@@ -133,6 +141,7 @@ let
       };
     };
 
+  #: Build a Neovim package at `<output>.<system>.<pkgName>` from the `from` sink with NVF or Nixvim.
   nvf =
     {
       from,
@@ -156,6 +165,7 @@ let
     };
 
   # Deployment builders (`deploy-rs`, `colmena`, `perSystem`, `flakeFile`, `devshell`)
+  #: Make `deploy.nodes` for deploy-rs from built `configurations`, with one `system` profile each.
   deployRs =
     {
       configurations,
@@ -174,6 +184,7 @@ let
       }) configurations;
     };
 
+  #: Make one colmena node per scope from the `from` sink, with `meta.nixpkgs` set.
   colmena =
     {
       from,
@@ -195,6 +206,7 @@ let
       };
     };
 
+  #: Map a list of systems (refs or names) to an attrset keyed by system name: `perSystem systems (name: sys: ...)`.
   perSystem =
     systems: fn:
     b.listToAttrs (
@@ -209,6 +221,7 @@ let
     );
 
   # Collect `firewall` resource sink into real NixOS `networking.firewall` module!
+  #: Collect `{ tcp; udp; }` rules from the `from` sink into `networking.firewall` ports.
   firewallModule =
     {
       from,
@@ -226,6 +239,7 @@ let
       (readSink from sinks);
 
   # Collect `persist` resource sink (plain path strings or `{ directories?; files?; }`) into `environment.persistence`!
+  #: Collect paths or `{ directories; files; }` from the `from` sink into `environment.persistence.<root>`.
   persistModule =
     {
       from,
@@ -244,6 +258,7 @@ let
       (readSink from sinks);
 
   # Collect `unfree`, `insecure`, and `overlays` into a `nixpkgs` module (safe with `home-manager.useGlobalPkgs`)!
+  #: Collect `unfree`, `insecure`, and `overlays` sinks into one `nixpkgs` module (safe with `home-manager.useGlobalPkgs`).
   nixpkgsModule =
     {
       unfreeFrom ? null,
@@ -298,6 +313,7 @@ let
       (if overlaysFrom != null then readSink overlaysFrom sinks else [ ]);
 
   # Collect `caches` resource sink (`{ url; publicKey; }`) into `nix.settings`!
+  #: Collect `{ url; publicKey; }` entries from the `from` sink into `nix.settings` substituters and keys.
   cachesModule =
     {
       from,
@@ -315,6 +331,7 @@ let
       (readSink from sinks);
 
   # Collect `flakeFile` sink for flake-file generation
+  #: Pass the entries of the `from` sink to `writer`, for flake-file generation.
   flakeFile =
     {
       from,
@@ -326,6 +343,7 @@ let
     }:
     writer (readSink from sinks);
 
+  #: Build `devShells.<system>.<name>` with `mkShell` from the modules of the `from` sink.
   devshell =
     {
       from,
