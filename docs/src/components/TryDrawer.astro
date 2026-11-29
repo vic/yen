@@ -9,13 +9,13 @@
 	<div class="try-bar">
 		<span class="dots">
 			<button type="button" class="try-close" aria-label="Close and stop the VM"></button>
-			<i></i>
-			<i></i>
+			<button type="button" class="try-min" aria-label="Minimize (the VM keeps running)" aria-pressed="false"></button>
+			<button type="button" class="try-max" aria-label="Restore the terminal"></button>
 		</span>
 		<code class="try-what"></code>
 		<span class="try-note">
-			Patience: This tab uses <a href="https://unkernel.dev" target="_blank" rel="noopener">unkernel</a> (WebAssembly).
-			to run cpp-Nix interpreter and its evaluation is slower than on real hw.
+			Patience: this tab runs the CppNix interpreter on <a href="https://unkernel.dev" target="_blank" rel="noopener">unkernel</a> (WebAssembly),
+			so evaluation feels slower than on real hardware.
 		</span>
 	</div>
 </div>
@@ -27,7 +27,17 @@
 	// a sidebar is a containing block for `position: fixed`: the drawer must belong to the page body
 	document.body.append(drawer);
 
+	const minButton = drawer.querySelector<HTMLButtonElement>('.try-min')!;
+	// Minimized, the drawer slides down until only its title bar shows. The iframe keeps its size,
+	// so the guest and its terminal keep running and do not resize.
+	const minimize = (on: boolean) => {
+		drawer.style.setProperty('--try-bar', `${drawer.querySelector<HTMLElement>('.try-bar')!.offsetHeight}px`);
+		drawer.classList.toggle('try-minimized', on);
+		minButton.setAttribute('aria-pressed', String(on));
+		if (!on) drawer.querySelector('iframe')?.focus();
+	};
 	const close = () => {
+		minimize(false);
 		drawer.classList.remove('try-shown');
 		drawer.querySelector('iframe')?.remove();
 		drawer.hidden = true;
@@ -45,6 +55,8 @@
 	};
 	// no Escape shortcut: Neovim in the drawer needs that key
 	drawer.querySelector('.try-close')!.addEventListener('click', close);
+	minButton.addEventListener('click', () => minimize(!drawer.classList.contains('try-minimized')));
+	drawer.querySelector('.try-max')!.addEventListener('click', () => minimize(false));
 	for (const button of document.querySelectorAll<HTMLElement>('[data-try]')) {
 		button.addEventListener('click', () => open(button.dataset.try!));
 	}
@@ -77,6 +89,10 @@
 	.try-drawer.try-shown {
 		transform: translateY(0);
 	}
+	/* only the title bar and its top border stay on screen, flush with the bottom edge (inset 1rem) */
+	.try-drawer.try-shown.try-minimized {
+		transform: translateY(calc(100% + 1rem - var(--try-bar, 2rem) - 1px));
+	}
 	.try-bar {
 		display: flex;
 		align-items: center;
@@ -91,27 +107,29 @@
 		flex-shrink: 0;
 		gap: 0.36rem;
 	}
-	.dots i,
-	.try-close {
+	.dots button {
 		width: 0.7rem;
 		height: 0.7rem;
 		padding: 0;
 		border: 0;
 		border-radius: 50%;
-	}
-	.try-close {
-		background: var(--sl-color-red);
 		cursor: pointer;
 	}
-	.try-close:hover,
-	.try-close:focus-visible {
-		outline: 2px solid color-mix(in srgb, var(--sl-color-red) 50%, transparent);
+	.try-close {
+		--dot: var(--sl-color-red);
 	}
-	.dots i:nth-child(2) {
-		background: var(--sl-color-orange);
+	.try-min {
+		--dot: var(--sl-color-orange);
 	}
-	.dots i:last-child {
-		background: var(--sl-color-green);
+	.try-max {
+		--dot: var(--sl-color-green);
+	}
+	.dots button {
+		background: var(--dot);
+	}
+	.dots button:hover,
+	.dots button:focus-visible {
+		outline: 2px solid color-mix(in srgb, var(--dot) 50%, transparent);
 	}
 	.try-what {
 		color: #cdd6f4;
