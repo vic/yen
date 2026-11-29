@@ -113,8 +113,10 @@ async function boot(name, subject) {
       HOME: "/tmp",
       TERM: "xterm-256color",
       TMUX_TMPDIR: "/tmp",
-      // Boehm GC starts with a larger heap so an eval runs fewer collections (half the guest memory)
-      GC_INITIAL_HEAP_SIZE: "1G",
+      // Boehm GC starts with a larger heap so an eval runs fewer collections. Half of the memory the
+      // guest really booted with (the SDK may fall back below memoryMiB): the rest is for the kernel,
+      // its page cache, tmux and Neovim. A heap as large as the guest fails ("failed to expand heap").
+      GC_INITIAL_HEAP_SIZE: `${Math.floor(vm.memoryMiB / 2)}M`,
       // no network in the guest: never look for substituters or refresh anything online
       NIX_CONFIG: "experimental-features = flakes nix-command\nbuild-users-group =\nstore = /tmp/store\nsubstitute = false\nsubstituters =",
     },
