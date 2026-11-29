@@ -68,8 +68,8 @@ async function boot(name, subject) {
   );
   const work = new MemoryFs(files);
 
-  say("resolving nix, neovim and tmux");
-  const infos = await closure([pins.nix, pins.neovim, pins.tmux]);
+  say("resolving nix, neovim, tmux and coreutils");
+  const infos = await closure([pins.nix, pins.neovim, pins.tmux, pins.coreutils]);
   let loaded = 0;
   const store = lazyStore(infos, {
     MemoryFs,
@@ -108,7 +108,7 @@ async function boot(name, subject) {
     rows: term.rows,
     cwd: "/w",
     env: {
-      PATH: `${pins.nix}/bin:${pins.neovim}/bin:${pins.tmux}/bin:/bin:/usr/bin`,
+      PATH: `${pins.nix}/bin:${pins.neovim}/bin:${pins.tmux}/bin:${pins.coreutils}/bin:/bin:/usr/bin`,
       HOME: "/tmp",
       TERM: "xterm-256color",
       TMUX_TMPDIR: "/tmp",

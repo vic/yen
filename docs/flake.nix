@@ -54,6 +54,8 @@
         nix = tryPkgs.nix.outPath;
         neovim = tryPkgs.neovim.outPath;
         tmux = tryPkgs.tmux.outPath;
+        # `stty` for the REPL pane (echo off while tmux types the start lines)
+        coreutils = tryPkgs.coreutils.outPath;
         inherit (import ./try { root = rootDir; }) start;
       };
 
