@@ -2,10 +2,6 @@
 
 > Compose NixOS, Home Manager, macOS, Kubernetes, and Terraform from one verified pure-Nix fleet.
 
-# Yen
-
-> Compose NixOS, Home Manager, macOS, Kubernetes, and Terraform from one verified pure-Nix fleet.
-
 **Yen** is a pure-Nix configuration and verification framework with zero external dependencies.
 Describe your machines, users, and services once as typed Nix data.
 Compose small self-contained feature modules for NixOS, Home Manager, macOS, Kubernetes, Terraform, or custom tools, and verify the whole fleet before building.
