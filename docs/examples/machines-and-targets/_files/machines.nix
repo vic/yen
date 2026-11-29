@@ -1,51 +1,56 @@
-{ yen, ... }:
 {
+  yen,
+  std,
+  ...
+}:
+{
+  imports = [ std.modules.all ];
+
   yen.user.alice.email = "alice@example.org";
 
   yen.host.workstation = {
     system = yen.system.x86_64-linux;
-    addr = "192.0.2.10";
+    addr = "198.51.100.10";
     users = [ yen.user.alice ];
   };
 
   yen.mac.book = {
     system = yen.system.aarch64-darwin;
+    addr = "198.51.100.20";
     users = [ yen.user.alice ];
   };
 
+  # Standalone walled Home Manager profile on `workstation`.
   yen.home."alice@workstation" = {
     user = yen.user.alice;
     on = yen.host.workstation;
-    system = yen.system.x86_64-linux;
   };
 
-  # Shared across BOTH NixOS `host` and Darwin `mac` via `extends = yen.kinds.machine`
+  # Shared across Linux (`host`) AND macOS (`mac`) via `os`.
   yen.aspects.common-os = {
     at = yen.kinds.machine;
-    os.time.timeZone = "UTC";
+    os =
+      { machine, ... }:
+      {
+        networking.hostName = machine.name;
+      };
   };
 
-  # Shared across embedded `user` and walled standalone `home`
-  yen.aspects.alice-hm = {
+  # Linux-only kernel option.
+  yen.aspects.linux-only = {
+    at = yen.kinds.host;
+    nixos.boot.loader.systemd-boot.enable = true;
+  };
+
+  # macOS-only Homebrew option.
+  yen.aspects.mac-only = {
+    at = yen.kinds.mac;
+    darwin.homebrew.enable = true;
+  };
+
+  # Standalone Home Manager profile (`wall = true` keeps OS sinks out).
+  yen.aspects.standalone-git = {
     at = yen.kinds.home;
     hm.programs.git.enable = true;
-    # Blocked cleanly at `home.wall` so it never leaks to `workstation`
-    nixos.services.openssh.enable = true;
   };
-
-  yen.kinds.host.sinks.nixos.into.out =
-    { host, nixos, ... }:
-    {
-      nixosCount.${host.name} = builtins.length nixos;
-    };
-  yen.kinds.mac.sinks.darwin.into.out =
-    { mac, darwin, ... }:
-    {
-      darwinCount.${mac.name} = builtins.length darwin;
-    };
-  yen.kinds.home.sinks.hm.into.out =
-    { home, hm, ... }:
-    {
-      homeCount.${home.name} = builtins.length hm;
-    };
 }

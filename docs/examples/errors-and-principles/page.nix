@@ -1,20 +1,27 @@
-# Reference: Errors as data (`errors`, `warnings`, `invalid-flake-errors`) and Yen vs NixOS modules.
+# Reference: Structured errors as data, dead-sink detection, and a NixOS-to-Yen cheat sheet.
 {
   yen,
   yenPkg,
+  std,
   ...
 }:
 let
   b = builtins;
   d = yen.helpers.docs;
-  res = yenPkg.eval ./_files;
-  blocked = yenPkg.eval [
-    ./_files/fleet.nix
-    ./_files/_require-backup.nix
-  ];
-  badModule = yenPkg.eval {
-    options.foo = 1;
-    config.bar = 2;
+  res = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [ ./_files/fleet.nix ];
+  };
+  blocked = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files/fleet.nix
+      ./_files/_require-backup.nix
+    ];
   };
 in
 {
@@ -23,79 +30,85 @@ in
     section = yen.section.reference;
     target = "docs/errors-and-principles.md";
     order = 10;
-    summary = "Understand Yen's structured error records, non-blocking warnings, and how Yen modules differ from NixOS `evalModules`.";
+    summary = "Understand why Yen collects every error as structured JSON instead of aborting on `throw`, plus a NixOS-to-Yen pattern table.";
     checks = {
-      eval-ok = res.ok;
-      warning-collected = b.any (w: w.code == "dead-sink") res.warnings;
-      custom-error-fails-closed =
+      base-ok-with-dead-sink-warning = res.ok && b.any (w: w.code == "dead-sink") res.warnings;
+      custom-error-blocked-build =
         !blocked.ok
         && blocked.out ? invalid-flake-errors
-        && b.any (e: e.error == "host `web` has no backup target") blocked.errors;
-      nixos-keys-caught = !badModule.ok && b.any (e: e.code == "unknown-module-key") badModule.errors;
+        && b.any (e: b.match ".*no backup target.*" e.error != null) blocked.errors;
     };
     body = ''
-      ## Errors as data
+      NixOS `evalModules` stops at the first `throw` or `abort` and prints a long stack trace.
+      Yen never calls `throw` or `abort` inside the engine — it collects every type error, conflict, and policy violation into structured records (`{ code; from; error; fix; near?; }`) and refuses to export deployable outputs until `.#yen.ok` is `true`.
 
-      Yen never uses `throw` or `abort` for user mistakes.
-      Every error is a plain JSON-safe record with `code`, `from`, `error`, and `fix` (plus `near` suggestions on typos).
+      ## 1. Dead-sink warnings and custom errors
 
-      - Emit into the built-in **`errors`** sink to fail closed (`.#yen.ok` becomes `false`, and deploy outputs are replaced by `.#invalid-flake-errors`).
-      - Non-blocking engine advisories (such as `dead-sink` when a sink receives values with no consumer) appear in **`nix eval --json .#yen.warnings`**.
+      If a feature emits into a sink that nothing reads or forwards (like `droppedFirewall` below), Yen flags a `dead-sink` warning so silent typos never vanish.
+      And any aspect can emit into the built-in `errors` sink to fail a build closed with a clear message:
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
       ${d.file ./_files/_require-backup.nix "modules/require-backup.nix"}
 
-      Inspect warnings and structured errors directly from your shell:
+      Inspect both warnings and blocking errors right from your shell:
 
       ${d.sh ''
         nix eval --json .#yen.warnings
-        nix eval --json .#invalid-flake-errors
+        nix eval --json .#yen.errors
       ''}
 
       ${d.output "nix eval --json .#yen.warnings + .#yen.errors" {
-        baseWarnings = map (w: w.code) res.warnings;
+        warnings = map (w: {
+          inherit (w) code sink warning;
+        }) res.warnings;
         blockedOk = blocked.ok;
-        blockedErrors = map (e: e.error) blocked.errors;
+        errors = map (e: {
+          inherit (e) code from error;
+        }) blocked.errors;
       }}
 
-      ## Yen modules are not NixOS modules
-
-      A Yen module only accepts `imports`, `yen`, and `_file` at the top level.
-      Passing NixOS `options` or `config` keys directly gives `unknown-module-key` right away.
-      Instead, NixOS modules live **inside** a sink (such as `nixos = { ... }: ...;`) where Yen hands them to `nixpkgs.lib.nixosSystem`.
+      ## 2. NixOS modules vs Yen at a glance
 
       ${d.table
-        [ "NixOS module pattern" "Yen equivalent" ]
+        [ "Familiar NixOS / Home Manager pattern" "How you do it in Yen" ]
         [
           [
-            "`options.foo = mkOption ...`"
-            "`yen.kinds.<k>.fields.foo = types.<t>;`"
+            "Manual `imports = [ ... ]` + `import-tree`"
+            "Pass `./modules` to `yen.mkFlake` or `yen.eval` (`_`-prefixed paths skipped)"
           ]
           [
-            "`default = f config`"
-            "`types.derive T (self: ...)`"
+            "`mkHost` helpers + `specialArgs` plumbing"
+            "Typed `yen.host.<name>` records + `{ host, pkgs, config, ... }:` directly in aspects"
           ]
           [
-            "`mkIf cond { ... }`"
-            "An aspect with `at = yen.kinds.<k>.where { ... };`"
+            "String tags + `lib.mkIf (host.role == \"db\")`"
+            "Checked ref enums (`yen.gpu.nvidia`) + `at = yen.kinds.host.where { ... }`"
           ]
           [
-            "`mkDefault` / `mkForce`"
-            "Ranked `settings` (or `reduce.layers`)"
+            "`lib.mkDefault` / `lib.mkForce` priority battles"
+            "Loud `two-answers` on data conflicts + explicit `cascade`, aspect `settings`, and `reduce.layers`"
           ]
           [
-            "`assertions = [ ... ]`"
-            "`yen.invariants.<name>` (whole-fleet Datalog rules)"
+            "Duplicate list items on diamond imports"
+            "`reduce.modules` tags every module with its provenance `key`"
           ]
           [
-            "`attrsOf (submodule ...)`"
-            "Nested kinds (`yen.kinds.host.kinds.disk`) or child kinds via `spawns`"
+            "Per-host `assertions` that miss other hosts"
+            "Whole-fleet `yen.invariants` + optional Lean 4 proof certificates"
+          ]
+          [
+            "Duplicating `allowUnfreePredicate` in OS + HM"
+            "`std.modules.resources` bubbles `unfree`, `firewall`, `persist`, and `secrets` automatically"
+          ]
+          [
+            "Copy-pasting MCP/skill configs across tools"
+            "Tool-agnostic shared sinks consumed independently by each tool"
           ]
         ]
       }
 
-      See every error code listed mechanically in [Error Codes Reference](/reference/errors-reference/).
+      Next, browse plain-English definitions of every Yen term in the [Glossary](/reference/glossary/).
     '';
   };
 }

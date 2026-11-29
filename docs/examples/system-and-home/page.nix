@@ -1,51 +1,61 @@
-# Recipes: One feature spanning NixOS + Home Manager, walled standalone homes, and `osConfig`.
+# Recipes: One feature spanning NixOS, embedded Home Manager, and walled standalone Home Manager via `std.modules.all`.
 {
   yen,
   yenPkg,
+  std,
   ...
 }:
 let
   d = yen.helpers.docs;
-  res = yenPkg.eval ./_files;
+  res = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files
+      d.stdOut
+    ];
+  };
 in
 {
   yen.page.system-and-home = {
-    title = "System, Users, Homes & `osConfig`";
+    title = "One Feature for NixOS, Embedded HM & Standalone HM";
     section = yen.section.recipes;
     target = "docs/system-and-home.md";
     order = 20;
-    summary = "Configure a NixOS system and its Home Manager users in one feature, and share `osConfig` with standalone homes.";
+    summary = "Configure GDM on NixOS, `dconf` for embedded users, and share `osConfig` with standalone `home-manager` profiles from one clean file.";
     checks = {
       eval-ok = res.ok;
-      desk-has-gdm = res.out.sys.desk == [ "gdm" ];
+      desk-has-gdm = res.out.nixos.desk.services.xserver.displayManager.gdm.enable;
       embedded-user-got-dconf-and-osconfig =
-        res.out.embeddedHm.desk.alice.dconf && res.out.embeddedHm.desk.alice.editorHost == "desk";
-      standalone-home-read-osconfig = res.out.standaloneHm."alice@desk".editorHost == "desk";
+        res.out.hm.desk.alice.dconf.enable
+        && res.out.hm.desk.alice.programs.neovim.enable
+        && res.out.hm.desk.alice.home.sessionVariables.EDITOR_HOST == "desk";
+      standalone-home-read-osconfig =
+        res.out.home."alice@desk".programs.neovim.enable
+        && res.out.home."alice@desk".home.sessionVariables.EDITOR_HOST == "desk";
     };
     body = ''
-      Desktop features often need one setting on the OS and another in Home Manager (for example, GDM on NixOS and `dconf` in the user's home).
-      At the same time, standalone `homeConfigurations` still want to know facts from the host they run on (`osConfig`).
+      Desktop features almost always span the OS and the user session: GDM lives in NixOS, `dconf` lives in Home Manager, and your standalone `home-manager switch` profile still wants to know facts about the host it runs on (`osConfig`).
+
+      Because `std.modules.all` already defines `host`, `user`, `osConfig`, and walled `home`, you only write the feature itself:
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
-      Notice how one `gnome` aspect uses `on.user` to activate `gnome-dconf` on child users.
-      At the same time, `editor` targets both `user` and `home` and reads `osConfig` from the parent host:
-
       ${d.file ./_files/features.nix "modules/features.nix"}
 
-      Inspect the system, embedded Home Manager, and standalone Home Manager outputs with `nix eval`:
+      Inspect all three outputs — NixOS (`desk`), embedded Home Manager (`desk.alice`), and standalone Home Manager (`alice@desk`):
 
-      ${d.output "nix eval .#sys + .#embeddedHm + .#standaloneHm" res.out}
+      ${d.output "nix eval .#nixos + .#hm + .#home" res.out}
 
-      With `std.modules.machines` and `std.lib`, deploy the NixOS system and standalone Home Manager separately:
+      With `std.lib.nixos`, `std.lib.hmIntoHost`, and `std.lib.homeManager` wired in `flake.nix`, deploy the host and standalone profile independently:
 
       ${d.sh ''
         sudo nixos-rebuild switch --flake .#desk
         home-manager switch --flake .#alice@desk
       ''}
 
-      `std.modules.machines` already declares `osConfig` on `place` and `wall = true` on `home`, so you get this pattern out of the box.
-      Next, see guests and cross-host meshes in [Guests Inside Hosts & Cross-Host Mesh](/recipes/guests-and-cross-host/).
+      Next, see how to run MicroVM guests inside hosts and build cross-host peer meshes without infinite recursion in [MicroVMs, Containers & Peer Meshes](/recipes/guests-and-cross-host/).
     '';
   };
 }

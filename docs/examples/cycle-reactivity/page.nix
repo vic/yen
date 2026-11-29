@@ -1,92 +1,101 @@
-# Behavior: Cycle.js reactive interception — redirect guest NixOS into containers and shift ports with `yen.cycle`.
+# Behavior: Practical `cycle` patterns — whole-fleet discovery and sink middleware (`wrap`, `redirect`, `isolateSink`).
 {
   yen,
   yenPkg,
+  std,
   ...
 }:
 let
+  b = builtins;
   d = yen.helpers.docs;
-  res = yenPkg.eval ./_files;
+  res = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files
+      (
+        { yen, ... }:
+        {
+          yen.kinds.guest.sinks.firewall.into.out =
+            { guest, firewall, ... }:
+            {
+              guestPorts.${guest.name} = b.concatMap (r: r.tcp or [ ]) firewall;
+            };
+        }
+      )
+    ];
+  };
 in
 {
   yen.page.cycle-reactivity = {
-    title = "Reactive Fixpoint & Interception";
+    title = "Reactive Fleet Patterns & Middleware (`cycle`)";
     section = yen.section.behavior;
     target = "docs/cycle-reactivity.md";
-    order = 30;
-    summary = "Reuse NixOS aspects inside containers with `cycle.redirect` and transform ports or tree queries with `yen.cycle`.";
+    order = 50;
+    summary = "Discover matching hosts across your fleet automatically, and redirect or transform upstream features without editing them.";
     checks = {
       eval-ok = res.ok;
-      guest-redirected-to-container = res.out.containers.srv.api.config.services.caddy.enable;
-      host-nixos-untouched = !(res.out ? nixos);
-      port-shifted = res.out.firewallPorts.srv == [ 9080 ];
+      iso-auto-exported = res.out.releaseImages."installer-iso" == "isoImage(installer)";
+      gitea-redirected-to-container = res.out.containers.nas.gitea.services.gitea.enable;
+      guest-port-shifted = res.out.guestPorts.gitea == [ 13000 ];
     };
     body = ''
-      In ${d.cyclejs}, components take read-only `sources` and return outgoing `sinks`, and middleware wraps either side cleanly.
-      Yen applies that exact idea to Nix configuration.
+      Most features only need plain aspects (`nixos = ...; hm = ...;`).
+      You reach for **`cycle`** when a feature needs one of two things plain modules cannot express cleanly:
 
-      Write an ordinary `nixos` aspect once.
-      Attach `cycle.redirect` on `yen.kinds.guest` so any `nixos` module inside a container lands under `containers.<guest>.config` on the host instead.
-      You can also wrap one aspect with `cycle.isolateSink` to shift ports (for example staging `+1000`) without copying the aspect.
+      1. **Inspecting the fleet or reduced sinks**: for example, scanning every host with `form = yen.form.iso` to export installer images automatically, or reading `aiMcp` to render tool configs.
+      2. **Wrapping upstream modules without editing them**: taking a regular `nixos` module and redirecting it into a container/MicroVM, shifting its ports for staging, or filtering out unwanted emissions.
+
+      This pattern comes from ${d.cyclejs}: a `cycle` function reads inputs (`tree` and reduced sinks) and returns sink outputs, and Yen solves dependencies lazily in one pass.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
+      Notice two practical patterns in `middleware.nix`:
+      - `export-isos` asks `tree` for every `iso` host and generates `out.releaseImages` automatically — add a new ISO host anywhere and its release package appears with zero edits to `flake.nix`.
+      - `yen.kinds.guest.intercept` takes `gitea-app` (written as a normal `nixos` + `firewall` feature) and redirects its `nixos` config into `nas`'s `containers.gitea` while shifting its TCP port `3000` to `13000`.
+
       ${d.file ./_files/middleware.nix "modules/middleware.nix"}
 
-      Inspect the redirected container config and shifted firewall port with `nix eval`:
+      Inspect the generated release image, container config, and shifted port:
 
-      ${d.sh ''
-        nix eval .#containers
-        nix eval .#firewallPorts
-      ''}
+      ${d.output "nix eval .#releaseImages + .#containers + .#guestPorts" res.out}
 
-      ${d.output "nix eval .#containers + .#firewallPorts" res.out}
+      ## Built-in middleware helpers (`yen.cycle.*`)
 
-      ## Querying sibling hosts via `tree.select`
-
-      When a `cycle` aspect needs facts from other hosts (such as `knownHosts` or WireGuard peers), declare the request under `tree`.
-      Then read the answer via `sources.tree.select`:
-
-      ${d.nix ''
-        cycle = { tree, ... }: {
-          tree = [ { instances = yen.kinds.host; } ];
-          knownHosts = map (h: h.name) (tree.select { instances = yen.kinds.host; });
-        };
-      ''}
-
-      ## Practical ${d.cyclejs} middleware (`yen.cycle`)
+      Attach middleware to any kind with `yen.kinds.<k>.intercept` (runs on every placement of that kind) or to a specific aspect with `yen.aspects.<a>.wrap`.
 
       ${d.table
-        [ "Combinator" "What config pattern it unlocks" ]
+        [ "Helper" "What it does" ]
         [
           [
             "`cycle.redirect fromSink toSink fn`"
-            "Reroute guest `nixos` modules into host `containers` or `microvms`"
+            "Moves emissions from one sink to another (e.g. `nixos` into `containers.<guest>`)"
           ]
           [
             "`cycle.isolateSink sinkRef fn`"
-            "Shift ports, namespace prefixes, or inject overrides on one aspect"
+            "Transforms every value emitted into a sink (e.g. shifting ports or prefixing paths)"
           ]
           [
             "`cycle.filterSink sinkRef pred`"
-            "Drop unwanted emissions from an untrusted or third-party aspect"
+            "Drops emissions that fail a predicate"
           ]
           [
-            "`cycle.interceptTree { onRequest?; onResponse?; }`"
-            "Scope a multi-tenant aspect so it only sees hosts in its own cluster"
+            "`cycle.isolateSource sinkRef fn`"
+            "Transforms an incoming sink value before a `cycle` component reads it"
           ]
           [
-            "`cycle.wall [ SinkRef ... ]` / `cycle.onBoundary`"
-            "Block OS settings from leaking out of standalone Home Manager subtrees"
+            "`cycle.wall [ sinkRefs ]`"
+            "Blocks upward emissions except the listed sinks"
           ]
           [
-            "`cycle.wrap` / `cycle.compose`"
-            "Build and chain your own source/sink middleware"
+            "`cycle.compose [ m1 m2 ]`"
+            "Chains multiple middlewares outer-to-inner"
           ]
         ]
       }
 
-      Next, see users and hosts talk in both directions in [Bidirectional Composition & Walls](/behavior/bidirectional-composition/).
+      Next, enforce whole-fleet rules and export portable proof certificates in [Whole-Fleet Rules & Lean 4 Proofs](/datalog/invariants-and-proofs/).
     '';
   };
 }

@@ -3,7 +3,7 @@ let
   b = builtins;
 in
 {
-  # Stored query runnable via `nix eval --json .#yen.ask.deployWaves --apply 'f: f {}'`
+  # Stored query runnable via: nix eval --json .#yen.ask.deployWaves --apply 'f: f {}'
   yen.queries.deployWaves.answer =
     { result }:
     (edges: yen.lib.graphs.waves (yen.lib.graphs.fromEdges edges)) (
@@ -11,12 +11,23 @@ in
         name:
         map (dep: {
           from = name;
-          to = dep.__inst.name;
-        }) result.data.service.${name}.after
-      ) (b.attrNames result.data.service)
+          to = dep.name;
+        }) result.data.host.${name}.after
+      ) (b.attrNames result.data.host)
     );
 
-  yen.queries.portsOf.answer =
-    { result, service }:
-    result.reduced.ports."service:${service.name}" or [ ];
+  # Check for circular host dependencies before CI ever runs.
+  yen.queries.dependencyCycles.answer =
+    { result }:
+    yen.lib.graphs.cycles (
+      yen.lib.graphs.fromEdges (
+        b.concatMap (
+          name:
+          map (dep: {
+            from = name;
+            to = dep.name;
+          }) result.data.host.${name}.after
+        ) (b.attrNames result.data.host)
+      )
+    );
 }

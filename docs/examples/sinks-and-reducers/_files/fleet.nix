@@ -1,41 +1,33 @@
 {
   yen,
-  types,
+  std,
   reduce,
   ...
 }:
+let
+  b = builtins;
+in
 {
-  yen.kinds.host = {
-    sinks = {
-      ports = {
-        reduce = reduce.set;
-        of = types.port;
-        into.out =
-          { host, ports, ... }:
-          {
-            ports.${host.name} = ports;
-          };
-      };
-      tuning = {
-        reduce = reduce.layers;
-        into.out =
-          { host, tuning, ... }:
-          {
-            tuning.${host.name} = tuning;
-          };
-      };
-      overlays = {
-        raw = true; # Pass functions verbatim instead of filling args
-        reduce = reduce.list;
-        into.out =
-          { host, overlays, ... }:
-          {
-            overlayCount.${host.name} = builtins.length overlays;
-          };
-      };
+  imports = [ std.modules.all ];
+
+  # Add two custom typed sinks onto standard `host`.
+  yen.kinds.host.sinks = {
+    # Keyed registry: two services claiming the same name fail closed (`key-conflict`).
+    endpoints = {
+      reduce = reduce.keyed (e: e.name);
+      into.out =
+        { host, endpoints, ... }:
+        if endpoints == { } then { } else { endpoints.${host.name} = endpoints; };
+    };
+    # Raw sink: functions are stored untouched (just like Nixpkgs overlays).
+    overlays = {
+      raw = true;
+      reduce = reduce.list;
+      into.out =
+        { host, overlays, ... }:
+        if overlays == [ ] then { } else { overlayCount.${host.name} = b.length overlays; };
     };
   };
 
-  yen.kinds.root.spawns.host = _: yen.host;
-  yen.host.web = { };
+  yen.host.web.addr = "198.51.100.20";
 }

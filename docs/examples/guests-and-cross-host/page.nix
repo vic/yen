@@ -1,52 +1,59 @@
-# Recipes: Guests inside hosts (`intoParent`) and cross-host mesh config via Tree Driver.
+# Recipes: MicroVM guests embedded in parent hosts (`std.lib.microvmGuest`) and cycle-free cross-host peer meshes.
 {
   yen,
   yenPkg,
+  std,
   ...
 }:
 let
   d = yen.helpers.docs;
-  res = yenPkg.eval ./_files;
+  res = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files
+      d.stdOut
+    ];
+  };
 in
 {
   yen.page.guests-and-cross-host = {
-    title = "Guests Inside Hosts & Cross-Host Mesh";
+    title = "MicroVMs, Containers & Peer Meshes";
     section = yen.section.recipes;
     target = "docs/guests-and-cross-host.md";
     order = 30;
-    summary = "Forward container/VM configs upward into their host and build cross-host peer tables without evaluation recursion.";
+    summary = "Embed MicroVM guests inside their parent host with `std.lib.microvmGuest` and generate full-mesh peer lists without NixOS infinite recursion.";
     checks = {
       eval-ok = res.ok;
-      box1-got-both-guests =
-        res.out.containers.box1.web == [ "nginx" ] && res.out.containers.box1.db == [ "postgres" ];
-      box1-knows-box2-only = res.out.mesh.box1 == { box2 = "192.0.2.11"; };
-      box2-knows-box1-only = res.out.mesh.box2 == { box1 = "192.0.2.10"; };
+      box1-embedded-both-microvms =
+        res.out.nixos.box1.microvm.vms.api.config.services.nginx.enable
+        && res.out.nixos.box1.microvm.vms.pg.config.services.postgresql.enable;
+      mesh-peers-exclude-self =
+        res.out.nixos.box1.networking.wireguard.interfaces.wg0.peers == [
+          { endpoint = "198.51.100.20:51820"; }
+        ]
+        &&
+          res.out.nixos.box2.networking.wireguard.interfaces.wg0.peers == [
+            { endpoint = "198.51.100.10:51820"; }
+          ];
     };
     body = ''
-      Two patterns come up in every multi-machine fleet.
-      One runs containers or microVMs inside a host.
-      The other builds peer lists (`knownHosts`, WireGuard peers, Syncthing IDs) from other hosts.
-      In Yen, both stay clean and recursion-free:
+      Two classic multi-host NixOS problems cause endless headaches:
+      1. **Guests inside hosts**: embedding MicroVMs or NixOS containers inside a parent host means passing config modules back and forth by hand.
+      2. **Peer meshes**: reading another host's IP from `nixosConfigurations` triggers infinite recursion unless you maintain a separate hand-written peer table.
 
-      - **Guests inside hosts:** a `guest` spawns under its `host` via `pointing` and forwards its `services` (or `nixos`) sink upward via `intoParent.containers`.
-      - **Cross-host facts:** a ${d.cyclejs} aspect requests `{ instances = yen.kinds.host; }` from the Tree Driver and filters out itself with `yen.lib.same`.
+      In Yen, `std.modules.all` spawns every `guest` under its parent host (`on = yen.host.box1`), `std.lib.microvmGuest` forwards guest `nixos` modules straight into `microvm.vms.<guest>.config`, and `tree.select` reads every host's typed data without touching `nixosConfigurations`:
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
       ${d.file ./_files/mesh.nix "modules/mesh.nix"}
 
-      Inspect the host containers and peer mesh map with `nix eval`:
+      Notice `box1` automatically embeds both MicroVMs AND pairs up with `box2` on WireGuard while excluding itself using `yen.lib.same`:
 
-      ${d.sh ''
-        nix eval .#containers
-        nix eval .#mesh
-      ''}
+      ${d.output "nix eval .#nixos" res.out.nixos}
 
-      ${d.output "nix eval .#containers + .#mesh" res.out}
-
-      With `std.lib.microvmGuest` and `std.lib.nixos` wired, one `sudo nixos-rebuild switch --flake .#box1` builds both `box1` and its guests.
-
-      Next, model encrypted secrets as typed data and share evaluated `pkgs` across hosts in [Secrets as Data & Shared `pkgs`](/recipes/secrets-and-shared-pkgs/).
+      Next, generate `flake.nix` inputs, GitHub Actions CI matrices, and fleet docs straight from your live fleet in [Self-Generating `flake.nix`, CI & Fleet Docs](/recipes/generated-files/).
     '';
   };
 }

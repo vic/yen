@@ -1,116 +1,123 @@
-# Model: Field types, defaults, derived fields, and recursive `types.secret` redaction on real Caddy config.
+# Model: Fleet-wide type validation, derived defaults, and secret redaction.
 {
   yen,
   yenPkg,
+  std,
   ...
 }:
 let
   b = builtins;
   d = yen.helpers.docs;
-  res = yenPkg.eval ./_files;
-  bad = yenPkg.eval [
-    ./_files/fleet.nix
-    ./_files/_bad.nix
-  ];
-  badCodes = map (e: e.code) bad.errors;
+  res = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files/fleet.nix
+      d.stdOut
+    ];
+  };
+  bad = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files/fleet.nix
+      ./_files/_bad.nix
+    ];
+  };
+  edgeHost = res.inventory.host.edge;
+  hasCode = code: b.any (e: e.code == code) bad.errors;
 in
 {
   yen.page.types-and-defaults = {
-    title = "Types, Defaults & Secrets";
+    title = "Validation, Defaults & Redacted Secrets";
     section = yen.section.model;
     target = "docs/types-and-defaults.md";
     order = 20;
-    summary = "Validate ports and host fields in one pass, derive FQDNs with `types.derive`, and redact tokens with `types.secret`.";
+    summary = "Catch typos and invalid ports across the whole fleet in one pass, derive defaults, and redact secrets automatically.";
     checks = {
       eval-ok = res.ok;
-      caddy-configured =
-        res.out.nixos.edge.services.caddy.enable
-        &&
-          res.out.nixos.edge.services.caddy.virtualHosts."edge.example.com".serverAliases
-          == [ "www.example.com" ]
-        && res.out.nixos.edge.networking.firewall.allowedTCPPorts == [ 443 ];
-      secret-redacted =
-        b.substring 0 7 res.data.host.edge.cloudflareToken == "sha256:"
-        && res.data.host.edge.cloudflareToken != "cf-live-api-token";
-      bad-caught-port-and-typo = b.elem "type-mismatch" badCodes && b.elem "unknown-field" badCodes;
+      derived-fqdn-used-in-caddy = res.out.nixos.edge.services.caddy.virtualHosts ? "edge.example.com";
+      port-defaulted-to-443 = res.out.nixos.edge.networking.firewall.allowedTCPPorts == [ 443 ];
+      secret-is-redacted-in-inventory =
+        b.match "sha256:[0-9a-f]{64}" edgeHost.cloudflareToken != null
+        && edgeHost.cloudflareToken != "cf-live-api-token";
+      bad-port-caught = !bad.ok && hasCode "type-mismatch";
+      unknown-field-caught-with-suggestion =
+        hasCode "unknown-field" && b.any (e: b.elem "addr" (e.near or [ ])) bad.errors;
     };
     body = ''
-      Typed fields catch misconfigured ports, bad domains, and typos before NixOS builds anything.
-      Fields marked with `types.secret` stay readable inside your modules while redacting automatically to SHA-256 digests when you query `.#yen.data`, `.#yen.scopes`, or `.#yen.facts`.
+      NixOS `lib.types` checks one machine at a time, stops on the first error, and prints sensitive fields in plain text when you inspect them with `nix eval`.
+      Yen validates every host in your fleet in one pass, suggests close spellings for typos, and hashes `types.secret` values before exporting inventory or logs.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
-      Inspect the Caddy config and confirm that `cloudflareToken` is redacted from CLI queries:
+      Here `httpsPort` defaults to `443` and checks that any override stays in `1..65535`.
+      `fqdn` derives `"edge.example.com"` automatically from `host.name`.
+      `cloudflareToken` is wrapped in `types.secret`, so `nix eval --json .#yen.inventory` replaces it with its SHA-256 digest.
 
-      ${d.sh ''
-        nix eval .#nixos.edge
-        nix eval --json .#yen.data.host.edge.cloudflareToken
-      ''}
-
-      ${d.output "nix eval .#nixos.edge + .#yen.data.host.edge.cloudflareToken" {
+      ${d.output "nix eval .#nixos.edge + .#yen.inventory.host.edge.cloudflareToken" {
         nixos = res.out.nixos.edge;
-        redactedToken = res.data.host.edge.cloudflareToken;
+        redactedToken = edgeHost.cloudflareToken;
       }}
 
-      ## Catching mistakes before deployment
+      ## Catching multiple mistakes in one pass
 
-      Adding a host with port `99999` and a misspelled `adrr` field:
+      Suppose a second file adds `broken` with an out-of-range port and a typo (`adrr` instead of `addr`):
 
-      ${d.file ./_files/_bad.nix "variants/bad.nix"}
+      ${d.file ./_files/_bad.nix "modules/_bad.nix"}
 
-      `nixos-rebuild` refuses to deploy, and `nix eval --json .#yen.errors` returns every problem at once with typo suggestions (`near`):
+      Instead of aborting on the first problem, `nix eval --json .#yen.errors` returns both errors together along with the spelling suggestion `addr`:
 
       ${d.output "nix eval --json .#yen.errors" (
         map (e: {
           inherit (e) code error;
+          near = e.near or [ ];
         }) bad.errors
       )}
 
-      ## Built-in type constructors
+      ## Built-in types at a glance
 
       ${d.table
         [ "Type" "Purpose" ]
         [
           [
-            "`str`, `int`, `number`, `bool`, `port`, `path`, `attrs`, `any`"
-            "Primitive values (`port` checks `1..65535`)"
+            "`types.str`, `int`, `number`, `bool`, `port`, `path`, `attrs`, `any`"
+            "Primitives (`port` enforces `1..65535`)"
           ]
           [
-            "`opt T default`, `maybe T`"
-            "Optional field with a default, or nullable defaulting to `null`"
+            "`types.opt T default` / `types.maybe T`"
+            "Optional field with a fallback value, or nullable defaulting to `null`"
           ]
           [
-            "`derive T (inst: ...)`"
-            "Computed default derived from the instance (such as `fqdn`)"
+            "`types.derive T (inst: ...)`"
+            "Default computed from other fields on the same instance"
           ]
           [
-            "`combine reducer T`"
-            "Custom strategy for combining per-parent overrides"
+            "`types.listOf T` / `types.attrsOf T`"
+            "Typed lists and attribute sets"
           ]
           [
-            "`listOf T`, `attrsOf T`"
-            "Deeply validated lists and attribute sets"
+            "`types.secret T`"
+            "Marks a field sensitive so exported inventory replaces it with `sha256:...`"
           ]
           [
-            "`is pred desc`"
-            "Custom predicate type with a clear error description"
+            "`types.is pred \"label\"`"
+            "Custom predicate check with a clear error description"
           ]
           [
-            "`rawFunction`, `functionTo T`"
-            "Functions preserved verbatim (for overlays and callbacks)"
+            "`types.rawFunction`"
+            "Passes a function through untouched (for Nixpkgs overlays or custom callbacks)"
           ]
           [
-            "`secret T`"
-            "Recursive SHA-256 redaction across JSON queries and Datalog facts"
-          ]
-          [
-            "`yen.kinds.<k>`, `kind`, `field`, `sink`, `aspect`, `kit`, `role`, `selector`"
-            "Typed Yen references"
+            "`yen.kinds.<k>` / `types.selector`"
+            "Checked references to another declared instance or an `at` selector"
           ]
         ]
       }
 
-      Next, see how users and nested disks mount into hosts in [Scopes, Spawns & Nested Kinds](/model/scopes-and-spawns/).
+      Next, attach users and disks cleanly without copying host lists in [Organizing Hosts, Users & Sub-Resources](/model/scopes-and-spawns/).
     '';
   };
 }

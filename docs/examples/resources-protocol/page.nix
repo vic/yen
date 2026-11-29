@@ -1,4 +1,4 @@
-# Std: Shared cross-platform resource sinks (`std.modules.resources`).
+# Std: Shared cross-platform resource sinks (`unfree`, `firewall`, `persist`, `secrets`, `services`, `overlays`).
 {
   yen,
   yenPkg,
@@ -6,87 +6,127 @@
   ...
 }:
 let
+  b = builtins;
   d = yen.helpers.docs;
   res = yenPkg.eval [
-    std.modules.machines
-    std.modules.resources
+    std.modules.all
     ./_files/fleet.nix
+    (
+      { yen, ... }:
+      {
+        yen.kinds.host.sinks = {
+          unfree.into.out = { host, unfree, ... }: { unfree.${host.name} = unfree; };
+          firewall.into.out =
+            { host, firewall, ... }:
+            {
+              firewall.${host.name} = b.concatMap (r: r.tcp or [ ]) firewall;
+            };
+          persist.into.out =
+            { host, persist, ... }:
+            {
+              persist.${host.name} = b.concatMap (p: p.directories or [ ]) persist;
+            };
+          services.into.out = { host, services, ... }: { services.${host.name} = services; };
+          secrets.into.out = { host, secrets, ... }: { secrets.${host.name} = secrets; };
+        };
+      }
+    )
   ];
 in
 {
   yen.page.resources-protocol = {
-    title = "Shared Resources Protocol";
+    title = "Bubbling `unfree`, Firewall, Secrets & Persist";
     section = yen.section.std;
     target = "docs/resources-protocol.md";
     order = 30;
-    summary = "Collect `unfree`, `insecure`, `overlays`, `services`, `firewall`, `secrets`, and `persist` from any aspect or user.";
+    summary = "Declare unfree packages, firewall ports, impermanence paths, and secrets right inside the feature that needs them — with automatic bubbling and clash checks.";
     checks = {
       eval-ok = res.ok;
       user-unfree-bubbled-to-host = res.out.unfree.box == [ "vscode" ];
-      service-registered = res.out.services.box.app.port == 8080;
-      secret-registered = res.out.secrets.box."app-key".path == "/run/secrets/app-key";
+      firewall-and-persist-collected =
+        res.out.firewall.box == [ 8080 ] && res.out.persist.box == [ "/var/lib/app" ];
+      service-and-secret-registered =
+        res.out.services.box.app.port == 8080
+        && res.out.secrets.box."app-key".path == "/run/secrets/app-key";
     };
     body = ''
-      Instead of scattering `allowUnfreePredicate`, firewall rules, and secret paths across disconnected files, `std.modules.resources` attaches typed resource sinks directly onto `place` and `machine`.
-      Any aspect on a host, guest, or user can emit into them, and Yen bubbles and checks them cleanly.
+      Every NixOS user knows this friction:
+      - You enable VS Code in Home Manager, run `nixos-rebuild`, and hit an unfree package error until you ALSO whitelist `"vscode"` in your host's `nixpkgs.config.allowUnfreePredicate`.
+      - You add a service, then remember to edit three other files for `networking.firewall`, `environment.persistence`, and secrets.
+
+      `std.modules.resources` (included in `std.modules.all`) fixes this by putting shared resource sinks directly onto every machine and place.
+      Any feature — even a user-level Home Manager aspect — emits what it needs right where it lives, and Yen bubbles it up and checks for name clashes.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
-      Notice `code-editor` runs on `yen.user.dev`, yet `"vscode"` automatically lands in `box`'s `unfree` sink.
-      Inspect the collected resources with `nix eval`:
+      Notice `code-editor` runs on `yen.user.dev`, yet `"vscode"` lands in `box`'s `unfree` list automatically:
 
-      ${d.sh ''
-        nix eval .#unfree
-        nix eval .#services
-        nix eval .#secrets
+      ${d.output "nix eval .#unfree + .#firewall + .#persist + .#services + .#secrets" res.out}
+
+      ## Wiring resources straight into NixOS
+
+      Three one-line helpers in `std.lib` convert those sinks into real NixOS modules (zero boilerplate per host):
+
+      ${d.nix ''
+        yen.kinds.host.sinks = {
+          firewall.into.nixos = std.lib.firewallModule { from = yen.kinds.machine.sinks.firewall; };
+          persist.into.nixos = std.lib.persistModule { from = yen.kinds.machine.sinks.persist; };
+          unfree.into.nixos = std.lib.nixpkgsModule {
+            unfreeFrom = yen.kinds.place.sinks.unfree;
+            overlaysFrom = yen.kinds.place.sinks.overlays;
+          };
+        };
       ''}
 
-      ${d.output "nix eval .#unfree + .#services + .#secrets" res.out}
-
-      ## Sinks provided by `std.modules.resources`
+      ## Resource sinks included in `std.modules.all`
 
       ${d.table
-        [ "Sink" "On kind" "Reducer & purpose" ]
+        [ "Sink" "Combine rule" "What it collects" ]
         [
           [
             "`unfree`, `insecure`"
-            "`place`"
-            "`reduce.flat` — package names passed into `std.lib.nixpkgsModule`"
+            "`reduce.flat`"
+            "Package names whitelisted via `std.lib.nixpkgsModule`"
           ]
           [
             "`overlays`"
-            "`place`"
-            "`reduce.list` (`raw = true`) — raw Nixpkgs overlays"
-          ]
-          [
-            "`persistHome`, `cacheHome`, `liveLinks`, `agentExtensions`"
-            "`place`"
-            "User-level persistence, live dotfile links, and agent extensions"
-          ]
-          [
-            "`services`, `secrets`"
-            "`machine`"
-            "`reduce.keyed (x: x.name)` — catches duplicate service or secret names (`key-conflict`)"
+            "`reduce.list` (`raw = true`)"
+            "Nixpkgs overlays attached by any host or user feature"
           ]
           [
             "`firewall`"
-            "`machine`"
-            "`reduce.list` — TCP/UDP rules fed into `std.lib.firewallModule`"
+            "`reduce.list`"
+            "`{ tcp = [...]; udp = [...]; }` rules fed to `std.lib.firewallModule`"
           ]
           [
-            "`persist`, `cache`, `homebrew`"
-            "`machine`"
-            "Impermanence paths, cache directories, and Darwin Homebrew entries"
+            "`persist`, `cache`"
+            "`reduce.list`"
+            "Impermanence directories and files fed to `std.lib.persistModule`"
+          ]
+          [
+            "`services`, `secrets`"
+            "`reduce.keyed (x: x.name)`"
+            "Unique per-host registries — duplicate names fail closed (`key-conflict`)"
+          ]
+          [
+            "`persistHome`, `cacheHome`, `liveLinks`"
+            "User-level lists / merge"
+            "Home persistence and live dotfile symlinks"
+          ]
+          [
+            "`homebrew`"
+            "`reduce.merge`"
+            "macOS Homebrew brews and casks"
           ]
           [
             "`fleetServices`"
-            "`root`"
-            "`reduce.keyed` — fleet-wide service registry keyed by `host:name`"
+            "`reduce.keyed`"
+            "Whole-fleet service directory keyed by `host:name`"
           ]
         ]
       }
 
-      Next, explore all 9 built-in kits in [Built-In Kits Catalog](/std/standard-kits/).
+      Next, package multi-host services into reusable blueprints in [Building Composable Kits & Assemblies](/std/kits-and-assemblies/).
     '';
   };
 }

@@ -1,7 +1,8 @@
 { yen, ... }:
 {
-  yen.aspects.http = {
+  # Allowed: touches only `web`'s `firewall` sink.
+  yen.aspects.web-http = {
     at = yen.host.web;
-    ports = 80;
+    firewall.tcp = [ 80 ];
   };
 }

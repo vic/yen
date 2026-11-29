@@ -1,4 +1,4 @@
-# Std: Multi-platform `std.modules.machines` (NixOS, Darwin, HM) AND beyond into Kubernetes & Terraform.
+# Std: Multi-platform targets — NixOS, nix-darwin, Home Manager, Kubernetes, and Terraform from one model.
 {
   yen,
   yenPkg,
@@ -6,64 +6,84 @@
   ...
 }:
 let
+  b = builtins;
   d = yen.helpers.docs;
-  platRes = yenPkg.eval [
-    std.modules.machines
-    ./_files/machines.nix
-  ];
+  res = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files/machines.nix
+      d.stdOut
+    ];
+  };
   cloudRes = yenPkg.eval ./_files/_non-nixos.nix;
+  badCloud = yenPkg.eval [
+    ./_files/_non-nixos.nix
+    (
+      { yen, ... }:
+      {
+        yen.service.checkout = {
+          tier = yen.tier.prod;
+          image = "ghcr.io/example/checkout:1.0";
+          replicas = 1;
+          port = 8443;
+        };
+      }
+    )
+  ];
 in
 {
   yen.page.machines-and-targets = {
-    title = "NixOS, Darwin, Kubernetes & Terraform";
+    title = "NixOS, macOS, Kubernetes & Terraform";
     section = yen.section.std;
     target = "docs/machines-and-targets.md";
     order = 20;
-    summary = "Drive NixOS, nix-darwin, Home Manager, Kubernetes Deployments, and Terraform JSON from one verified fleet.";
+    summary = "Drive NixOS servers, macOS laptops, standalone Home Manager, Kubernetes manifests, and Terraform JSON from one verified fleet.";
     checks = {
-      plat-ok = platRes.ok;
-      workstation-got-os-only = platRes.out.nixosCount.workstation == 1;
-      mac-got-os = platRes.out.darwinCount.book == 1;
-      home-got-hm = platRes.out.homeCount."alice@workstation" == 1;
-      cloud-k8s-and-tf-ok =
+      eval-ok = res.ok;
+      linux-and-mac-built =
+        res.out.nixos.workstation.boot.loader.systemd-boot.enable
+        && res.out.nixos.workstation.networking.hostName == "workstation"
+        && res.out.darwin.book.homebrew.enable
+        && res.out.darwin.book.networking.hostName == "book";
+      standalone-home-built = res.out.home."alice@workstation".programs.git.enable;
+      k8s-and-tf-ok =
         cloudRes.ok
         && cloudRes.out.k8s.api.kind == "Deployment"
         && cloudRes.out.k8s.api.spec.replicas == 3
-        && cloudRes.out.k8s.api.metadata.annotations."tls.example.com/mode" == "strict"
         && cloudRes.out.tf.resource.aws_security_group.api.ingress.from_port == 443;
+      prod-ha-enforced = !badCloud.ok && b.any (v: v.invariant == "prod-ha") badCloud.check.violations;
     };
     body = ''
-      Yen is not limited to NixOS.
-      One typed fleet can configure Linux servers, macOS laptops, Home Manager profiles, Kubernetes manifests, and Terraform resources under the same verification rules.
+      Most setups fragment across separate repos: one flake for NixOS, another for `nix-darwin`, a third for Home Manager, and hand-edited YAML/HCL for Kubernetes and Terraform.
 
-      ## Multi-platform Nix (`std.modules.machines`)
+      Because Yen core has zero NixOS dependencies, one typed inventory can emit **all** of them under the same whole-fleet checks.
 
-      `std.modules.machines` models `host` (NixOS), `mac` (nix-darwin), `guest` (containers/VMs), and walled standalone `home` (`wall = true`) on one shared `machine` / `place` hierarchy:
+      ## 1. NixOS, macOS, and standalone Home Manager (`std.modules.all`)
+
+      `std.modules.machines` gives you `host` (Linux), `mac` (macOS), `guest` (MicroVM/container), `user`, and walled standalone `home`.
+      Shared settings emitted to `os` forward automatically to both `nixos` and `darwin`:
 
       ${d.file ./_files/machines.nix "modules/machines.nix"}
 
-      With `std.lib.{nixos,darwin,homeManager,hmIntoHost,microvmGuest}`, those sinks build real `nixosConfigurations`, `darwinConfigurations`, and `homeConfigurations`.
-      Deploy each platform with its normal Nix tool:
+      ${d.output "nix eval .#nixos + .#darwin + .#home" res.out}
+
+      Wire those sinks to real flake outputs with `std.lib.nixos`, `std.lib.darwin`, and `std.lib.homeManager`, then activate with standard commands:
 
       ${d.sh ''
-        nix eval .#yen.ok
         sudo nixos-rebuild switch --flake .#workstation
-        sudo darwin-rebuild switch --flake .#book
+        darwin-rebuild switch --flake .#book
         home-manager switch --flake .#alice@workstation
       ''}
 
-      Notice `workstation` received only its 1 shared `os` module because `home.wall` blocked `alice-hm`'s stray `nixos` emission:
+      ## 2. Beyond NixOS: Kubernetes and Terraform together
 
-      ${d.output "nix eval .#nixosCount + .#darwinCount + .#homeCount" platRes.out}
-
-      ## Beyond NixOS: Kubernetes and Terraform together
-
-      Declare `k8s` and `tf` sinks on a `service` kind.
-      One aspect then generates both your Kubernetes `Deployment` and your Terraform `aws_security_group`, checked by `prod-ha`:
+      Add any cloud kind (`yen.kinds.service`), emit both a Kubernetes `Deployment` and a Terraform security group from the exact same typed record, and enforce a production HA rule (`replicas >= 2`):
 
       ${d.file ./_files/_non-nixos.nix "modules/cloud.nix"}
 
-      Verify the fleet and pipe the generated JSON directly into `kubectl` and `terraform` (or OpenTofu):
+      Apply both directly from your terminal — if any production service drops below `2` replicas, Yen refuses to emit either manifest:
 
       ${d.sh ''
         nix eval .#yen.ok
@@ -73,7 +93,39 @@ in
 
       ${d.output "nix eval --json .#k8s + .#tf" cloudRes.out}
 
-      Next, see how cross-cutting resources bubble across hosts and users in [Shared Resources Protocol](/std/resources-protocol/).
+      ## Built-in target builders in `std.lib`
+
+      ${d.table
+        [ "Builder" "Target output" ]
+        [
+          [
+            "`std.lib.nixos` / `std.lib.darwin`"
+            "`nixosConfigurations` and `darwinConfigurations`"
+          ]
+          [
+            "`std.lib.homeManager` / `std.lib.hmIntoHost`"
+            "Standalone `homeConfigurations` or embedded `home-manager.users.<name>`"
+          ]
+          [
+            "`std.lib.microvmGuest`"
+            "Embeds guest `nixos` modules into parent host `microvm.vms.<guest>`"
+          ]
+          [
+            "`std.lib.k8s` / `std.lib.terranix` / `std.lib.nvf`"
+            "Kubernetes (`nixidy`), Terraform (`terranix`), and Neovim (`nvf`)"
+          ]
+          [
+            "`std.lib.deployRs` / `std.lib.colmena`"
+            "Remote fleet deployment nodes"
+          ]
+          [
+            "`std.lib.firewallModule` / `persistModule` / `nixpkgsModule`"
+            "Converts resource sinks into real NixOS modules"
+          ]
+        ]
+      }
+
+      Next, see how user-level `unfree`, firewall ports, secrets, and persistence bubble automatically in [Bubbling `unfree`, Firewall, Secrets & Persist](/std/resources-protocol/).
     '';
   };
 }

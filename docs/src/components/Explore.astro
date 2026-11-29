@@ -4,40 +4,46 @@ import Glyph from './Glyph.astro';
 
 const entries = [
 	{
-		tag: 'NixOS + HM',
-		href: '/recipes/system-and-home/',
-		title: 'System, users, homes and osConfig',
-		line: 'Configure a NixOS host, embedded users, and walled standalone homes from one feature.',
+		tag: 'Libraries',
+		href: '/std/reusable-libraries/',
+		title: 'Reusable libraries vs personal fleets',
+		line: 'Share generic NixOS and Home Manager modules across repos with opt-in capabilities and zero forks.',
+	},
+	{
+		tag: 'Shared Sinks',
+		href: '/behavior/shared-sinks/',
+		title: 'Write once, target multiple tools',
+		line: 'Declare AI MCP servers, coding rules, or service routes once and let independent tools read the same sink.',
 	},
 	{
 		tag: 'Verification',
 		href: '/datalog/invariants-and-proofs/',
-		title: 'Whole-fleet Datalog invariants',
-		line: 'Catch duplicate IPs, cross-env database leaks, and missing backups before nixos-rebuild runs.',
+		title: 'Whole-fleet rules & Lean 4 proofs',
+		line: 'Catch duplicate IPs, staging-to-prod leaks, and missing backups before nixos-rebuild runs.',
 	},
 	{
-		tag: 'Reactivity',
-		href: '/behavior/bidirectional-composition/',
-		title: 'Bidirectional sinks and walls',
-		line: 'Users request host daemons upward and react to host state downward, while standalone homes stay isolated.',
+		tag: 'NixOS + HM',
+		href: '/recipes/system-and-home/',
+		title: 'One feature for NixOS, embedded HM & standalone HM',
+		line: 'Configure OS daemons, user settings, and walled standalone homes from a single clean file.',
 	},
 	{
 		tag: 'Beyond NixOS',
 		href: '/std/machines-and-targets/',
-		title: 'NixOS, Darwin, Kubernetes and Terraform',
-		line: 'Drive Linux hosts, macOS machines, Kubernetes Deployments, and Terraform security groups from one model.',
+		title: 'NixOS, macOS, Kubernetes & Terraform',
+		line: 'Drive Linux hosts, macOS laptops, Kubernetes Deployments, and Terraform JSON from one model.',
 	},
 	{
 		tag: 'Kits',
 		href: '/std/standard-kits/',
 		title: 'Composable multi-host kits',
-		line: 'Wire SSH, Borg, PostgreSQL, WireGuard, monitoring, Disko, and Facter across hosts in one assembly.',
+		line: 'Wire SSH, Borg, PostgreSQL, WireGuard, Prometheus, Disko, and Facter across hosts in one assembly.',
 	},
 	{
 		tag: 'Agents',
 		href: '/migrate/agent-governance/',
-		title: 'Safe change staging for agents',
-		line: 'Stage proposed edits under ref-typed scope grants, trust floors, and law-change protection.',
+		title: 'Safe AI & CI change staging',
+		line: 'Dry-run proposed edits under checked host/sink permissions, trust floors, and law protection.',
 	},
 ];
 ---

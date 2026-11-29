@@ -70,7 +70,105 @@ let
     lang: meta: text:
     "```${lang}${if meta == "" then "" else " ${meta}"}\n${dropTrailingNewline text}\n```";
 
+  isPlainAttrs = v: b.isAttrs v && !(v ? __functor) && !(v ? type && v.type == "derivation");
+
+  deepMerge =
+    lhs: rhs:
+    if isPlainAttrs lhs && isPlainAttrs rhs then
+      b.foldl' (
+        acc: k:
+        acc
+        // {
+          ${k} = if acc ? ${k} then deepMerge acc.${k} rhs.${k} else rhs.${k};
+        }
+      ) lhs (b.attrNames rhs)
+    else if b.isList lhs && b.isList rhs then
+      lhs ++ rhs
+    else
+      rhs;
+
+  dedupModKeys =
+    mods:
+    (b.foldl'
+      (
+        acc: m:
+        if b.isAttrs m && m ? key then
+          if b.elem m.key acc.seen then
+            acc
+          else
+            {
+              seen = acc.seen ++ [ m.key ];
+              items = acc.items ++ [ m ];
+            }
+        else
+          acc // { items = acc.items ++ [ m ]; }
+      )
+      {
+        seen = [ ];
+        items = [ ];
+      }
+      mods
+    ).items;
+
+  stubModArgs = {
+    lib = {
+      mkDefault = x: x;
+      mkForce = x: x;
+      mkIf = cond: body: if cond then body else { };
+    };
+    pkgs = {
+      git = "pkgs.git";
+      neovim = "pkgs.neovim";
+      curl = "pkgs.curl";
+      ripgrep = "pkgs.ripgrep";
+      docker = "pkgs.docker";
+      vscode = "pkgs.vscode";
+    };
+    config = { };
+  };
+
+  evalMod =
+    m:
+    if b.isFunction m || (b.isAttrs m && m ? __functor) then
+      evalMod (m stubModArgs)
+    else if b.isAttrs m && m ? imports then
+      b.foldl' deepMerge (b.mapAttrs (_: v: if isPlainAttrs v then evalMod v else v) (
+        b.removeAttrs m [
+          "imports"
+          "key"
+        ]
+      )) (map evalMod (dedupModKeys m.imports))
+    else if isPlainAttrs m then
+      b.mapAttrs (_: v: if isPlainAttrs v then evalMod v else v) m
+    else
+      { };
+
+  mergeModules = mods: b.foldl' deepMerge { } (map evalMod (dedupModKeys mods));
+
+  stdOut =
+    { yen, ... }:
+    {
+      yen.kinds.host.sinks.nixos.into.out =
+        { host, nixos, ... }:
+        if nixos == [ ] then { } else { nixos.${host.name} = mergeModules nixos; };
+      yen.kinds.mac.sinks.darwin.into.out =
+        { mac, darwin, ... }:
+        if darwin == [ ] then { } else { darwin.${mac.name} = mergeModules darwin; };
+      yen.kinds.user.sinks.hm.into.out =
+        {
+          machine,
+          user,
+          hm,
+          ...
+        }:
+        if hm == [ ] then { } else { hm.${machine.name}.${user.name} = mergeModules hm; };
+      yen.kinds.home.sinks.hm.into.out =
+        { home, hm, ... }:
+        if hm == [ ] then { } else { home.${home.name} = mergeModules hm; };
+    };
+
   docsHelper = {
+    inherit mergeModules stdOut;
     tupu = "[Tupu](https://github.com/vic/tupu)";
     cyclejs = "[Cycle.js](https://cycle.js.org)";
     tupuHtml = ''<a href="https://github.com/vic/tupu">Tupu</a>'';
@@ -98,13 +196,15 @@ let
       );
   };
 
+  plainText = s: b.replaceStrings [ "`" ] [ "" ] s;
+
   frontmatterOf =
     page:
     "---\n${
       b.toJSON (
         {
-          inherit (page) title;
-          description = page.summary;
+          title = plainText page.title;
+          description = plainText page.summary;
           editUrl = "https://github.com/vic/yen/blob/main/docs/examples/${page.name}/page.nix";
         }
         // page.frontmatter
@@ -249,31 +349,31 @@ in
 
   yen.section = {
     start = {
-      title = "Start";
+      title = "Start Here";
       order = 1;
     };
     model = {
-      title = "Data & Model";
+      title = "Modeling Your Fleet";
       order = 2;
     };
     behavior = {
-      title = "Behavior & Reactivity";
+      title = "Composing Features";
       order = 3;
     };
     datalog = {
-      title = "Datalog, Queries & Proofs";
+      title = "Verification & Queries";
       order = 4;
     };
     std = {
-      title = "Kits & Standard Library";
+      title = "Libraries, Kits & Targets";
       order = 5;
     };
     recipes = {
-      title = "Recipes";
+      title = "Real-World Recipes";
       order = 6;
     };
     migrate = {
-      title = "Migration & Agents";
+      title = "Adoption & Automation";
       order = 7;
     };
     reference = {
@@ -375,7 +475,7 @@ in
       {
         inherit (page) section order;
         item = {
-          label = page.title;
+          label = plainText page.title;
           slug = page.route;
         }
         // (if page.badge != null then { inherit (page) badge; } else { });

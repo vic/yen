@@ -1,0 +1,30 @@
+# Step 2: Once everything has moved out of configuration.nix, build nixosConfigurations directly
+# modules/outputs.nix
+{
+  inputs,
+  yen,
+  std,
+  ...
+}:
+{
+  yen.kinds.host.sinks.nixos.into.out = std.lib.nixos {
+    from = yen.kinds.host.sinks.nixos;
+    builder = inputs.nixpkgs.lib.nixosSystem;
+  };
+}
+
+# flake.nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    yen.url = "github:vic/yen";
+    yen-std.url = "github:vic/yen?dir=std";
+  };
+
+  outputs =
+    inputs:
+    inputs.yen.mkFlake {
+      inherit inputs;
+      std = inputs.yen-std;
+    } ./modules;
+}

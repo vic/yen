@@ -2,7 +2,6 @@
 {
   yen.host.web = {
     env = yen.env.prod;
-    order = -1;
     disk.data = {
       device = "/dev/disk/by-label/data";
       fsType = "xfs";
@@ -10,8 +9,8 @@
   };
   yen.host.lab.env = yen.env.dev;
 
-  # `alice` gets an account on every production host automatically
-  yen.user.alice.hosts = yen.kinds.host.where { env = yen.env.prod; };
+  # Alice gets an account on every production host automatically.
+  yen.operator.alice.hosts = yen.kinds.host.where { env = yen.env.prod; };
 
   yen.aspects.mount-disk = {
     at = yen.kinds.host.disk;
@@ -24,14 +23,14 @@
       };
   };
 
-  yen.aspects.define-user = {
-    at = yen.kinds.user;
+  yen.aspects.define-operator = {
+    at = yen.kinds.operator;
     nixos =
-      { user, ... }:
+      { operator, ... }:
       {
-        users.users.${user.name} = {
+        users.users.${operator.name} = {
           isNormalUser = true;
-          inherit (user) shell;
+          extraGroups = operator.groups;
         };
       };
   };

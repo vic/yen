@@ -1,90 +1,105 @@
-# Behavior: Aspects, `at` relational selectors, `use`/`drop`/`on`, and `result.explain` on real Postgres/app wiring.
+# Behavior: Self-contained aspects, `at` selectors, `use` composition, and `drop` opt-outs.
 {
   yen,
   yenPkg,
+  std,
   ...
 }:
 let
   d = yen.helpers.docs;
-  res = yenPkg.eval ./_files;
-  whyPrimary = res.explain { __aspect.path = [ "postgres-primary" ]; } "cluster:eu/host:db1";
+  res = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files
+      d.stdOut
+    ];
+  };
 in
 {
   yen.page.aspects-and-selectors = {
-    title = "Aspects & Selectors (`at`)";
+    title = "Targeting Features Without `mkIf`";
     section = yen.section.behavior;
     target = "docs/aspects-and-selectors.md";
     order = 10;
-    summary = "Derive services from fleet relationships using `at.targetOf`, `at.via`, `use`/`drop`/`on`, and `.#yen.explain`.";
+    summary = "Attach features automatically using `at` selectors, pull in dependencies with `use`, and opt individual hosts out with `drop`.";
     checks = {
       eval-ok = res.ok;
-      db1-got-postgres-and-borg =
+      db1-got-postgres-backup-and-telemetry =
         res.out.nixos.db1.services.postgresql.enable
-        && res.out.nixos.db1.services.borgbackup.jobs.pg.enable;
-      app1-got-database-host = res.out.nixos.app1.environment.variables.DATABASE_HOST == "192.0.2.10";
-      explain-active = whyPrimary.active && (res.explain "postgres-primary" "cluster:eu/host:db1").active;
+        && res.out.nixos.db1.services.borgbackup.jobs.db1.enable
+        && res.out.nixos.db1.services.prometheus.exporters.node.enable;
+      app1-got-client-and-dropped-telemetry =
+        res.out.nixos.app1.environment.variables.DATABASE_HOST == "198.51.100.10"
+        && !(res.out.nixos.app1 ? services);
     };
     body = ''
-      In a typical NixOS repo, adding a database means editing both the database host and every app host that talks to it.
-      With Yen's `at` selectors (powered by ${d.tupu}-inspired Datalog), pointing `app1.primary = yen.host.db1` installs PostgreSQL and backups on `db1` and sets `DATABASE_HOST` on `app1` automatically.
+      In a hand-wired NixOS repo, adding a database means editing both the database host and every app host, then maintaining parallel `imports` lists or `lib.mkIf` guards.
+      In Yen, each feature is an **aspect** that declares *where* it applies using `at`.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
+      Notice three things in `aspects.nix`:
+      - `postgres-server` uses `at.targetOf` so pointing `app1.db = yen.host.db1` turns on PostgreSQL and pulls in `borg-backup` via `use` automatically.
+      - `eu-db-client` uses `at.via` to match any host whose `db` belongs to `yen.cluster.eu`.
+      - `app1` opts out of `telemetry` cleanly with `drop = [ yen.aspects.telemetry ]` — no boolean flag needed.
+
       ${d.file ./_files/aspects.nix "modules/aspects.nix"}
 
-      Inspect the generated NixOS config or ask Yen why `postgres-primary` activated on `db1`:
-
-      ${d.sh ''
-        nix eval .#nixos
-        nix eval --json .#yen.explain --apply 'f: f "postgres-primary" "cluster:eu/host:db1"'
-      ''}
+      Check what each host received:
 
       ${d.output "nix eval .#nixos" res.out.nixos}
 
-      ## Composition keys on aspects and instances
+      ## Everyday `at` selectors
 
-      - **`use = [ yen.aspects.a ];`** pulls in another aspect at the same scope (deduplicated even in diamonds).
-      - **`drop = [ yen.aspects.a ];`** (or `drop.subtree = [ ... ];`) opts one scope or an entire subtree out of an aspect.
-      - **`on.user = { use = [ yen.aspects.shell ]; ... };`** emits or activates aspects on matching child scopes of that kind.
-      - **`nix eval --json .#yen.explain`** shows the proof tree for why an aspect activated or stayed off on any scope.
-
-      ## Selector combinators (`at`)
+      Every `at` selector runs inside Yen's ${d.tupu}-inspired Datalog solver, so relationships work in both directions and compose cleanly.
 
       ${d.table
-        [ "Combinator" "What it matches" ]
+        [ "Selector" "When it matches" ]
         [
           [
-            "`yen.kinds.host`, `yen.host.web`, `yen.aspects.x`"
-            "Scope has that kind (or sub-kind), instance, or active aspect"
+            "`yen.kinds.host` / `yen.host.app1`"
+            "Every host (including sub-kinds), or one specific host"
           ]
           [
-            "`at.all [ ... ]`, `at.anyOf [ ... ]`, `at.not s`"
-            "Combine or negate selectors cleanly"
+            "`yen.kinds.host.where { workstation = true; }`"
+            "Schema-checked field match (`at.neq`, `at.gt`, `at.oneOf`, `at.contains`, `at.exists`, `at.nonEmpty`, `at.matches`)"
           ]
           [
-            "`yen.kinds.host.where { ... }`"
-            "Schema-checked field filters (`neq`, `gt`, `gte`, `lt`, `lte`, `oneOf`, `contains`, `nonEmpty`, `exists`, `isNull`, `matches`)"
+            "`at.all [ ... ]` / `at.anyOf [ ... ]` / `at.not S`"
+            "Logical AND, OR, and NOT"
           ]
           [
-            "`at.parent s`, `at.under s`, `at.nearest K s`"
-            "Parent, any ancestor, or nearest ancestor-or-self of kind `K` matches `s`"
+            "`at.parent S` / `at.under S` / `at.nearest K S`"
+            "Match based on the enclosing host or ancestor"
           ]
           [
-            "`at.child s`, `at.has s`, `at.sibling s`"
-            "Children, some descendant, or some sibling matches `s`"
+            "`at.has S` / `at.child S` / `at.sibling S`"
+            "Match based on users, guests, or sibling placements"
           ]
           [
-            "`at.via FieldRef s`, `at.targetOf FieldRef s`, `at.self`"
-            "Follow a ref field forward, match reverse links, or bind the current scope"
+            "`at.via fieldRef S`"
+            "Follow a reference field (`host.db`) and match the target"
           ]
           [
-            "`at.rule fn`, `at.pred desc fn`"
-            "Custom pure-Nix Datalog rule or labeled predicate escape hatch"
+            "`at.targetOf fieldRef S`"
+            "Reverse link: match any host pointed to by `fieldRef`"
+          ]
+          [
+            "`at.rule ({ S, ... }: ...)`"
+            "Multi-hop Datalog rules (see [Derived Topology & Multi-Hop Rules](/datalog/relations-and-rules/))"
           ]
         ]
       }
 
-      Next, see how sinks combine and deduplicate modules in [Sinks, Reducers & Forwarding](/behavior/sinks-and-reducers/).
+      ## Composing and overriding features
+
+      - **`use = [ yen.aspects.foo ]`**: pull in another feature automatically (deduplicated even when two branches pull in the same feature).
+      - **`on.user = { ... }`**: emit config onto child users from a host-level feature.
+      - **`drop = [ yen.aspects.foo ]`** / **`drop.subtree = [ ... ]`**: opt a host (or an entire host + its users) out of a feature without editing upstream code.
+
+      Next, see how Yen collects and merges outputs without silent collisions in [Custom Buckets & Merge Rules (Sinks)](/behavior/sinks-and-reducers/).
     '';
   };
 }

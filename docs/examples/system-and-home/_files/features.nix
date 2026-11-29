@@ -4,22 +4,31 @@
   ...
 }:
 {
-  # Host publishes its `osConfig` into the `osConfig` sink
-  yen.aspects.host-os = {
+  # Publish host metadata once for both embedded users and standalone homes.
+  yen.aspects.host-facts = {
     at = yen.kinds.host;
-    osConfig = { host, ... }: { hostName = host.name; };
+    osConfig =
+      { host, ... }:
+      {
+        hostName = host.name;
+        inherit (host) workstation;
+      };
+    on.home.osConfig =
+      { host, ... }:
+      {
+        hostName = host.name;
+        inherit (host) workstation;
+      };
   };
 
-  # One desktop feature sets BOTH system service and child user config via `on.user`
+  # One desktop feature configures GDM on NixOS and dconf in embedded Home Manager.
   yen.aspects.gnome = {
-    at = yen.host.desk;
-    sys = "gdm";
-    on.user.use = [ yen.aspects.gnome-dconf ];
+    at = yen.kinds.host.where { workstation = true; };
+    nixos.services.xserver.displayManager.gdm.enable = true;
+    on.user.hm.dconf.enable = true;
   };
 
-  yen.aspects.gnome-dconf.hm.dconf = true;
-
-  # Shared home aspect runs on BOTH embedded `user` and standalone `home`, reading parent `osConfig`
+  # Shared user feature runs in BOTH embedded HM and standalone `home-manager switch`.
   yen.aspects.editor = {
     at = at.anyOf [
       yen.kinds.user
@@ -28,7 +37,8 @@
     hm =
       { osConfig, ... }:
       {
-        editorHost = osConfig.hostName;
+        programs.neovim.enable = true;
+        home.sessionVariables.EDITOR_HOST = osConfig.hostName;
       };
   };
 }

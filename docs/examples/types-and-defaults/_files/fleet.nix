@@ -1,32 +1,21 @@
 {
   yen,
+  std,
   types,
-  reduce,
   ...
 }:
 {
-  yen.kinds.host = {
-    fields = {
-      addr = types.str;
-      httpsPort = types.opt types.port 443;
-      fqdn = types.derive types.str (h: "${h.name}.example.com");
-      extraDomains = types.opt (types.listOf types.str) [ ];
-      cloudflareToken = types.secret types.str;
-    };
-    sinks.nixos = {
-      reduce = reduce.merge;
-      into.out =
-        { host, nixos, ... }:
-        {
-          nixos.${host.name} = nixos;
-        };
-    };
+  imports = [ std.modules.all ];
+
+  yen.kinds.host.fields = {
+    httpsPort = types.opt types.port 443;
+    fqdn = types.derive types.str (h: "${h.name}.example.com");
+    extraDomains = types.opt (types.listOf types.str) [ ];
+    cloudflareToken = types.secret types.str;
   };
 
-  yen.kinds.root.spawns.host = _: yen.host;
-
   yen.host.edge = {
-    addr = "192.0.2.10";
+    addr = "198.51.100.10";
     extraDomains = [ "www.example.com" ];
     cloudflareToken = "cf-live-api-token";
   };

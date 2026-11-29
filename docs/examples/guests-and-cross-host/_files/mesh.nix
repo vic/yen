@@ -6,30 +6,27 @@ let
   };
 in
 {
-  # Guest services forward upward into `host.sinks.containers`
-  yen.aspects.guest-web = {
-    at = yen.guest.web;
-    services = "nginx";
+  # Guest features look just like normal NixOS aspects.
+  yen.aspects.api-guest = {
+    at = yen.guest.api;
+    nixos.services.nginx.enable = true;
   };
 
-  yen.aspects.guest-db = {
-    at = yen.guest.db;
-    services = "postgres";
+  yen.aspects.pg-guest = {
+    at = yen.guest.pg;
+    nixos.services.postgresql.enable = true;
   };
 
-  # Cross-host peer list via Tree Driver: zero `nixosConfigurations` recursion
-  yen.aspects.known-hosts = {
+  # Full-mesh peers: every host reads every OTHER host's IP without `nixosConfigurations` cycles.
+  yen.aspects.wg-mesh = {
     at = yen.kinds.host;
     cycle =
       { host, tree, ... }:
       {
         tree = [ allHosts ];
-        knownHosts = b.listToAttrs (
-          map (other: {
-            inherit (other) name;
-            value = other.addr;
-          }) (b.filter (other: !yen.lib.same other host) (tree.select allHosts))
-        );
+        nixos.networking.wireguard.interfaces.wg0.peers = map (p: {
+          endpoint = "${p.addr}:51820";
+        }) (b.filter (h: !(yen.lib.same h host)) (tree.select allHosts));
       };
   };
 }

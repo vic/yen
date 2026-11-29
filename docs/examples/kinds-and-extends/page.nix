@@ -1,49 +1,83 @@
-# Model: Kinds, `extends` inheritance, and data-only ref enums driving real OS config.
+# Model: Typed inventory, checked ref enums, and kind inheritance (`extends`).
 {
   yen,
   yenPkg,
+  std,
   ...
 }:
 let
   d = yen.helpers.docs;
-  res = yenPkg.eval ./_files;
+  res = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files
+      d.stdOut
+    ];
+  };
 in
 {
   yen.page.kinds-and-extends = {
-    title = "Kinds, Inheritance & Ref Enums";
+    title = "Typed Inventory & Ref Enums";
     section = yen.section.model;
     target = "docs/kinds-and-extends.md";
     order = 10;
-    summary = "Share NixOS and nix-darwin config via `extends` and drive hardware modules with checked ref enums.";
+    summary = "Replace fragile string tags with checked Nix references and share fields across NixOS and macOS with `extends`.";
     checks = {
       eval-ok = res.ok;
-      rig-got-nvidia-and-tz =
-        res.out.os.rig.hardware.nvidia.open
-        && res.out.os.rig.networking.hostName == "rig.example.com"
-        && res.out.os.rig.time.timeZone == "UTC";
-      book-got-shared-os-only =
-        res.out.os.book.networking.hostName == "book.example.com" && !(res.out.os.book ? hardware);
+      rig-got-nvidia-and-common =
+        res.out.nixos.rig.services.xserver.videoDrivers == [ "nvidia" ]
+        && res.out.nixos.rig.networking.hostName == "rig";
+      book-got-common-darwin =
+        res.out.darwin.book.networking.hostName == "book" && !(res.out.darwin.book ? services);
     };
     body = ''
-      String tags like `gpu = "nvidia"` silently fail when mistyped or renamed.
-      In Yen, declare a data-only kind for fixed hardware or environment choices.
-      Use `extends` to share fields and sinks across NixOS hosts and macOS machines.
+      In a typical NixOS repo, machines carry string tags like `gpu = "nvidia"` and modules check `lib.mkIf (host.gpu == "nvida")`.
+      One typo silently turns off your GPU driver without a single warning.
+
+      Yen replaces string tags with checked references.
+      Declare a tiny empty kind (`yen.kinds.gpu = { };`) and list its valid values (`yen.gpu.nvidia`, `yen.gpu.amd`, `yen.gpu.apple`).
+      Now a mistyped reference fails immediately at evaluation time.
+
+      ## Sharing fields across Linux and macOS (`extends`)
+
+      In `std.modules.all`, both `host` (NixOS) and `mac` (nix-darwin) inherit from `machine` via `extends = yen.kinds.machine;`.
+      Adding one field to `machine` automatically gives every Linux host and MacBook that field.
 
       ${d.file ./_files/model.nix "modules/model.nix"}
 
-      - `yen.kinds.gpu = { };` has no `spawns` entry, so it acts as a checked ref enum (`yen.gpu.nvidia`).
-      - `yen.kinds.host.extends = yen.kinds.machine;` lets one `all-machines` aspect configure every NixOS host and every macOS machine at once.
+      Now write one aspect on `yen.kinds.machine` for shared Nix settings (emitting to `os`, which forwards to both `nixos` and `darwin`), and a second aspect that fires only when `gpu = yen.gpu.nvidia`.
 
       ${d.file ./_files/machines.nix "modules/machines.nix"}
 
-      Inspect the generated OS config for both machines with `nix eval .#os`:
+      Inspect both generated configs with `nix eval`:
 
-      ${d.output "nix eval .#os" res.out.os}
+      ${d.sh ''
+        nix eval .#yen.ok
+        nix eval .#nixos.rig
+        nix eval .#darwin.book
+      ''}
 
-      With `std.lib.nixos` and `std.lib.darwin` wired in `flake.nix`, activate `rig` with `sudo nixos-rebuild switch --flake .#rig` and `book` with `sudo darwin-rebuild switch --flake .#book`.
+      ${d.output "nix eval .#nixos + .#darwin" res.out}
 
-      Use `yen.lib.same a b` whenever you need to compare two refs in Nix.
-      Next, see how Yen checks field types and redacts secrets in [Types, Defaults & Secrets](/model/types-and-defaults/).
+      ## Defining your own custom kinds
+
+      You are not limited to `host` and `mac`.
+      Any domain object (a `cluster`, a `service`, a `router`, or a `team`) can be a kind with its own fields and inheritance:
+
+      ${d.nix ''
+        yen.kinds.cluster.fields.region = types.str;
+        yen.kinds.gpuHost = {
+          extends = yen.kinds.host;
+          fields.vramGb = types.int;
+        };
+      ''}
+
+      - **Compare references with `yen.lib.same a b`**, never raw string equality.
+      - **Zero string tags**: use data-only kinds for environments, GPUs, form factors, and architectures so every typo fails closed.
+
+      Next, validate every field and redact secrets automatically in [Validation, Defaults & Redacted Secrets](/model/types-and-defaults/).
     '';
   };
 }

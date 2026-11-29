@@ -1,56 +1,74 @@
-# Behavior: Auto-filled args, partial `__functionArgs` for NixOS/HM modules, `yen.flake`, and `result.targets`.
+# Behavior: Mixing Yen fleet data (`host`, `user`, `settings`) with NixOS `pkgs`/`config`/`lib` without `specialArgs`.
 {
   yen,
   yenPkg,
+  std,
   ...
 }:
 let
-  b = builtins;
   d = yen.helpers.docs;
-  res = yenPkg.eval ./_files;
-  wrappedMod = b.head (b.head res.out.modules.web).imports;
-  evaluatedMod = wrappedMod { pkgs.curl = true; };
+  res = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files
+      d.stdOut
+    ];
+  };
 in
 {
   yen.page.args-and-flake-outputs = {
-    title = "Args, Partial Modules & Flake Outputs";
+    title = "Mixing Fleet Data with `pkgs` and `config`";
     section = yen.section.behavior;
     target = "docs/args-and-flake-outputs.md";
-    order = 50;
-    summary = "Mix Yen scope args and NixOS `pkgs`/`config` in one function, shape `yen.flake`, and expose `.#yen.targets`.";
+    order = 40;
+    summary = "Read `host`, `user`, `pkgs`, `lib`, and `config` in the same NixOS or Home Manager module without `specialArgs`.";
     checks = {
       eval-ok = res.ok;
-      open-pkgs-arg = b.attrNames wrappedMod.__functionArgs == [ "pkgs" ];
-      partial-module-runs =
-        evaluatedMod.hostName == "web" && evaluatedMod.addr == "192.0.2.10" && evaluatedMod.hasCurl;
-      flake-shaped = res.flake.hostNames == [ "web" ];
-      target-module-ready = b.length res.targets.host.web.module.imports == 1;
+      resolved-both-host-and-pkgs =
+        res.out.nixos.web.networking.hostName == "web"
+        && res.out.nixos.web.environment.variables.HOST_ADDR == "198.51.100.20"
+        && res.out.nixos.web.environment.systemPackages == [ "pkgs.curl" ];
+      targets-handle-exists = res.targets.host.web ? module;
     };
     body = ''
-      When an aspect value is a function, Yen inspects its named arguments and fills every Yen argument automatically:
+      In a custom NixOS flake, reading your own host metadata inside a NixOS module means threading `specialArgs` through every `nixosSystem` call and `extraSpecialArgs` through Home Manager.
 
-      - **Scope & ancestors:** `scope`, `self`, and any ancestor kind name (such as `host`, `machine`, `place`, `user`).
-      - **Sinks & settings:** any sink name in scope (or `sinks.<name>`) and aspect `settings`.
-      - **Open platform args:** any unknown argument (such as `pkgs`, `config`, or `lib`) stays open in `__functionArgs`. NixOS and Home Manager fill those arguments later.
+      In Yen, you simply write `{ host, pkgs, lib, config, ... }:` directly in your aspect.
+      Yen fills in the arguments it owns (`host`, `user`, `settings`, `sinks`, `peers`) and leaves `pkgs`, `lib`, and `config` open for `nixpkgs.lib.nixosSystem` or `home-manager` to supply later.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
       ${d.file ./_files/aspects.nix "modules/aspects.nix"}
 
-      Inspect the custom flake output directly with `nix eval .#hostNames`, while NixOS fills `pkgs` when building `nixosConfigurations.web`:
+      When `nixosSystem` evaluates the module, both Yen's fleet fields and NixOS's `pkgs`/`lib`/`config` resolve seamlessly:
 
-      ${d.output "nix eval .#hostNames + evaluated partial module" {
-        openArgs = b.attrNames wrappedMod.__functionArgs;
-        evaluated = evaluatedMod;
-        flakeHostNames = res.flake.hostNames;
-      }}
+      ${d.output "nix eval .#nixos.web" res.out.nixos.web}
 
-      ## Incremental adoption via `.#yen.targets`
+      ## Arguments Yen can fill automatically
 
-      Even without custom `out` wiring, every flake exposes `.#yen.targets.<kind>.<name>.module` combining its `nixos`, `darwin`, and `home` sinks.
-      You can pass `inputs.fleet.yen.targets.host.web.module` straight into an existing `nixpkgs.lib.nixosSystem` call while migrating step by step.
+      - **Any enclosing kind name**: `host`, `mac`, `user`, `home`, `machine`, `disk`, etc.
+      - **Current context**: `scope`, `settings`, `peers` (inside kits), `sinks` (and any individual sink name like `osConfig` or `aiMcp`).
+      - **Custom flake args**: anything passed via `yen.mkFlake { inherit inputs myLib; } ./modules`.
+      - **Untouched NixOS/HM args**: `pkgs`, `lib`, `config`, `options`, `modulesPath` are passed straight through to `evalModules`.
 
-      Next, explore pure-Nix Datalog in [Pure-Nix Datalog & Relations](/datalog/relations-and-rules/).
+      ## Plugging one host into an existing `flake.nix`
+
+      You do not have to move `nixosConfigurations` into Yen right away.
+      Every evaluated fleet automatically exposes a ready-to-import NixOS/HM module per target at `.#yen.targets.<kind>.<name>.module`:
+
+      ${d.nix ''
+        nixosConfigurations.web = nixpkgs.lib.nixosSystem {
+          system = "x86_64-linux";
+          modules = [
+            ./hardware-configuration.nix
+            self.yen.targets.host.web.module
+          ];
+        };
+      ''}
+
+      Next, see how reactive `cycle` components inspect the whole fleet and wrap upstream modules in [Reactive Fleet Patterns & Middleware (`cycle`)](/behavior/cycle-reactivity/).
     '';
   };
 }

@@ -1,8 +1,8 @@
 ---
 // Stigi-inspired split hero: claim and actions on the left,
-// interactive 7-tab editor window on the right showing NixOS+HM, fleet wiring,
-// Datalog verification, kits/assemblies, Kubernetes+Terraform, MCP agent refusal,
-// and independent Lean 4 cross-fleet certificate verification.
+// interactive 10-tab editor window on the right showcasing minimalistic examples
+// of NixOS+HM, Datalog relations on `at`, reverse-ref joins, fleet invariants,
+// shared sinks, kits/assemblies, reusable libraries, k8s+tf, MCP agent staging, and Lean 4 proofs.
 import Glyph, { type GlyphName } from './Glyph.astro';
 
 const { data } = Astro.locals.starlightRoute.entry;
@@ -34,23 +34,29 @@ const glyphs: Record<string, GlyphName> = {
 		}
 	</div>
 
-	<figure class="window" aria-label="Yen examples: NixOS and Home Manager, fleet wiring, verification, kits, Kubernetes and Terraform, MCP agent staging, and Lean 4 certificate checking">
+	<figure class="window" aria-label="Yen examples: NixOS and Home Manager, Datalog relations, fleet wiring, verification, shared sinks, kits, reusable libraries, Kubernetes and Terraform, MCP agent staging, and Lean 4 certificate checking">
 		<input type="radio" name="hero-tab" id="hero-tab-nixos" class="tab-input" checked />
+		<input type="radio" name="hero-tab" id="hero-tab-relations" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-fleet" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-verify" class="tab-input" />
+		<input type="radio" name="hero-tab" id="hero-tab-sinks" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-kits" class="tab-input" />
+		<input type="radio" name="hero-tab" id="hero-tab-library" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-beyond" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-mcp" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-lean" class="tab-input" />
 		<div class="bar">
 			<span class="dots"><i></i><i></i><i></i></span>
-			<label for="hero-tab-nixos" class="tab tab-nixos">nixos+hm.nix</label>
-			<label for="hero-tab-fleet" class="tab tab-fleet">fleet.nix</label>
-			<label for="hero-tab-verify" class="tab tab-verify">verify.nix</label>
-			<label for="hero-tab-kits" class="tab tab-kits">kits.nix</label>
-			<label for="hero-tab-beyond" class="tab tab-beyond">k8s+tf.nix</label>
-			<label for="hero-tab-mcp" class="tab tab-mcp">agent.mcp</label>
-			<label for="hero-tab-lean" class="tab tab-lean">cert.lean</label>
+			<label for="hero-tab-nixos" class="tab tab-nixos">nixos+hm</label>
+			<label for="hero-tab-relations" class="tab tab-relations">relations</label>
+			<label for="hero-tab-fleet" class="tab tab-fleet">fleet</label>
+			<label for="hero-tab-verify" class="tab tab-verify">verify</label>
+			<label for="hero-tab-sinks" class="tab tab-sinks">sinks</label>
+			<label for="hero-tab-kits" class="tab tab-kits">kits</label>
+			<label for="hero-tab-library" class="tab tab-library">library</label>
+			<label for="hero-tab-beyond" class="tab tab-beyond">k8s+tf</label>
+			<label for="hero-tab-mcp" class="tab tab-mcp">agent</label>
+			<label for="hero-tab-lean" class="tab tab-lean">lean</label>
 		</div>
 
 		<div class="panels">
@@ -79,8 +85,34 @@ const glyphs: Record<string, GlyphName> = {
 				</div>
 			</div>
 
+			<div class="panel panel-relations">
+				<pre class="code"><code><span class="cm"># Pure-Nix Datalog query used directly on `at`</span>
+<span class="kw">yen.relations.devTester</span> = &#123; U &#125;: &#123;
+  head = <span class="fn">yen.relations.devTester</span> U;
+  pos = [
+    (<span class="fn">yen.facts.user.team</span> U <span class="ty">yen.team.dev</span>)
+    (<span class="fn">yen.facts.user.tester</span> U <span class="fact">true</span>)
+  ];
+&#125;;
+<span class="kw">yen.aspects.qa-tools</span> = &#123;
+  at = <span class="fn">yen.relations.devTester</span>;
+  <span class="ty">hm</span>.programs.zsh.shellAliases.qa = <span class="fact">"pytest"</span>;
+&#125;;</code></pre>
+				<div class="reply">
+					<pre><code><span class="prompt">$</span> nix eval .#nixos.qa-box &amp;&amp; nix eval .#hm.qa-box
+<span class="ok">ok</span>  qa-box: alice (dev + tester) -&gt; docker group + alias qa="pytest"
+<span class="ok">ok</span>  skipped: bob (not a tester) · carol (designer)</code></pre>
+					<div class="reply-foot">
+						<span class="hint">pure-Nix Datalog relations · zero string queries</span>
+						<a class="learn-more" href="/start/getting-started/">
+							Learn more <Glyph name="arrow" class="arrow" size="0.9rem" />
+						</a>
+					</div>
+				</div>
+			</div>
+
 			<div class="panel panel-fleet">
-				<pre class="code"><code><span class="cm"># Point web at pg: Yen infers Postgres, firewall &amp; backups</span>
+				<pre class="code"><code><span class="cm"># Point web at pg: Datalog infers Postgres, firewall &amp; backups</span>
 <span class="kw">yen.host.web.db</span> = <span class="fn">yen.host.pg</span>;
 
 <span class="kw">yen.aspects.postgres</span> = &#123;
@@ -104,7 +136,7 @@ const glyphs: Record<string, GlyphName> = {
 			</div>
 
 			<div class="panel panel-verify">
-				<pre class="code"><code><span class="cm"># Cross-host Datalog invariant: a host and its DB share an env</span>
+				<pre class="code"><code><span class="cm"># Whole-fleet Datalog invariant: a host and its DB share an env</span>
 <span class="kw">yen.invariants.db-same-env</span> = &#123; H, D, E1, E2 &#125;: &#123;
   bad = H;
   pos = [
@@ -121,6 +153,31 @@ const glyphs: Record<string, GlyphName> = {
 					<div class="reply-foot">
 						<span class="hint">fails closed before nixos-rebuild ever runs</span>
 						<a class="learn-more" href="/datalog/invariants-and-proofs/">
+							Learn more <Glyph name="arrow" class="arrow" size="0.9rem" />
+						</a>
+					</div>
+				</div>
+			</div>
+
+			<div class="panel panel-sinks">
+				<pre class="code"><code><span class="cm"># Declare MCP servers once; multiple tools read the same sink</span>
+<span class="kw">yen.aspects.git-mcp</span> = &#123;
+  at = <span class="fn">yen.kinds.user</span>;
+  <span class="ty">aiMcp</span>.github.command = <span class="fact">"github-mcp-server"</span>;
+&#125;;
+<span class="kw">yen.aspects.claude-code</span> = &#123;
+  at = <span class="fn">yen.kinds.user</span>;
+  <span class="ty">cycle</span> = &#123; aiMcp, ... &#125;: &#123;
+    hm.home.file.<span class="fact">".claude/mcp.json"</span>.text = toJSON aiMcp;
+  &#125;;
+&#125;;</code></pre>
+				<div class="reply">
+					<pre><code><span class="prompt">$</span> nix eval .#hm.laptop.alice.home.file
+<span class="ok">ok</span>  .claude/mcp.json  (github-mcp-server, postgres-mcp)
+<span class="ok">ok</span>  .codex/mcp.json   (same sink · zero coupling)</code></pre>
+					<div class="reply-foot">
+						<span class="hint">write once · consume from Claude Code, Codex, or Caddy</span>
+						<a class="learn-more" href="/behavior/shared-sinks/">
 							Learn more <Glyph name="arrow" class="arrow" size="0.9rem" />
 						</a>
 					</div>
@@ -144,6 +201,28 @@ const glyphs: Record<string, GlyphName> = {
 					<div class="reply-foot">
 						<span class="hint">composable parts · assembly-isolated peers</span>
 						<a class="learn-more" href="/std/kits-and-assemblies/">
+							Learn more <Glyph name="arrow" class="arrow" size="0.9rem" />
+						</a>
+					</div>
+				</div>
+			</div>
+
+			<div class="panel panel-library">
+				<pre class="code"><code><span class="cm"># Consume a shared library flake with opt-in `use`, `drop` &amp; `settings`</span>
+<span class="kw">yen.user.alice</span>.use  = [ <span class="fn">yen.aspects.lib-dev-rust</span> ];
+<span class="kw">yen.user.bob</span>.drop   = [ <span class="fn">yen.aspects.lib-shell-defaults</span> ];
+
+<span class="kw">yen.host.workstation</span> = &#123;
+  users = [ <span class="fn">yen.user.alice</span> <span class="fn">yen.user.bob</span> ];
+  use = [ (<span class="fn">yen.aspects.lib-ssh</span> &#123; port = <span class="fact">2222</span>; &#125;) ];
+&#125;;</code></pre>
+				<div class="reply">
+					<pre><code><span class="prompt">$</span> nix eval .#nixos.workstation &amp;&amp; nix eval .#hm.workstation
+<span class="ok">ok</span>  workstation: openssh port = <span class="fact">2222</span> · alice: cargo + zsh
+<span class="ok">ok</span>  bob: opted out of lib-shell-defaults (zero forks)</code></pre>
+					<div class="reply-foot">
+						<span class="hint">zero personal data in library · zero mkEnableOption glue</span>
+						<a class="learn-more" href="/std/reusable-libraries/">
 							Learn more <Glyph name="arrow" class="arrow" size="0.9rem" />
 						</a>
 					</div>
@@ -336,8 +415,8 @@ const glyphs: Record<string, GlyphName> = {
 		display: flex;
 		flex-wrap: nowrap;
 		align-items: center;
-		gap: 0.22rem;
-		padding: 0.5rem 0.7rem;
+		gap: 0.18rem;
+		padding: 0.48rem 0.65rem;
 		overflow-x: auto;
 		scrollbar-width: none;
 		border-bottom: 1px solid var(--sl-color-hairline);
@@ -350,13 +429,13 @@ const glyphs: Record<string, GlyphName> = {
 	.dots {
 		display: flex;
 		flex-shrink: 0;
-		gap: 0.32rem;
+		gap: 0.3rem;
 		margin-right: 0.28rem;
 	}
 
 	.dots i {
-		width: 0.6rem;
-		height: 0.6rem;
+		width: 0.56rem;
+		height: 0.56rem;
 		border-radius: 50%;
 		background: var(--sl-color-gray-5);
 	}
@@ -382,10 +461,10 @@ const glyphs: Record<string, GlyphName> = {
 	.tab {
 		flex-shrink: 0;
 		white-space: nowrap;
-		padding: 0.18rem 0.44rem;
+		padding: 0.18rem 0.42rem;
 		border-radius: 0.38rem;
 		font-family: var(--font-victor-mono);
-		font-size: 0.7rem;
+		font-size: 0.68rem;
 		color: var(--sl-color-gray-3);
 		cursor: pointer;
 		transition:
@@ -398,9 +477,12 @@ const glyphs: Record<string, GlyphName> = {
 	}
 
 	#hero-tab-nixos:checked ~ .bar .tab-nixos,
+	#hero-tab-relations:checked ~ .bar .tab-relations,
 	#hero-tab-fleet:checked ~ .bar .tab-fleet,
 	#hero-tab-verify:checked ~ .bar .tab-verify,
+	#hero-tab-sinks:checked ~ .bar .tab-sinks,
 	#hero-tab-kits:checked ~ .bar .tab-kits,
+	#hero-tab-library:checked ~ .bar .tab-library,
 	#hero-tab-beyond:checked ~ .bar .tab-beyond,
 	#hero-tab-mcp:checked ~ .bar .tab-mcp,
 	#hero-tab-lean:checked ~ .bar .tab-lean {
@@ -409,9 +491,12 @@ const glyphs: Record<string, GlyphName> = {
 	}
 
 	#hero-tab-nixos:focus-visible ~ .bar .tab-nixos,
+	#hero-tab-relations:focus-visible ~ .bar .tab-relations,
 	#hero-tab-fleet:focus-visible ~ .bar .tab-fleet,
 	#hero-tab-verify:focus-visible ~ .bar .tab-verify,
+	#hero-tab-sinks:focus-visible ~ .bar .tab-sinks,
 	#hero-tab-kits:focus-visible ~ .bar .tab-kits,
+	#hero-tab-library:focus-visible ~ .bar .tab-library,
 	#hero-tab-beyond:focus-visible ~ .bar .tab-beyond,
 	#hero-tab-mcp:focus-visible ~ .bar .tab-mcp,
 	#hero-tab-lean:focus-visible ~ .bar .tab-lean {
@@ -432,9 +517,12 @@ const glyphs: Record<string, GlyphName> = {
 	}
 
 	#hero-tab-nixos:checked ~ .panels .panel-nixos,
+	#hero-tab-relations:checked ~ .panels .panel-relations,
 	#hero-tab-fleet:checked ~ .panels .panel-fleet,
 	#hero-tab-verify:checked ~ .panels .panel-verify,
+	#hero-tab-sinks:checked ~ .panels .panel-sinks,
 	#hero-tab-kits:checked ~ .panels .panel-kits,
+	#hero-tab-library:checked ~ .panels .panel-library,
 	#hero-tab-beyond:checked ~ .panels .panel-beyond,
 	#hero-tab-mcp:checked ~ .panels .panel-mcp,
 	#hero-tab-lean:checked ~ .panels .panel-lean {
@@ -444,7 +532,7 @@ const glyphs: Record<string, GlyphName> = {
 
 	pre {
 		margin: 0;
-		padding: 0.95rem 1.05rem;
+		padding: 1rem 1.35rem 1rem 2rem;
 		overflow-x: auto;
 		font-family: 'Pragmasevka', monospace;
 		font-size: 0.81rem;
@@ -452,6 +540,15 @@ const glyphs: Record<string, GlyphName> = {
 		color: var(--sl-color-white);
 		background: transparent;
 		border: 0;
+	}
+
+	/* Left-formatted code centered cleanly inside the editor window */
+	pre code {
+		display: block;
+		width: fit-content;
+		min-width: 0;
+		margin-inline: auto;
+		text-align: left;
 	}
 
 	.code {
@@ -464,7 +561,7 @@ const glyphs: Record<string, GlyphName> = {
 	}
 
 	.reply pre {
-		padding-bottom: 0.65rem;
+		padding: 0.85rem 1.35rem 0.65rem 2rem;
 		font-size: 0.77rem;
 		color: var(--sl-color-gray-2);
 	}
@@ -475,7 +572,7 @@ const glyphs: Record<string, GlyphName> = {
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.6rem;
-		padding: 0.55rem 1.05rem 0.8rem;
+		padding: 0.55rem 1.25rem 0.8rem;
 		border-top: 1px solid color-mix(in srgb, var(--sl-color-hairline) 65%, transparent);
 	}
 

@@ -1,75 +1,103 @@
-# Start: A complete mini-fleet on one page — data, reverse-ref placement, Datalog invariant, and staged refusal.
+# Start: A real multi-host fleet — reverse-ref service inference, cross-host rule, and blocked edit.
 {
   yen,
   yenPkg,
+  std,
   agent,
   ...
 }:
 let
   b = builtins;
   d = yen.helpers.docs;
-  res = yenPkg.eval ./_files;
+  outWiring =
+    { yen, ... }:
+    {
+      yen.kinds.host.sinks.firewall.into.out =
+        { host, firewall, ... }:
+        if firewall == [ ] then
+          { }
+        else
+          { firewall.${host.name} = b.concatMap (r: r.tcp or [ ]) firewall; };
+    };
+  res = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files
+      d.stdOut
+      outWiring
+    ];
+  };
   staged = agent.stage.stage {
+    args = {
+      inherit std;
+    };
     base = [ ./_files ];
-    change = [ ./_files/_api-in-lab.nix ];
+    change = [ ./_files/_staging-leak.nix ];
   };
 in
 {
   yen.page.one-page-fleet = {
-    title = "A Fleet on One Page";
+    title = "A Real Multi-Host Fleet";
     section = yen.section.start;
     target = "docs/one-page-fleet.md";
     order = 30;
-    summary = "See a full mini-fleet in three files: typed data, fact-driven services, a cross-host rule, and a blocked change.";
+    summary = "Wire services automatically from host links, enforce a cross-host rule, and block a staging-to-prod mistake before build.";
     checks = {
       fleet-ok = res.ok;
-      db-inferred-postgres = b.elem "postgresql" res.out.hosts.db.services;
-      web-has-no-postgres = !(b.elem "postgresql" res.out.hosts.web.services);
+      pg-got-postgres-backups-and-port =
+        res.out.nixos.pg.services.postgresql.enable
+        && res.out.nixos.pg.services.borgbackup.jobs.pg.enable
+        && res.out.firewall.pg == [ 5432 ];
+      web-got-db-host = res.out.nixos.web.environment.variables.DATABASE_HOST == "198.51.100.10";
       bad-change-refused = !staged.ok && b.any (v: v.invariant == "db-same-env") staged.newViolations;
     };
     body = ''
-      Here is what a real fleet looks like before you add platform wiring.
-      Three small files define two environments, three hosts, automatic service placement, and one cross-host rule.
+      A plain NixOS `assertions` check only sees one machine at a time.
+      If a staging app points at a production database, `nixos-rebuild` on the staging host has no idea what environment the database belongs to.
 
-      First, describe the schema for environments and hosts.
+      In Yen, one shared model lets services infer their own placement and lets rules check every host together.
 
-      ${d.file ./_files/kinds.nix "modules/kinds.nix"}
+      ## 1. Declare the relationship once
 
-      Next, list your environments and hosts.
-      Notice `web` points directly at `yen.host.db`, never at a string hostname.
+      Extend the standard `host` kind with two fields (`env` and `db`), then point `web.db` directly at `yen.host.pg`.
+      There is no string hostname to mistype.
 
-      ${d.file ./_files/data.nix "modules/data.nix"}
+      ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
-      Now add behavior and one cross-host rule.
-      Nobody assigns `postgres` to `db` by hand.
-      `at.targetOf` places `postgres` on any host that another host points to with `db`.
+      ## 2. Derive services and enforce a fleet rule
 
-      ${d.file ./_files/behavior.nix "modules/behavior.nix"}
+      Nobody adds PostgreSQL, port `5432`, or Borg backups to `pg` by hand.
+      `at.targetOf` watches the `db` field and activates `postgres` on any host that another machine points to.
+      At the same time, `db-same-env` forbids any host from pointing to a database in a different environment.
 
-      Verify the fleet and inspect every host's FQDN and inferred services:
+      ${d.file ./_files/services.nix "modules/services.nix"}
+
+      Verify the fleet and inspect what Yen generated for `pg` and `web`:
 
       ${d.sh ''
         nix eval .#yen.ok
-        nix eval .#hosts
+        nix eval .#nixos
       ''}
 
-      ${d.output "nix eval .#hosts" res.out.hosts}
+      ${d.output "nix eval .#nixos + .#firewall" res.out}
 
-      ## Catching a broken change before deployment
+      ## 3. Catch a cross-host mistake before deployment
 
-      Suppose someone (or an agent) proposes adding `api` in `lab` wired to the `prod` database:
+      Now suppose someone (or an AI assistant) adds a staging host wired to the production database:
 
-      ${d.file ./_files/_api-in-lab.nix "changes/api-in-lab.nix"}
+      ${d.file ./_files/_staging-leak.nix "changes/staging-leak.nix"}
 
-      If you add that file and run `nixos-rebuild switch --flake .#api`, Yen refuses to build and exposes the violation via `nix eval --json .#invalid-flake-errors`.
-      Staging the change first with `agent.stage.stage` rejects it before touching the repo:
+      If that file lands in `modules/`, Yen refuses to export any `nixosConfigurations` and explains the violation at `nix eval --json .#invalid-flake-errors`.
+      You can also test a proposed change without touching your repo using `agent.stage.stage`:
 
       ${d.output "agent.stage.stage verdict" {
         inherit (staged) ok reasons;
         violations = map (v: v.invariant) staged.newViolations;
       }}
 
-      Next, see how to organize a repository for both flakes and flakeless Nix in [Flakes & Flakeless Nix](/start/project-layout/).
+      Next, see how to organize a repository for both flakes and flakeless Nix in [Repo Layout: Flakes & Flakeless](/start/project-layout/).
     '';
   };
 }

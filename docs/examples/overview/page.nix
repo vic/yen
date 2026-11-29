@@ -1,49 +1,104 @@
-# Start: Overview — Yen in four words using real NixOS and Home Manager config.
+# Start: Why Yen? — plain-English overview grounded in NixOS and Home Manager.
 {
   yen,
   yenPkg,
+  std,
   ...
 }:
 let
+  b = builtins;
   d = yen.helpers.docs;
-  res = yenPkg.eval ./_files;
+  res = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files
+      d.stdOut
+      (
+        { yen, ... }:
+        {
+          yen.kinds.host.sinks.unfree.into.out =
+            { host, unfree, ... }:
+            if unfree == [ ] then { } else { unfree.${host.name} = unfree; };
+        }
+      )
+    ];
+  };
 in
 {
   yen.page.overview = {
-    title = "Overview";
+    title = "Why Yen?";
     section = yen.section.start;
     target = "docs/overview.md";
     order = 10;
-    summary = "See how Yen changes NixOS and Home Manager configuration using four words: kinds, scopes, aspects, and sinks.";
+    summary = "What Yen solves over a custom NixOS and Home Manager repo, explained in four plain ideas.";
     checks = {
       eval-ok = res.ok;
-      laptop-got-bluetooth-and-ssh =
-        res.out.nixos.laptop.services.openssh.enable && res.out.nixos.laptop.hardware.bluetooth.enable;
+      laptop-got-docker-and-bluetooth =
+        res.out.nixos.laptop.virtualisation.docker.enable
+        && res.out.nixos.laptop.hardware.bluetooth.enable
+        && res.out.nixos.laptop.services.openssh.enable;
       server-got-ssh-only =
-        res.out.nixos.server.services.openssh.enable && !(res.out.nixos.server ? hardware);
-      alice-got-git-and-neovim =
-        res.out.hm.laptop.alice.programs.git.enable && res.out.hm.laptop.alice.programs.neovim.enable;
+        res.out.nixos.server.services.openssh.enable && !(res.out.nixos.server ? virtualisation);
+      alice-got-git-and-alias =
+        res.out.hm.laptop.alice.programs.git.enable
+        && res.out.hm.laptop.alice.programs.zsh.shellAliases.d == "docker";
+      vscode-unfree-bubbled = b.elem "vscode" res.out.unfree.laptop;
     };
     body = ''
-      Most NixOS repositories drown in `mkHost` helpers, `specialArgs`, and repeated `mkIf` blocks.
-      Yen replaces that glue with four plain words.
+      If you have maintained a NixOS and Home Manager repo for a few years, four frustrations probably sound familiar.
 
-      1. **Kinds** describe the shapes of things in your fleet (`host`, `mac`, `user`, `service`).
-      2. **Scopes** form the tree of active placements created by `spawns` (`host:laptop/user:alice`).
-      3. **Aspects** attach NixOS, Home Manager, Kubernetes, or Terraform config wherever `at` holds.
-      4. **Sinks** collect config emitted by aspects and reduce it cleanly into outputs.
+      1. **One feature lives in four files.** Enabling Docker or VS Code means editing a NixOS host file, a Home Manager profile, `allowUnfreePredicate`, and firewall rules separately.
+      2. **Glue code takes over.** You write `mkHost` helpers, pass `specialArgs` down three layers, and guard modules with fragile `lib.mkIf` checks on string tags.
+      3. **Priority fights hide bugs.** Two modules touch the same option, and someone slaps `lib.mkForce` on top until the next refactor breaks it.
+      4. **NixOS checks one host at a time.** Duplicate LAN IPs, broken cross-host links, or missing backups slip straight into `nixos-rebuild`.
 
-      Here is a small NixOS and Home Manager fleet with two hosts and one user.
+      Yen fixes all four in pure Nix with zero external dependencies.
+      You keep standard NixOS and Home Manager modules, and Yen handles how they target machines, combine, and verify as one fleet.
+
+      ## Four ideas, mapped to Nix
+
+      ${d.table
+        [ "Yen word" "Plain-English meaning" "What it replaces in Nix" ]
+        [
+          [
+            "**Kind & instance**"
+            "A typed record for a machine, user, or service (`std.modules.all` already defines `host`, `mac`, `guest`, `user`, `home`)."
+            "Untyped `hosts.nix` attrsets and `specialArgs`."
+          ]
+          [
+            "**Aspect**"
+            "A self-contained feature module that declares where it applies (`at = ...`)."
+            "Manual `imports = [ ... ]` lists and scattered `lib.mkIf` blocks."
+          ]
+          [
+            "**Sink**"
+            "A typed bucket where features drop config (`nixos`, `hm`, `firewall`, `unfree`, or your own shared bucket) with an explicit combine rule."
+            "Ad-hoc module merging, `mkForce` battles, and duplicated lists."
+          ]
+          [
+            "**Invariant**"
+            "A pure-Nix rule checked across every host and user together before anything builds."
+            "Per-host `assertions` that cannot see other machines."
+          ]
+        ]
+      }
+
+      ## One feature across NixOS, Home Manager, and unfree
+
+      First, declare your machines and users using `std.modules.all`.
+      You do not have to write schema boilerplate to start.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
-      Now add two aspects in a second file.
-      One aspect configures every host with SSH and its hostname.
-      The other enables Bluetooth on `laptop` and configures Git and Neovim for every user on that laptop.
+      Next, write two small features.
+      Notice `workstation-dev` enables Bluetooth and Docker on NixOS, sets Alice's `d` alias in Home Manager, and allows `"vscode"` in `unfree` all in one place.
+      `server` never receives workstation settings.
 
-      ${d.file ./_files/aspects.nix "modules/aspects.nix"}
+      ${d.file ./_files/features.nix "modules/features.nix"}
 
-      Verify the fleet and inspect the generated NixOS and Home Manager config with `nix eval`:
+      Verify the whole fleet and inspect the evaluated config from your shell:
 
       ${d.sh ''
         nix eval .#yen.ok
@@ -51,17 +106,18 @@ in
         nix eval .#hm
       ''}
 
-      ${d.output "nix eval .#nixos + .#hm" res.out}
+      ${d.output "nix eval .#nixos + .#hm + .#unfree" res.out}
 
-      With `std.lib.nixos` wired in `flake.nix`, activate any host with `sudo nixos-rebuild switch --flake .#laptop`.
+      With `std.lib.nixos` wired in `flake.nix`, activate your laptop with `sudo nixos-rebuild switch --flake .#laptop`.
 
-      ## Why those four words unlock fleet-wide config
+      ## What this unlocks as your repo grows
 
-      - **Typed refs replace string names.** `yen.host.laptop` and `yen.user.alice` are checked references, so typos fail right away.
-      - **Rules work across hosts.** `at` and `yen.invariants` use ${d.tupu}-inspired Datalog so services and checks reason across the whole fleet.
-      - **Sinks compose both ways.** Sinks follow ${d.cyclejs} dataflow, letting users request host daemons upward and react to host state downward.
+      - **Checked references instead of string tags.** Mistyping `yen.host.lpatop` fails immediately with a suggestion instead of silently disabling a feature.
+      - **Whole-fleet verification.** Every `at` selector and `yen.invariants` rule runs in one ${d.tupu}-inspired Datalog solver, catching cross-host mistakes before deployment.
+      - **Two-way composition.** Sinks follow ${d.cyclejs} dataflow so users can request host services upward, read host state downward, and stay walled off in standalone Home Manager.
+      - **Beyond NixOS.** The exact same fleet can emit nix-darwin, Kubernetes manifests, Terraform JSON, AI tool configs, and CI workflows.
 
-      Next, build a multi-file fleet in [Getting Started](/start/getting-started/).
+      Next, build your first working NixOS and Home Manager flake in [Your First Fleet](/start/getting-started/).
     '';
   };
 }

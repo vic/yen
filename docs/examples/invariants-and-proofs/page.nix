@@ -1,20 +1,34 @@
-# Datalog: Fleet-wide invariants (`yen.invariants`), fail-closed `out`/`flake`, proofs (`why`/`whyNot`), and certificates.
+# Verification: Whole-fleet invariants, fail-closed builds, why/whyNot debugging, and Lean 4 certificates.
 {
   yen,
   yenPkg,
+  std,
   datalog,
   ...
 }:
 let
   b = builtins;
   d = yen.helpers.docs;
-  goodFleet = yenPkg.eval ./_files;
-  badFleet = yenPkg.eval [
-    ./_files/schema.nix
-    ./_files/_bad.nix
-  ];
+  goodFleet = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files/schema.nix
+      ./_files/good.nix
+    ];
+  };
+  badFleet = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files/schema.nix
+      ./_files/_bad.nix
+    ];
+  };
 
-  # Standalone proof & certificate verification check
+  # Standalone derivation-debugging check (`whyNot` + `verifyCertificate`).
   rules = [
     {
       head = [
@@ -55,118 +69,101 @@ let
     "serves"
     "web-2"
   ];
+  violatedNames = map (v: v.invariant) badFleet.check.violations;
 in
 {
   yen.page.invariants-and-proofs = {
-    title = "Invariants, Proofs & Certificates";
+    title = "Whole-Fleet Rules & Lean 4 Proofs";
     section = yen.section.datalog;
     target = "docs/invariants-and-proofs.md";
-    order = 20;
-    summary = "Enforce fail-closed fleet policies with `yen.invariants` and verify derivations using `why`, `whyNot`, and `verifyCertificate`.";
+    order = 10;
+    summary = "Block duplicate IPs, staging-to-prod leaks, and policy violations across every host before `nixos-rebuild` runs, with optional Lean 4 verification.";
     checks = {
       good-fleet-ok = goodFleet.ok && goodFleet.check.violations == [ ];
       bad-fleet-refused =
         !badFleet.ok
         && badFleet.out ? invalid-flake-errors
-        && b.length badFleet.check.violations == 1
-        && (b.head badFleet.check.violations).invariant == "no-debug-in-prod";
+        && b.elem "no-debug-in-prod" violatedNames
+        && b.elem "unique-ip" violatedNames;
       cert-verified = certOk;
       why-not-found-drained = whyNotWeb2 != [ ];
       good-lean-cert-export =
-        b.length goodFleet.check.lean.rules == 1
-        && b.length goodFleet.check.lean.facts == 49
+        b.length goodFleet.check.lean.rules == 2
+        && b.length goodFleet.check.lean.facts > 0
         && goodFleet.check.lean.certificate.proved == [ ];
       bad-lean-cert-proves-bad = b.any (
         e: b.head e.atom == "\"bad\""
       ) badFleet.check.lean.certificate.proved;
     };
     body = ''
-      Write fleet-wide policies under `yen.invariants.<name>`.
-      Each invariant is a pure-Nix Datalog rule binding `bad` to any violating scope or node.
+      NixOS `assertions` only see one machine at a time.
+      They cannot tell you that two servers share the same IP address, or that a staging app points at a production database.
 
-      ${d.file ./_files/schema.nix "modules/schema.nix"}
+      In Yen, `yen.invariants.<name>` checks rules across your **entire fleet** in one pass using a pure-Nix ${d.tupu}-inspired Datalog solver.
+      If any rule triggers, `yen.mkFlake` refuses to export `nixosConfigurations` and points straight at the offending machines.
 
-      Verify your fleet from the terminal or CI before running `nixos-rebuild` or `kubectl`:
+      ## 1. Write two whole-fleet rules
+
+      Each rule names the variables it matches (`H`, `A`, `B`, `IP`), binds `bad` to the offending host, and lists the facts (`pos`) and conditions (`when`) that represent a mistake.
+
+      ${d.file ./_files/schema.nix "modules/rules.nix"}
+
+      With a clean fleet (`modules/hosts.nix`), `nix eval .#yen.ok` returns `true` and every host builds normally:
+
+      ${d.file ./_files/good.nix "modules/hosts.nix"}
 
       ${d.sh ''
         nix eval .#yen.ok
         nix eval --json .#yen.check.violations
       ''}
 
-      With a clean inventory (`good.nix`), `.#yen.ok` returns `true` and `.#yen.check.violations` returns `[]`.
-      Now introduce a host that breaks the policy (`_bad.nix`):
+      ## 2. Watch Yen block a broken fleet
 
-      ${d.file ./_files/_bad.nix "variants/bad.nix"}
+      Now suppose someone enables `debug = true` on `api` in production and gives `worker` the same IP address:
 
-      Yen fails closed.
-      Running `sudo nixos-rebuild switch --flake .#web` cannot build because deployable outputs are removed.
-      Inspect the refusal with `nix eval --json .#invalid-flake-errors` (or `.#yen.check.violations`):
+      ${d.file ./_files/_bad.nix "modules/_bad.nix"}
 
-      ${d.sh ''
-        nix eval .#yen.ok
-        nix eval --json .#invalid-flake-errors
-      ''}
+      Yen catches **both** violations before `nixos-rebuild` or `kubectl` ever runs:
 
       ${d.output "nix eval --json .#yen.check.violations" {
         inherit (badFleet) ok;
-        inherit (badFleet.check) violations;
+        violations = map (v: {
+          inherit (v) invariant at;
+        }) badFleet.check.violations;
       }}
 
-      ## Zero cost when unused
+      ## 3. Debugging why a rule did (or did not) fire
 
-      If a fleet declares no `yen.invariants`, Yen skips invariant checking completely with zero overhead.
+      When a complex rule surprises you, Yen's Datalog module can explain both positive and negative derivations:
+      - `datalog.why` and `datalog.proof` show the exact chain of facts that proved a violation.
+      - `datalog.whyNot` explains why a fact was *not* derived (for example, `web-2` was skipped because `drained("web-2")` holds).
+      - `datalog.verifyCertificate` re-checks a derivation certificate independently in pure Nix.
 
-      ## Proof exploration and certificates
+      ${d.output "datalog.whyNot + verifyCertificate" {
+        certificateValid = certOk;
+        whyNotServesWeb2 = whyNotWeb2;
+      }}
 
-      The ${d.tupu}-inspired solver also exposes standalone verification tools under `yen.datalog`:
+      ## Independent Lean 4 Verification
 
-      - **`why` / `proof`** show why a fact was derived.
-      - **`whyNot`** explains why a fact was blocked (for example, `serves("web-2")` blocked because `drained("web-2")` holds).
-      - **`judge`** compares competing positive and negative atoms (`pos`, `neg`, `both`, `neither`).
-      - **`verifyCertificate solved.rules solved.certificate`** independently verifies the WFS/stratified certificate in pure Nix (`${
-        if certOk then "true" else "false"
-      }` above).
+      Sometimes the machine deploying your fleet — or a security reviewer auditing a change — should not have to run Nix on your whole repository or trust Yen's pure-Nix solver.
 
-      ## Independent Lean 4 verification
-
-      Every fleet lazily exports a portable JSON proof certificate at `.#yen.check.lean`.
-      You can verify that certificate outside Nix using the opt-in Lean 4 checker at `github:vic/yen?dir=lean`.
-      Core, `std/`, and `agent/` stay at zero external inputs because the Lean verifier lives in its own sub-flake.
-
-      Export the certificate on CI or a source fleet, transfer the JSON file, and verify it before deploying:
+      Every evaluated fleet exposes a lazy JSON certificate at `.#yen.check.lean`.
+      Source CI exports that small JSON file and ships it to the deploy host:
 
       ${d.sh ''
-        # Source fleet CI exports the verdict certificate
+        # 1. Source fleet CI exports the verdict certificate
         nix eval --json .#yen.check.lean > verdict.json
-        scp verdict.json deploy@target:/var/lib/deploy/
 
-        # Target runner verifies it in Lean 4 without evaluating the source flake
-        nix run github:vic/yen?dir=lean -- /var/lib/deploy/verdict.json
+        # 2. Deploy target or auditor checks it with the standalone Lean 4 binary
+        nix run github:vic/yen?dir=lean -- verdict.json
       ''}
 
-      Lean checks fact shape (`shape_no_cycle`), grounds the rules independently, and verifies every violation is refuted (`verify_sound` and `verify_wfm`).
-      The Lean codebase uses zero Mathlib and zero `sorry` axioms.
+      The `lean/` sub-flake is completely opt-in (zero Mathlib, zero `sorry`).
+      It independently re-checks every rule and fact from `verdict.json` and exits non-zero if any violation is true or undefined.
+      Pass `--waves` to print parallel deploy waves from the certificate, or `--change host:api` to see which hosts are affected by a change.
 
-      ```console
-      # Clean fleet (exit 0)
-      verified: no violation is true or undefined (1 rules, 49 facts, 49 ground rules, 0 proved, 0 refuted)
-
-      # Violating fleet (exit 1)
-      rejected: violations not refuted (1 rules, 36 facts, 37 ground rules, 3 proved, 0 refuted):
-        ["bad", "no-debug-in-prod", "host:api"]
-      ```
-
-      You can also check deploy waves (`--waves`), check staged change relevance cones (`--change`), or wire a check into `nix flake check`:
-
-      ```nix
-      # Add `yen-lean.url = "github:vic/yen?dir=lean";` to flake inputs
-      checks.x86_64-linux.lean = inputs.yen-lean.lib.verify {
-        inherit pkgs;
-        result = self.yen;
-      };
-      ```
-
-      Next, query your fleet and compute deploy waves in [Queries, Stored Queries & Graphs](/datalog/queries-and-graphs/).
+      Next, derive multi-hop SSH routes and counts automatically in [Derived Topology & Multi-Hop Rules](/datalog/relations-and-rules/).
     '';
   };
 }

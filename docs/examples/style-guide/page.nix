@@ -1,41 +1,48 @@
-# Project: Style guide for fleet authors writing idiomatic Yen modules.
+# Project: Practical style guide for clean, fast, maintainable Yen fleets.
 {
   yen,
   yenPkg,
+  std,
   ...
 }:
 let
   d = yen.helpers.docs;
-  res = yenPkg.eval ./_files;
+  res = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files
+      d.stdOut
+    ];
+  };
 in
 {
   yen.page.style-guide = {
-    title = "Style Guide";
+    title = "Idiomatic Yen Style";
     section = yen.section.project;
     target = "docs/style-guide.md";
     order = 10;
-    summary = "Write clean Yen fleets: typed refs instead of string tags, one `let` per file, lifted tree requests, and readable helpers.";
+    summary = "Practical habits that keep multi-host Yen fleets readable, fast to evaluate, and typo-proof.";
     checks = {
       eval-ok = res.ok;
-      api-resolves-web = res.out.nixos.api.networking.extraHosts == "192.0.2.11 web";
-      web-resolves-api = res.out.nixos.web.networking.extraHosts == "192.0.2.10 api";
+      both-prod-hosts-got-ssh =
+        res.out.nixos.web.services.openssh.enable && res.out.nixos.db.services.openssh.enable;
+      peers-computed = res.out.peers.web == [ "db" ] && res.out.peers.db == [ "web" ];
     };
     body = ''
-      A Yen fleet stays easy to read when every file does one job:
+      A few small habits make a huge difference once a fleet grows past five hosts:
 
-      1. **Separate schema, data, and behavior.** Put `yen.kinds` in one file, `yen.<kind>.<name>` instances in host/user files, and `yen.aspects` by feature.
-      2. **Always use refs, never string tags.** Replace `"prod"` or `"nvidia"` with a data-only kind (`yen.kinds.env = { }; yen.env.prod = { };`).
-      3. **Name selectors once in `yen.helpers`.** If two aspects share a condition, give it a readable name instead of repeating `at.all [...]`.
-      4. **Lift Tree Driver requests to the top `let`.** Write `allHosts = { instances = yen.kinds.host; };` once, then pass it to both `tree = [ allHosts ];` and `tree.select allHosts`.
-      5. **Keep one `let` at the top of each file.** Avoid `rec`, `with`, and nested `let` blocks. Every name stays easy to read.
+      1. **Refs over strings**: declare empty enum kinds (`yen.kinds.env = {}; yen.env.prod = {};`) instead of string tags, and compare references with `yen.lib.same`.
+      2. **Split reusable features from personal hosts**: put generic aspects, kits, and shared sinks in a reusable folder (or flake), and keep personal hostnames, users, and overrides in `./modules`.
+      3. **Lift `tree.select` queries to the top `let`**: defining `allHosts = { instances = yen.kinds.host; };` once at the top lets Yen reuse the same query result across every host instead of re-running it per machine.
+      4. **One `let` per file, zero `with` or `rec`**: qualify `b = builtins;` at the top and avoid `with pkgs;` so every identifier is obvious to read and refactor.
 
       ${d.file ./_files/idiomatic.nix "modules/idiomatic.nix"}
 
-      Verify the fleet and inspect the generated `/etc/hosts` entries with `nix eval .#nixos`:
+      ${d.output "nix eval .#nixos + .#peers" res.out}
 
-      ${d.output "nix eval .#nixos" res.out.nixos}
-
-      For contributor coding standards inside Yen's own repository, read [Contributing to Yen](/project/contributing/).
+      For contributor rules and test commands for Yen itself, see [Contributing](/project/contributing/).
     '';
   };
 }

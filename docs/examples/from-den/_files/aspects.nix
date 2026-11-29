@@ -1,17 +1,22 @@
-{ yen, ... }:
 {
-  # Den `includes` -> `use`, Den `provides.to-users` -> `on.user`
-  yen.aspects.workstation = {
-    at = yen.host.igloo;
-    use = [ yen.aspects.ssh ];
-    on.user.use = [ yen.aspects.dev-shell ];
+  yen,
+  at,
+  ...
+}:
+{
+  # Embedded user requests port 8080 upward on the host AND configures Fish in Home Manager.
+  yen.aspects.dev-shell = {
+    at = yen.user.alice;
+    firewall.tcp = [ 8080 ];
+    hm.programs.fish.enable = true;
   };
 
-  yen.aspects.ssh.firewall = 22;
-
-  # Den user quirk bubbling up to host firewall -> emit `firewall` directly from the user aspect
-  yen.aspects.dev-shell = {
-    hm.shell = "fish";
-    firewall = 3000;
+  # Shared across embedded users AND standalone `home` (`wall = true` prevents OS leaks).
+  yen.aspects.git-defaults = {
+    at = at.anyOf [
+      yen.kinds.user
+      yen.kinds.home
+    ];
+    hm.programs.git.enable = true;
   };
 }

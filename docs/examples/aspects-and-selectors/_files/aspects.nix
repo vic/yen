@@ -4,26 +4,34 @@
   ...
 }:
 {
-  # Reverse-ref join: any host pointed to as `primary` by a prod host gets Postgres + Borg
-  yen.aspects.postgres-primary = {
-    at = at.all [
-      yen.kinds.host
-      (at.targetOf yen.kinds.host.fields.primary (at.under (yen.kinds.cluster.where { prod = true; })))
-    ];
-    nixos.services.postgresql.enable = true;
-    use = [ yen.aspects.pg-backups ];
-  };
-
-  # Forward-ref hop: any host pointing at a `primary` gets its DATABASE_HOST automatically
-  yen.aspects.db-client = {
-    at = at.via yen.kinds.host.fields.primary yen.kinds.host;
+  yen.aspects.borg-backup = {
     nixos =
       { host, ... }:
       {
-        environment.variables.DATABASE_HOST = host.primary.addr;
+        services.borgbackup.jobs.${host.name}.enable = true;
       };
   };
 
-  # Pulled in by `use` above, no `at` needed of its own
-  yen.aspects.pg-backups.nixos.services.borgbackup.jobs.pg.enable = true;
+  # Runs on every host unless a host opts out via `drop`.
+  yen.aspects.telemetry = {
+    at = yen.kinds.host;
+    nixos.services.prometheus.exporters.node.enable = true;
+  };
+
+  # Reverse link: runs on any host referenced by another host's `db` field.
+  yen.aspects.postgres-server = {
+    at = at.targetOf yen.kinds.host.fields.db at.any;
+    nixos.services.postgresql.enable = true;
+    use = [ yen.aspects.borg-backup ];
+  };
+
+  # Forward link: runs on any host whose `db` lives in cluster `eu`.
+  yen.aspects.eu-db-client = {
+    at = at.via yen.kinds.host.fields.db (yen.kinds.host.where { cluster = yen.cluster.eu; });
+    nixos =
+      { host, ... }:
+      {
+        environment.variables.DATABASE_HOST = host.db.addr;
+      };
+  };
 }

@@ -1,4 +1,4 @@
-# Reference: Glossary of core Yen terms with links to the pages that teach each one.
+# Reference: Plain-English glossary of Yen terms grounded in Nix concepts.
 { yen, ... }:
 let
   d = yen.helpers.docs;
@@ -9,77 +9,77 @@ in
     section = yen.section.reference;
     target = "docs/glossary.md";
     order = 20;
-    summary = "One-line definitions for every core term in Yen.";
+    summary = "Plain-English definitions for every Yen term, mapped to Nix concepts you already know.";
     checks = {
       has-terms = true;
     };
     body = ''
       ${d.table
-        [ "Term" "Meaning" ]
+        [ "Term" "Plain-English meaning" ]
         [
           [
             "**Kind**"
-            "A typed schema (`yen.kinds.<k>`) declaring fields, sinks, and child `spawns`. See [Kinds, Inheritance & Ref Enums](/model/kinds-and-extends/)."
+            "A typed record schema (`yen.kinds.host`, `yen.kinds.service`) declaring fields, sinks, and children. `std.modules.all` already defines `host`, `mac`, `guest`, `user`, and `home`. See [Typed Inventory & Ref Enums](/model/kinds-and-extends/)."
           ]
           [
-            "**Data kind**"
-            "A kind with no `spawns` entry, used for checked enum refs instead of strings."
+            "**Data kind (ref enum)**"
+            "A small kind with no children (like `yen.kinds.gpu = {}; yen.gpu.nvidia = {};`) used instead of fragile string tags."
           ]
           [
             "**`extends`**"
-            "Kind inheritance copying fields and sinks while enabling sub-kind matching in `at`."
+            "Schema inheritance (`host` and `mac` both extend `machine`) so shared fields and aspects apply to both."
           ]
           [
             "**Instance**"
-            "A named value of a kind (`yen.<k>.<name>`)."
+            "One named entry of a kind, such as `yen.host.laptop` or `yen.user.alice`."
           ]
           [
             "**Ref**"
-            "A typed Nix reference to a kind, instance, field, sink, aspect, kit, role, or relation."
+            "A checked Nix reference (`yen.host.laptop`, `yen.gpu.nvidia`, `yen.aspects.ssh`). Typos fail at eval time with spelling suggestions."
           ]
           [
-            "**Scope**"
-            "One active placement of an instance in the tree, identified by its path (for example `host:web/user:alice`). See [Scopes, Spawns & Nested Kinds](/model/scopes-and-spawns/)."
+            "**Scope (placement)**"
+            "One active spot in your fleet tree, such as `host:laptop` or `host:laptop/user:alice`. See [Organizing Hosts, Users & Sub-Resources](/model/scopes-and-spawns/)."
           ]
           [
             "**`spawns`**"
-            "Functions, `pointing`, or `matching` rules that attach child instances under a parent scope."
+            "How a parent attaches child placements (e.g. `host` spawning its `users`, `guests`, or `disks`)."
           ]
           [
             "**Aspect**"
-            "A behavior unit (`yen.aspects.<name>`) active on scopes matching `at`, emitting values into sinks. See [Aspects & Selectors (`at`)](/behavior/aspects-and-selectors/)."
+            "A self-contained feature module (`yen.aspects.<name>`) that declares where it applies (`at = ...`) and emits into sinks. An aspect without `at` is opt-in via `use`. See [Targeting Features Without `mkIf`](/behavior/aspects-and-selectors/)."
           ]
           [
-            "**Sink**"
-            "A typed collector on a kind (`sinks.<name>`) with a `reduce` function and optional `into`/`intoParent` forwards. See [Sinks, Reducers & Forwarding](/behavior/sinks-and-reducers/)."
+            "**Sink & reducer**"
+            "A typed output bucket (`nixos`, `hm`, `firewall`, `unfree`, `aiMcp`) with an explicit combine rule (`reduce.modules`, `reduce.keyed`, `reduce.layers`, `reduce.merge`). See [Custom Buckets & Merge Rules (Sinks)](/behavior/sinks-and-reducers/)."
           ]
           [
-            "**Cycle component**"
-            "An aspect function `cycle = sources: sinks` modeled on ${d.cyclejs} that reads `tree` and `sinks`. See [Reactive Fixpoint & Interception](/behavior/cycle-reactivity/)."
+            "**Shared sink**"
+            "A tool-agnostic sink (like `aiMcp` or `endpoints`) where features emit once and multiple independent tools read the result. See [Write Once, Target Multiple Tools](/behavior/shared-sinks/)."
           ]
           [
-            "**Wall**"
-            "`wall = true` + `passUp` on a kind, blocking upward sink emissions across a subtree boundary. See [Bidirectional Composition & Walls](/behavior/bidirectional-composition/)."
+            "**`cycle` & middleware**"
+            "A reactive aspect (`cycle = { tree, ... }: ...`) modeled on ${d.cyclejs} that reads fleet data or sinks, plus `yen.cycle.*` wrappers (`redirect`, `isolateSink`) to transform upstream modules without editing them. See [Reactive Fleet Patterns & Middleware (`cycle`)](/behavior/cycle-reactivity/)."
           ]
           [
-            "**Relation**"
-            "A pure-Nix Datalog predicate (`yen.relations.<name>`) inspired by ${d.tupu}. See [Pure-Nix Datalog & Relations](/datalog/relations-and-rules/)."
+            "**Wall (`wall = true`)**"
+            "A boundary on a kind (like standalone `home`) that stops OS-level sinks (`nixos`) from leaking upward to a parent host, allowing only sinks listed in `passUp`. See [Host ↔ User Wiring & Walled Homes](/behavior/bidirectional-composition/)."
           ]
           [
-            "**Invariant**"
-            "A fleet-wide Datalog rule (`yen.invariants.<name>`) that fails closed on violations. See [Invariants, Proofs & Certificates](/datalog/invariants-and-proofs/)."
+            "**Relation & Invariant**"
+            "Pure-Nix Datalog rules inspired by ${d.tupu}: `yen.relations` derives multi-hop topology (like SSH jump reachability), and `yen.invariants` blocks broken fleets before deployment. See [Whole-Fleet Rules & Lean 4 Proofs](/datalog/invariants-and-proofs/)."
           ]
           [
             "**Kit & Assembly**"
-            "A reusable multi-role protocol (`yen.kits`) instantiated with concrete bindings (`yen.assemblies`). See [Kits, Parts & Assemblies](/std/kits-and-assemblies/)."
+            "A reusable multi-role service blueprint (`yen.kits`) stamped onto concrete hosts (`yen.assemblies`), composable into larger stacks via `parts`. See [Building Composable Kits & Assemblies](/std/kits-and-assemblies/)."
           ]
           [
             "**Stored query**"
-            "A named fleet query under `yen.queries.<name>` run via `nix eval --json .#yen.ask.<name>`. See [Queries, Stored Queries & Graphs](/datalog/queries-and-graphs/)."
+            "A named fleet query under `yen.queries.<name>`, runnable via `nix eval --json .#yen.ask.<name>`. See [Blast Radius, Explain & Rollout Waves](/datalog/queries-and-graphs/)."
           ]
           [
-            "**Stage & Grant**"
-            "Dry-run evaluation of proposed edits under ref-typed scope/sink permissions in `agent/`. See [Agent Staging, Grants & Programs](/migrate/agent-governance/)."
+            "**Stage & Grant (`agent/`)**"
+            "Dry-run evaluation of proposed edits under checked host/sink permissions and law-change protection. See [Safe AI & CI Edits (`agent/`)](/migrate/agent-governance/)."
           ]
         ]
       }

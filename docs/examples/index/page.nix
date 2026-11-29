@@ -47,6 +47,33 @@ let
     change = [ ./_files/_bad-agent.nix ];
     grant = webOnlyGrant;
   };
+  relRes = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ../getting-started/_files
+      d.stdOut
+    ];
+  };
+  sinksRes = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ../shared-sinks/_files
+      d.stdOut
+    ];
+  };
+  libRes = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ../reusable-libraries/_files
+      d.stdOut
+    ];
+  };
 in
 {
   yen.page.index = {
@@ -61,16 +88,16 @@ in
       editUrl = false;
       hero = {
         title = "Configure every machine, verify the whole fleet.";
-        tagline = "One pure-Nix model powered by ${d.tupuHtml}-inspired Datalog and ${d.cyclejsHtml} reactivity for NixOS, Home Manager, Kubernetes, and Terraform.";
+        tagline = "Stop scattering one feature across four files and catching cross-host mistakes in production. Pure Nix, zero external dependencies — powered by ${d.tupuHtml}-inspired rules and ${d.cyclejsHtml} dataflow.";
         actions = [
           {
-            text = "Getting Started";
-            link = "/start/getting-started/";
+            text = "Why Yen?";
+            link = "/start/overview/";
             icon = "right-arrow";
           }
           {
-            text = "A Fleet on One Page";
-            link = "/start/one-page-fleet/";
+            text = "Your First Fleet";
+            link = "/start/getting-started/";
             variant = "minimal";
           }
         ];
@@ -108,6 +135,23 @@ in
         && b.length heroRes.check.lean.facts == 123
         && heroRes.check.lean.certificate.proved == [ ]
         && b.any (e: b.head e.atom == "\"bad\"") badVerify.check.lean.certificate.proved;
+      hero-datalog-relations =
+        relRes.ok
+        && relRes.out.nixos.qa-box.users.users.alice.extraGroups == [ "docker" ]
+        && !(relRes.out.nixos.qa-box.users.users ? bob);
+      hero-shared-sinks =
+        sinksRes.ok
+        &&
+          b.match ".*github-mcp-server.*" sinksRes.out.hm.laptop.alice.home.file.".claude/mcp.json".text
+          != null
+        &&
+          b.match ".*github-mcp-server.*" sinksRes.out.hm.laptop.alice.home.file.".codex/mcp.json".text
+          != null;
+      hero-reusable-library =
+        libRes.ok
+        && libRes.out.nixos.workstation.services.openssh.ports == [ 2222 ]
+        && libRes.out.hm.workstation.alice.programs.cargo.enable
+        && !(libRes.out.hm.workstation ? bob);
     };
     body = ''
       ## About
@@ -124,23 +168,22 @@ in
 
       <Features>
 
-        <Feature icon="proof" href="/datalog/invariants-and-proofs/" title='${d.tupuHtml}-inspired fleet verification'>
-          Write whole-fleet rules in pure Nix with no string syntax.
-          Broken topologies fail closed before `nixos-rebuild` or `kubectl` ever runs.
+        <Feature icon="proof" href="/datalog/invariants-and-proofs/" title="Whole-fleet verification & Lean 4 proofs">
+          Write cross-host rules in pure Nix with ${d.tupuHtml}-inspired Datalog.
+          Catch duplicate IPs and staging-to-prod leaks before `nixos-rebuild` or `kubectl` ever runs.
         </Feature>
 
-        <Feature icon="related" href="/behavior/bidirectional-composition/" title='${d.cyclejsHtml} reactive sinks'>
-          Users request host services upward and react to host state downward.
-          Standalone homes stay walled so OS settings never leak across boundaries.
+        <Feature icon="related" href="/behavior/shared-sinks/" title="Write once, wire everywhere">
+          ${d.cyclejsHtml}-style sinks let one feature configure NixOS, Home Manager, `unfree`, firewall ports, or shared AI MCPs across multiple tools with zero coupling.
         </Feature>
 
-        <Feature icon="platforms" href="/std/machines-and-targets/" title="NixOS, Home Manager and beyond">
-          Drive NixOS hosts, macOS machines, Home Manager profiles, Kubernetes Deployments, and Terraform JSON from one shared inventory.
+        <Feature icon="platforms" href="/std/reusable-libraries/" title="Reusable libraries, kits & multi-target">
+          Split generic modules and multi-host kits from personal hosts, and drive NixOS, macOS, Home Manager, Kubernetes, and Terraform from one inventory.
         </Feature>
 
-        <Feature icon="law" href="/migrate/agent-governance/" title="Typed refs and safe agent staging">
+        <Feature icon="law" href="/migrate/agent-governance/" title="Checked refs & safe AI staging">
           Replace fragile string tags with checked Nix references.
-          Stage automated edits under capability grants and trust floors before merging.
+          Dry-run automated edits under host/sink grants and invariant protection before merging.
         </Feature>
 
       </Features>
@@ -148,10 +191,10 @@ in
       ## Where to start
 
       <Ladder>
-        <Rung href="/start/overview/" title="Overview">See how Yen replaces `mkIf` and `specialArgs` with four plain words.</Rung>
-        <Rung href="/start/getting-started/" title="Getting started">Configure a NixOS host and Home Manager user in three short files.</Rung>
-        <Rung href="/start/one-page-fleet/" title="A fleet on one page">Wire services from host refs, verify cross-host rules, and block bad edits.</Rung>
-        <Rung href="/std/machines-and-targets/" title="Beyond NixOS and Home Manager">Generate Darwin, Kubernetes, and Terraform outputs from the same fleet.</Rung>
+        <Rung href="/start/overview/" title="Why Yen?">See how Yen solves the four biggest headaches in custom NixOS and Home Manager repos.</Rung>
+        <Rung href="/start/getting-started/" title="Your first fleet">Build a NixOS and Home Manager flake in three short files with zero schema boilerplate.</Rung>
+        <Rung href="/start/one-page-fleet/" title="A real multi-host fleet">Infer Postgres, firewall ports, and backups from one link, and block bad edits.</Rung>
+        <Rung href="/std/reusable-libraries/" title="Reusable libraries & kits">Share generic modules and multi-host kits cleanly without leaking personal data.</Rung>
       </Ladder>
 
       ## Explore

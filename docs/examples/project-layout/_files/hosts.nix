@@ -1,7 +1,16 @@
-{ yen, ... }:
 {
-  yen.host.node1.addr = "192.0.2.20";
-  yen.aspects.base = {
+  yen,
+  std,
+  ...
+}:
+{
+  imports = [ std.modules.all ];
+
+  yen.host.web = {
+    addr = "198.51.100.20";
+  };
+
+  yen.aspects.base-ssh = {
     at = yen.kinds.host;
     nixos =
       { host, ... }:

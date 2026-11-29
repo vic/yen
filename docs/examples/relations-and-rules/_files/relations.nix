@@ -4,7 +4,7 @@
   ...
 }:
 {
-  # Recursive multi-hop reachability written in pure Nix (zero strings)
+  # Derive multi-hop reachability in pure Nix — terminates cleanly even with cycles.
   yen.relations.reaches = [
     (
       { X, Y }:
@@ -29,7 +29,7 @@
     )
   ];
 
-  # Any host with a multi-hop path to `vault` gets Vault SSH access config
+  # Any host with a multi-hop route to `vault` gets a Vault SSH matchBlock.
   yen.relations.canReachVault =
     { S }:
     {
@@ -39,10 +39,10 @@
 
   yen.aspects.vault-ssh = {
     at = yen.relations.canReachVault;
-    sshConfig.vaultAccess = true;
+    nixos.programs.ssh.extraConfig = "Host vault\n  ForwardAgent no";
   };
 
-  # Inline `at.rule` configures ProxyJump for any host with a direct `jumpVia` hop
+  # Inline rule: every host with a direct `jumpVia` gets ProxyJump wired to its hop's IP.
   yen.aspects.proxy-jump = {
     at = at.rule (
       { S, Y }:
@@ -50,6 +50,10 @@
         pos = [ (yen.facts.host.jumpVia S Y) ];
       }
     );
-    sshConfig = { host, ... }: { proxyJump = host.jumpVia.addr; };
+    nixos =
+      { host, ... }:
+      {
+        environment.variables.SSH_JUMP_HOST = host.jumpVia.addr;
+      };
   };
 }

@@ -4,33 +4,38 @@ import Glyph from './Glyph.astro';
 
 const items = [
 	{
+		q: 'What advantage does Yen give me over my years-long custom NixOS flake?',
+		a: 'One feature configures NixOS, Home Manager, unfree packages, firewall ports, and persistence together. Whole-fleet rules catch cross-host bugs (like duplicate IPs or staging-to-prod leaks) before nixos-rebuild runs, and you can share reusable libraries without forking.',
+		href: '/start/overview/',
+	},
+	{
 		q: 'Do I have to rewrite my whole NixOS config to try Yen?',
-		a: 'No. Start with a check-only file that verifies your hosts and IPs via nix eval .#yen.ok, or import your fleet’s .#yen.targets.host.<name>.module into your existing nixosSystem call.',
+		a: 'No. Start with a 15-line check-only file that verifies your hosts and IPs via nix eval .#yen.ok, or plug .#yen.targets.host.<name>.module straight into your existing nixosSystem call.',
 		href: '/migrate/from-nixos-and-flakes/',
 	},
 	{
+		q: 'Can I share reusable modules without leaking personal hosts or keys?',
+		a: 'Yes. Put generic features, kits, and shared sinks in a reusable folder (exported as .#yenModules), then consume them in any personal flake with opt-in use, typed settings, and drop.',
+		href: '/std/reusable-libraries/',
+	},
+	{
 		q: 'Is Yen only for NixOS and Home Manager?',
-		a: 'No. Yen has zero NixOS dependencies. The same fleet model builds nix-darwin machines, microVMs, Kubernetes Deployments, Terraform JSON, and CI workflows under one set of checks.',
+		a: 'No. Yen has zero NixOS dependencies. The same verified fleet drives nix-darwin machines, MicroVMs, Kubernetes Deployments, Terraform JSON, AI tool configs, and CI workflows.',
 		href: '/std/machines-and-targets/',
 	},
 	{
-		q: 'Why does Yen forbid string tags?',
-		a: 'String tags fail silently when you mistype them. Declaring a data kind such as yen.gpu.nvidia makes every reference checked at eval time with typo suggestions.',
+		q: 'Why does Yen use checked refs instead of string tags?',
+		a: 'String tags fail silently when you mistype them. Declaring a tiny ref kind like yen.gpu.nvidia catches typos at eval time with spelling suggestions.',
 		href: '/model/kinds-and-extends/',
 	},
 	{
-		q: 'Why use Datalog for selectors and verification?',
-		a: 'Every at selector and fleet invariant runs in one pure-Nix solver. It finishes deterministically, derives reverse links like at.targetOf, and refuses broken fleets before deployment.',
-		href: '/datalog/invariants-and-proofs/',
-	},
-	{
 		q: 'Do I need flakes or import-tree?',
-		a: 'Neither. Pass ./modules straight to yen.mkFlake in a flake, or to yen.eval in plain default.nix. Yen walks every *.nix file and skips _-prefixed paths automatically.',
+		a: 'Neither. Pass ./modules straight to yen.mkFlake in a flake, or to yen.eval in plain default.nix. Yen loads every *.nix file automatically and skips _-prefixed paths.',
 		href: '/start/project-layout/',
 	},
 	{
 		q: 'How does Yen keep AI agent edits safe?',
-		a: 'The zero-dependency agent sub-flake stages proposed edits against your base fleet, enforcing ref-typed scope grants, trust floors, and blocking unauthorized edits to your invariants.',
+		a: 'The zero-dependency agent sub-flake dry-runs proposed edits against your base fleet, enforcing checked host/sink grants, trust floors, and blocking unauthorized edits to your invariants.',
 		href: '/migrate/agent-governance/',
 	},
 ];

@@ -1,79 +1,94 @@
-# Migration: Adopting Yen from `configuration.nix` or an existing NixOS flake step by step.
+# Adoption: Real before-and-after migration moving NixOS options out of configuration.nix into Yen.
 {
   yen,
   yenPkg,
+  std,
   ...
 }:
 let
-  b = builtins;
   d = yen.helpers.docs;
-  checkRes = yenPkg.eval ./_files/check-only.nix;
-  incRes = yenPkg.eval ./_files/_incremental.nix;
-  clashRes = yenPkg.eval [
-    ./_files/check-only.nix
-    (
-      { yen, ... }:
-      {
-        yen.host.clone = {
-          addr = "192.0.2.10";
-          region = yen.region.eu;
-        };
-      }
-    )
-  ];
+  res = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files/migrated.nix
+      d.stdOut
+    ];
+  };
+  laptop = res.out.nixos.laptop;
+  server = res.out.nixos.server;
 in
 {
   yen.page.from-nixos-and-flakes = {
-    title = "From NixOS & Flakes";
+    title = "Adopting Yen Incrementally";
     section = yen.section.migrate;
     target = "docs/from-nixos-and-flakes.md";
     order = 10;
-    summary = "Adopt Yen gradually: run check-only invariants, add `.#yen.targets` to an existing flake, or split `configuration.nix`.";
+    summary = "Move real NixOS options out of configuration.nix into Yen step by step without rewriting your flake.";
     checks = {
-      check-only-ok = checkRes.ok;
-      clash-caught = !clashRes.ok && b.any (v: v.invariant == "unique-addr") clashRes.check.violations;
-      incremental-module-ready = b.length incRes.targets.host.laptop.module.imports == 1;
+      eval-ok = res.ok;
+      target-module-ready-for-existing-flake = res.targets.host.laptop ? module;
+      laptop-matches-original-configuration =
+        laptop.networking.hostName == "laptop"
+        && laptop.time.timeZone == "UTC"
+        && laptop.services.openssh.enable
+        && laptop.networking.firewall.allowedTCPPorts == [ 22 ]
+        && laptop.users.users.alice.isNormalUser
+        && laptop.users.users.alice.extraGroups == [ "wheel" ]
+        &&
+          laptop.environment.systemPackages == [
+            "pkgs.git"
+            "pkgs.curl"
+          ]
+        && laptop.system.stateVersion == "25.05";
+      second-host-inherited-everything =
+        server.networking.hostName == "server"
+        && server.services.openssh.enable
+        && server.users.users.alice.isNormalUser;
     };
     body = ''
-      You do not need a flag-day rewrite to start using Yen.
-      Pick the step that fits your repository today.
+      You do **not** need a big-bang rewrite to move an existing NixOS flake to Yen.
+      Keep your current `configuration.nix` and `nixosConfigurations` working, move options over one feature at a time, and verify the resulting NixOS config matches byte-for-byte.
 
-      ## 1. Check a fleet you already have (zero host migration)
+      ## Before: a standard NixOS `configuration.nix`
 
-      Model your existing hosts, IPs, and relationships in one small file and verify invariants with `nix eval .#yen.ok` while your hosts stay untouched:
+      Suppose you currently build `laptop` from a typical `configuration.nix`:
 
-      ${d.file ./_files/check-only.nix "modules/check-only.nix"}
+      ${d.file ./_files/_before-configuration.nix "configuration.nix (before)"}
 
-      Run the check locally or in CI:
+      ## Step 1: Plug Yen into your existing `flake.nix`
+
+      Add Yen to `flake.nix` and include `fleet.targets.host.laptop.module` right next to `./configuration.nix`.
+      Everything still builds through your existing `nixpkgs.lib.nixosSystem` call:
+
+      ${d.fileLang "nix" ./_files/_legacy-flake.txt "flake.nix (transitional)"}
+
+      ## Step 2: Move options out of `configuration.nix` into Yen aspects
+
+      Delete the sections you move from `configuration.nix` and place them in `modules/migrated.nix`.
+      Notice how every option (`networking.hostName`, `time.timeZone`, `services.openssh`, `networking.firewall`, `users.users.alice`, `environment.systemPackages`, `system.stateVersion`) is standard NixOS — and adding `server` immediately reuses all of it:
+
+      ${d.file ./_files/migrated.nix "modules/migrated.nix"}
+
+      Inspect the exact NixOS configuration Yen builds for both `laptop` and `server`:
+
+      ${d.output "nix eval .#nixos" res.out.nixos}
+
+      ## Step 3: Verify identical derivations, then retire `configuration.nix`
+
+      Before switching, check that the NixOS system derivation path matches (or inspect the diff with `nix store diff-closures`):
 
       ${d.sh ''
-        nix eval .#yen.ok
-        nix eval --json .#yen.check.violations
+        nix eval --raw .#nixosConfigurations.laptop.config.system.build.toplevel.drvPath
+        sudo nixos-rebuild switch --flake .#laptop
       ''}
 
-      If a second host reuses `192.0.2.10`, Yen flags the duplicate right away:
+      Once `configuration.nix` is empty, wire `std.lib.nixos` once and hand `flake.nix` directly to `yen.mkFlake`:
 
-      ${d.output "nix eval --json .#yen.check.violations" {
-        cleanOk = checkRes.ok;
-        clashViolations = map (v: v.invariant) clashRes.check.violations;
-      }}
+      ${d.fileLang "nix" ./_files/_migrated-flake.txt "modules/outputs.nix + flake.nix (final)"}
 
-      ## 2. Import one host incrementally via `.#yen.targets`
-
-      Keep your existing `nixpkgs.lib.nixosSystem` call and add `(yen.eval ./modules).targets.host.laptop.module` (or `inputs.fleet.yen.targets.host.laptop.module`) to its `modules` list:
-
-      ${d.file ./_files/_incremental.nix "modules/laptop.nix"}
-
-      ${d.fileLang "nix" ./_files/_legacy-flake.txt "flake.nix"}
-
-      Then build and activate `laptop` with your usual `sudo nixos-rebuild switch --flake .#laptop`.
-
-      ## 3. Move features out of `configuration.nix` one aspect at a time
-
-      Move `ssh`, `users`, `desktop`, and per-host hardware into small aspect files under `modules/`.
-      Verify identical outputs before deleting the old glue by comparing `nixosConfigurations.<host>.config.system.build.toplevel.drvPath`.
-
-      Coming from Den? Read [From Den](/migrate/from-den/).
+      Next, if you are coming from Den, see the 1:1 mapping in [Coming From Den](/migrate/from-den/).
     '';
   };
 }

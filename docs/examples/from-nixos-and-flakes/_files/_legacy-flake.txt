@@ -1,10 +1,28 @@
-let
-  r = yen.eval ./modules;
-in
-nixpkgs.lib.nixosSystem {
-  system = "x86_64-linux";
-  modules = [
-    ./configuration.nix
-    r.targets.host.laptop.module
-  ];
+# Step 1: Keep your existing configuration.nix and plug Yen in beside it
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    yen.url = "github:vic/yen";
+    yen-std.url = "github:vic/yen?dir=std";
+  };
+
+  outputs =
+    inputs:
+    let
+      fleet = inputs.yen.eval {
+        args.std = inputs.yen-std;
+        modules = ./modules;
+      };
+    in
+    {
+      nixosConfigurations.laptop = inputs.nixpkgs.lib.nixosSystem {
+        system = "x86_64-linux";
+        modules = [
+          ./hardware-configuration.nix
+          ./configuration.nix
+          # Import migrated features from Yen one by one:
+          fleet.targets.host.laptop.module
+        ];
+      };
+    };
 }

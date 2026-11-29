@@ -1,52 +1,65 @@
 {
   yen,
+  std,
   types,
-  reduce,
   ...
 }:
 {
-  yen.kinds.host = {
-    fields.addr = types.str;
-    sinks.jobs = {
-      reduce = reduce.merge;
-      into.out =
-        { host, jobs, ... }:
-        {
-          jobs.${host.name} = jobs;
-        };
-    };
-  };
+  imports = [
+    std.modules.all
+    std.kits.sshd
+  ];
 
-  yen.kinds.root.spawns.host = _: yen.host;
-
-  # A reusable backup kit with typed role settings, bounds, and server exports
+  # 1. A two-role backup kit: server exports its endpoint; clients pull it from `peers.server.one`.
   yen.kits.backup.roles = {
     server = {
       min = 1;
       max = 1;
-      exports.target = types.str;
-      emit =
-        { host, ... }:
-        {
-          exports.target = host.addr;
-        };
+      exports.repoHost = types.str;
+      emit = { host, ... }: { exports.repoHost = host.addr; };
+      persist.directories = [ "/srv/backups" ];
     };
     client = {
       min = 1;
-      settings.schedule = types.opt types.str "02:00";
-      jobs =
+      settings.schedule = types.opt types.str "daily";
+      nixos =
         {
           assembly,
-          peers,
           settings,
+          peers,
           ...
         }:
         {
-          ${assembly.name} = {
-            server = peers.server.one.exports.target;
-            inherit (settings) schedule;
+          services.borgbackup.jobs.${assembly.name} = {
+            repo = "borg@${peers.server.one.exports.repoHost}:/srv/backups";
+            startAt = settings.schedule;
           };
         };
     };
+  };
+
+  # 2. Bundle kit: compose `backup` + `sshd` using `parts` with zero boilerplate!
+  yen.kits.managed-backup = {
+    roles = {
+      vault = {
+        min = 1;
+        max = 1;
+      };
+      node.min = 1;
+    };
+    parts =
+      { roles, ... }:
+      {
+        ssh = yen.kits.sshd {
+          server.at = [
+            roles.vault.at
+            roles.node.at
+          ];
+        };
+        borg = yen.kits.backup {
+          server.at = roles.vault.at;
+          client.at = roles.node.at;
+        };
+      };
   };
 }

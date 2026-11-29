@@ -1,41 +1,27 @@
 {
   yen,
-  types,
-  reduce,
+  std,
   ...
 }:
 {
-  yen.kinds.host = {
-    fields.addr = types.str;
-    spawns.guest = yen.lib.pointing yen.kinds.guest.fields.on yen.guest;
-    sinks = {
-      containers = {
-        reduce = reduce.merge;
-        into.out = { host, containers, ... }: { containers.${host.name} = containers; };
-      };
-      knownHosts = {
-        reduce = reduce.merge;
-        into.out = { host, knownHosts, ... }: { mesh.${host.name} = knownHosts; };
-      };
-    };
+  imports = [ std.modules.all ];
+
+  yen.host.box1.addr = "198.51.100.10";
+  yen.host.box2.addr = "198.51.100.20";
+
+  # Guests declare which host runs them (`on = yen.host.box1`); `std` spawns them underneath.
+  yen.guest.api = {
+    on = yen.host.box1;
+    addr = "198.51.100.51";
   };
 
-  yen.kinds.guest = {
-    fields.on = yen.kinds.host;
-    sinks.services = {
-      reduce = reduce.set;
-      intoParent.containers =
-        { guest, services, ... }:
-        {
-          ${guest.name} = services;
-        };
-    };
+  yen.guest.pg = {
+    on = yen.host.box1;
+    addr = "198.51.100.52";
   };
 
-  yen.kinds.root.spawns.host = _: yen.host;
-
-  yen.host.box1.addr = "192.0.2.10";
-  yen.host.box2.addr = "192.0.2.11";
-  yen.guest.web.on = yen.host.box1;
-  yen.guest.db.on = yen.host.box1;
+  # Embed every guest's `nixos` modules into its parent host's `microvm.vms.<guest>`.
+  yen.kinds.guest.sinks.nixos.intoParent.nixos = std.lib.microvmGuest {
+    from = yen.kinds.guest.sinks.nixos;
+  };
 }

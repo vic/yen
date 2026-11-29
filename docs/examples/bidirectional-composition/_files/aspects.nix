@@ -1,26 +1,50 @@
-{ yen, ... }:
-let
-  b = builtins;
-in
 {
-  # 1. Upward flow: user asks its parent host to enable Docker
-  yen.aspects.vic-needs-docker = {
-    at = yen.user.vic;
-    services = "docker";
+  yen,
+  at,
+  ...
+}:
+{
+  # 1. Host publishes read-only `osConfig` facts downward to embedded users and standalone homes.
+  yen.aspects.publish-host-info = {
+    at = yen.kinds.host;
+    osConfig =
+      { host, ... }:
+      {
+        hostName = host.name;
+        hasDocker = true;
+      };
+    on.home.osConfig =
+      { host, ... }:
+      {
+        hostName = host.name;
+        hasDocker = true;
+      };
   };
 
-  # 2. Downward reaction: user reads parent host's reduced `services` sink
-  yen.aspects.docker-alias = {
-    at = yen.kinds.user;
+  # 2. Embedded user requests Docker upward on NixOS AND configures her zsh alias.
+  yen.aspects.user-docker = {
+    at = yen.user.alice;
+    nixos.virtualisation.docker.enable = true;
+    hm.programs.zsh.shellAliases.d = "docker";
+  };
+
+  # 3. Shared profile runs on BOTH embedded `user` and standalone `home`, reading `osConfig`.
+  yen.aspects.shell-env = {
+    at = at.anyOf [
+      yen.kinds.user
+      yen.kinds.home
+    ];
     hm =
-      { sinks, ... }:
-      if b.elem "docker" sinks.services then { programs.zsh.shellAliases.d = "docker"; } else { };
+      { osConfig, ... }:
+      {
+        home.sessionVariables.HOST_NAME = osConfig.hostName;
+      };
   };
 
-  # 3. Wall boundary: standalone home configures Git, and cannot leak PermitRootLogin to `dev`
-  yen.aspects.standalone-home = {
+  # 4. Standalone `home` is walled (`wall = true`): any `nixos` emission is dropped at the boundary.
+  yen.aspects.standalone-profile = {
     at = yen.kinds.home;
-    hm.programs.git.enable = true;
     nixos.services.openssh.settings.PermitRootLogin = "yes";
+    hm.programs.git.enable = true;
   };
 }

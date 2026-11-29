@@ -5,115 +5,63 @@
 # Yen
 
 **Yen** is a pure-Nix configuration and verification framework with zero external dependencies.
-Write typed fleet data and small reactive modules in plain Nix.
-Yen verifies cross-host rules and outputs NixOS, nix-darwin, Home Manager, Kubernetes, Terraform, or custom targets.
+Describe your machines, users, and services once as typed Nix data.
+Write small self-contained feature modules that target hosts, Home Manager, macOS, Kubernetes, Terraform, or custom tools, and verify the whole fleet before anything builds.
 
-[Documentation](https://yen.oeiuwq.com/) · [Overview](https://yen.oeiuwq.com/start/overview/) · [Getting Started](https://yen.oeiuwq.com/start/getting-started/) · [A Fleet on One Page](https://yen.oeiuwq.com/start/one-page-fleet/) · [Sponsor vic](https://github.com/sponsors/vic)
+[Documentation](https://yen.oeiuwq.com/) · [Why Yen?](https://yen.oeiuwq.com/start/overview/) · [Your First Fleet](https://yen.oeiuwq.com/start/getting-started/) · [A Real Multi-Host Fleet](https://yen.oeiuwq.com/start/one-page-fleet/) · [Sponsor vic](https://github.com/sponsors/vic)
 
-## How Yen changes your Nix configuration
+## What Yen solves over a custom Nix config
 
-1. **Whole-fleet verification inspired by [Tupu](https://github.com/vic/tupu).** Every `at` selector and `yen.invariants` rule runs in one pure-Nix Datalog solver, catching cross-host mistakes before anything deploys.
-2. **Bidirectional sinks inspired by [Cycle.js](https://cycle.js.org).** One feature configures both NixOS and Home Manager, lets users request host daemons upward, and isolates standalone homes with `wall = true`.
-3. **Beyond NixOS and Home Manager.** The exact same typed model generates nix-darwin, microVMs, Kubernetes Deployments, Terraform JSON, and CI workflows.
+1. **Stop editing four files per feature.** One module configures NixOS, Home Manager, firewall ports, `unfree`, and persistence together using [Cycle.js](https://cycle.js.org)-style dataflow.
+2. **Catch cross-host bugs before `nixos-rebuild`.** Whole-fleet rules run in a pure-Nix [Tupu](https://github.com/vic/tupu)-inspired Datalog solver, blocking duplicate IPs, staging-to-prod leaks, and missing backups before anything deploys.
+3. **Share reusable libraries without forks.** Split generic modules and multi-host kits from personal host data, let consumers toggle features cleanly, and write shared sinks (like AI MCP servers or skills) once for multiple tools.
+4. **Go beyond NixOS.** The same verified fleet drives nix-darwin, standalone Home Manager, MicroVMs, Kubernetes Deployments, Terraform JSON, and CI workflows.
 
-Every kind, field, sink, aspect, kit, role, and enum is a typed Nix reference, never a string tag.
+Every host, user, sink, aspect, kit, and enum is a checked Nix reference, never a fragile string tag.
 
 ## Small example
 
 ```nix title="modules/fleet.nix"
 {
   yen,
+  std,
   at,
   types,
-  reduce,
   ...
 }:
-let
-  b = builtins;
-in
 {
-  yen.kinds.env = { };
-  yen.env.prod = { };
-  yen.env.staging = { };
+  imports = [ std.modules.all ];
 
-  yen.kinds.host = {
-    fields = {
-      env = yen.kinds.env;
-      db = types.maybe yen.kinds.host;
-      users = types.opt (types.listOf yen.kinds.user) [ ];
-    };
-    spawns.user =
-      host:
-      b.listToAttrs (
-        map (u: {
-          inherit (u) name;
-          value = u;
-        }) host.users
-      );
-    sinks = {
-      nixos = {
-        reduce = reduce.merge;
-        into.out = { host, nixos, ... }: { nixos.${host.name} = nixos; };
-      };
-      hmUsers = {
-        reduce = reduce.merge;
-        into.out = { host, hmUsers, ... }: { hm.${host.name} = hmUsers; };
-      };
-    };
-  };
+  # Add one fleet link (`db`) to the standard `host` schema.
+  yen.kinds.host.fields.db = types.maybe yen.kinds.host;
 
-  yen.kinds.user.sinks.hm = {
-    reduce = reduce.merge;
-    intoParent.hmUsers = { user, hm, ... }: { ${user.name} = hm; };
-  };
+  yen.user.alice.email = "alice@example.org";
 
-  yen.kinds.root.spawns.host = _: yen.host;
+  yen.host.pg.addr = "198.51.100.10";
 
-  yen.user.alice = { };
-  yen.host.pg.env = yen.env.prod;
   yen.host.web = {
-    env = yen.env.prod;
-    db = yen.host.pg;
+    addr = "198.51.100.20";
     users = [ yen.user.alice ];
+    db = yen.host.pg;
   };
 
-  # Pointing web.db at pg installs PostgreSQL on pg automatically
+  # Pointing `web.db = yen.host.pg` turns on PostgreSQL and port 5432 on `pg`.
   yen.aspects.postgres = {
     at = at.targetOf yen.kinds.host.fields.db at.any;
-    nixos = {
-      services.postgresql.enable = true;
-      networking.firewall.allowedTCPPorts = [ 5432 ];
-    };
+    nixos.services.postgresql.enable = true;
+    firewall.tcp = [ 5432 ];
   };
 
-  # One feature configures both NixOS and Home Manager
-  yen.aspects.dev-tools = {
-    at = yen.kinds.host;
+  # One feature configures Docker on NixOS and Alice's shell alias in Home Manager.
+  yen.aspects.dev-docker = {
+    at = yen.host.web;
     nixos.virtualisation.docker.enable = true;
     on.user.hm.programs.zsh.shellAliases.d = "docker";
   };
-
-  # Whole-fleet Datalog invariant: a host and its database must share an env
-  yen.invariants.db-same-env =
-    {
-      H,
-      D,
-      E1,
-      E2,
-    }:
-    {
-      bad = H;
-      pos = [
-        (yen.facts.host.db H D)
-        (yen.facts.host.env H E1)
-        (yen.facts.host.env D E2)
-      ];
-      when = [ (E1.neq E2) ];
-    };
 }
 ```
 
-Verify the fleet and inspect the evaluated config with `nix eval`:
+Verify the fleet and inspect the generated config with `nix eval`:
 
 ```sh
 nix eval .#yen.ok
@@ -121,8 +69,11 @@ nix eval .#nixos
 nix eval .#hm
 ```
 
-```nix title="nix eval .#nixos + .#hm"
+```nix title="nix eval .#nixos + .#hm + .#firewall"
 {
+  firewall = {
+    pg = [ 5432 ];
+  };
   hm = {
     web = {
       alice = {
@@ -138,18 +89,8 @@ nix eval .#hm
   };
   nixos = {
     pg = {
-      networking = {
-        firewall = {
-          allowedTCPPorts = [ 5432 ];
-        };
-      };
       services = {
         postgresql = {
-          enable = true;
-        };
-      };
-      virtualisation = {
-        docker = {
           enable = true;
         };
       };
@@ -165,7 +106,7 @@ nix eval .#hm
 }
 ```
 
-With `std.lib.nixos` wired in your flake (as in the `minimal` template), activate machines with standard Nix commands:
+With `std.lib.nixos` wired in `flake.nix` (as in the `minimal` template), activate machines with standard Nix commands:
 
 ```sh
 sudo nixos-rebuild switch --flake .#web
@@ -177,7 +118,7 @@ nix eval --json .#yen.check.violations
 | Path | Inputs | Purpose |
 | :--- | :--- | :--- |
 | `.` (`github:vic/yen`) | **0** | Core engine (`eval`, `mkFlake`, `at`, `types`, `reduce`, `cycle`, `datalog`, `graphs`) and starter templates |
-| `std/` (`github:vic/yen?dir=std`) | **0** | Multi-platform topology (`machines`), resource protocol (`resources`), target builders (`targets`), and 9 kits |
+| `std/` (`github:vic/yen?dir=std`) | **0** | Multi-platform topology (`machines`), shared resources (`resources`), target builders (`targets`), and 9 kits |
 | `agent/` (`github:vic/yen?dir=agent`) | **0** | Safe change staging (`stage`), capability grants (`grants`), trust floors (`floor`), patch programs (`program`), and `without` |
 | `lean/` (`github:vic/yen?dir=lean`) | `nixpkgs` | Opt-in Lean 4 verifier (`yen-cert-check`) for `.#yen.check.lean`, deploy waves, and change relevance cones (zero Mathlib, zero `sorry`) |
 | `docs/` (`github:vic/yen?dir=docs`) | `nixpkgs`, `home-manager` | Tested documentation fleet, Starlight site, CI devshell, and NixOS/Home Manager e2e checks |

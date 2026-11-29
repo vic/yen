@@ -1,91 +1,100 @@
-# Migration: Translating Den concepts (`hosts`, `aspects`, `includes`/`provides`, batteries, quirks, walls) to Yen.
+# Adoption: Side-by-side translation guide for users coming from Den.
 {
   yen,
   yenPkg,
+  std,
   ...
 }:
 let
+  b = builtins;
   d = yen.helpers.docs;
-  res = yenPkg.eval ./_files;
+  res = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files
+      d.stdOut
+      (
+        { yen, ... }:
+        {
+          yen.kinds.host.sinks.firewall.into.out =
+            { host, firewall, ... }:
+            {
+              firewall.${host.name} = b.concatMap (r: r.tcp or [ ]) firewall;
+            };
+        }
+      )
+    ];
+  };
 in
 {
   yen.page.from-den = {
-    title = "From Den";
+    title = "Coming From Den";
     section = yen.section.migrate;
     target = "docs/from-den.md";
     order = 20;
-    summary = "Map Den hosts, aspects, `includes`/`provides`, batteries, quirks, and walls directly to Yen.";
+    summary = "Map Den concepts (`schema`, `hosts`, `homes`, `ctx`, `provides`, batteries) straight onto Yen and `std.modules.all`.";
     checks = {
       eval-ok = res.ok;
-      host-opened-ssh-and-user-port =
-        res.out.firewall.igloo == [
-          22
-          3000
-        ];
-      tux-got-fish = res.out.hm.igloo.tux.shell == "fish";
+      user-opened-host-port-and-set-fish =
+        res.out.firewall.laptop == [ 8080 ]
+        && res.out.hm.laptop.alice.programs.fish.enable
+        && res.out.hm.laptop.alice.programs.git.enable;
+      standalone-home-got-git = res.out.home."alice@laptop".programs.git.enable;
     };
     body = ''
-      If you already know Den, Yen maps onto the same mental model with typed kinds, ref-only selectors, and bidirectional sinks.
+      If you already use Den, Yen keeps the same aspect-oriented model while replacing string-keyed conventions and manual `ctx` pipelines with checked references, whole-fleet Datalog verification, and ${d.cyclejs}-style sinks.
 
       ${d.table
-        [ "In Den" "In Yen" ]
+        [ "Den concept" "Yen equivalent" ]
         [
           [
+            "`den.schema.host`, `user`, `home`"
+            "`std.modules.machines` (included in `std.modules.all`)"
+          ]
+          [
             "`den.hosts.<sys>.<name>` / `den.homes`"
-            "`yen.host.<name>` / `yen.mac.<name>` / `yen.home.<name>` (`std.modules.machines`)"
+            "`yen.host.<name>`, `yen.mac.<name>`, `yen.home.<name>`"
           ]
           [
-            "`import-tree ./modules`"
-            "Built in — pass `./modules` straight to `yen.mkFlake`"
+            "`den.aspects.<name>` + `includes`"
+            "`yen.aspects.<name>` with `at`, `use`, `set`, `drop`, and `on.<kind>`"
           ]
           [
-            "`den.aspects.<name>`"
-            "`yen.aspects.<name>` with `at` selectors"
+            "`ctx` pipeline / `provides`"
+            "`cycle` components + `yen.cycle.*` middleware (`redirect`, `isolateSink`)"
           ]
           [
-            "`includes = [ ... ]`"
-            "`use = [ yen.aspects.x ]` (and `drop` to opt out)"
-          ]
-          [
-            "`provides.to-users`"
-            "`on.user = { ... };` (or `on.user.use = [ ... ];`) / `at.under`"
-          ]
-          [
-            "`den.batteries.*`"
-            "`yen.kits` + `std` (`machines`, `resources`, `targets`, 9 kits)"
-          ]
-          [
-            "`den.quirks` + pipes"
-            "Typed sinks (e.g. `firewall`, `unfree`) + `${d.cyclejs}` `yen.cycle.*` middleware"
+            "`den.aspects.<name>.nixos` / `homeManager`"
+            "Sinks (`nixos`, `darwin`, `hm`, `os`, `firewall`, `unfree`, `persist`)"
           ]
           [
             "Standalone home isolation"
-            "`wall = true` + `passUp = [ yen.kinds.root.sinks.out ]`"
+            "`wall = true` + `passUp` on `yen.kinds.home` (built into `std`)"
           ]
           [
-            "Custom `den.classes` + `forward`"
-            "Custom sinks with `into.<targetSink>` / `intoParent.<targetSink>`"
+            "`import-tree`"
+            "Not needed — `yen.eval ./modules` and `yen.mkFlake` walk folders natively"
+          ]
+          [
+            "Parametric batteries"
+            "`yen.kits.<name>` + `yen.assemblies.<name>` + `std.kits.*`"
           ]
         ]
       }
 
-      Here is how Den's `includes`, `provides.to-users`, and upward firewall quirk translate into two short Yen files:
+      ## A familiar host + user + standalone home pattern in Yen
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
       ${d.file ./_files/aspects.nix "modules/aspects.nix"}
 
-      Verify the fleet and inspect the bubbled firewall ports and user shell with `nix eval`:
+      Notice `dev-shell` on `yen.user.alice` opens TCP `8080` upward on `laptop` while configuring Fish in Home Manager, and `git-defaults` serves both embedded and standalone Home Manager:
 
-      ${d.sh ''
-        nix eval .#yen.ok
-        nix eval .#firewall
-        nix eval .#hm
-      ''}
+      ${d.output "nix eval .#firewall + .#hm + .#home" res.out}
 
-      ${d.output "nix eval .#firewall + .#hm" res.out}
-
-      Next, see how to stage and govern automated edits in [Agent Staging, Grants & Programs](/migrate/agent-governance/).
+      Next, see how to keep AI coding agents and CI bots inside strict permission boundaries in [Safe AI & CI Edits (`agent/`)](/migrate/agent-governance/).
     '';
   };
 }

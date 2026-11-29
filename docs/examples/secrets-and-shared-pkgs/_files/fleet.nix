@@ -1,95 +1,93 @@
 {
   yen,
+  std,
   types,
-  reduce,
   ...
 }:
 let
   b = builtins;
-  allSecrets = {
-    instances = yen.kinds.secret;
-  };
   allHosts = {
     instances = yen.kinds.host;
   };
-  forHost = host: b.filter (s: b.any (o: yen.lib.same o host) s.owners);
 in
 {
-  # Unspawned data kind: every secret lists typed host refs that own it
+  imports = [ std.modules.all ];
+
+  # 1. Declare secrets as typed fleet data (never raw plaintext).
   yen.kinds.secret.fields = {
-    owners = types.listOf yen.kinds.host;
-    sopsKey = types.secret types.str;
+    owner = types.maybe yen.kinds.host;
+    sopsFile = types.str;
   };
 
-  yen.kinds.host = {
-    fields.sharedPkgs = types.opt types.bool false;
-    sinks = {
-      secretsPlan = {
-        reduce = reduce.flat;
-        into.out = { host, secretsPlan, ... }: { secrets.${host.name} = secretsPlan; };
-      };
-      pkgsRole = {
-        reduce = reduce.one;
-        into.out = { host, pkgsRole, ... }: { sharedPkgs.${host.name} = pkgsRole; };
-      };
-    };
-  };
-
-  yen.kinds.root.spawns.host = _: yen.host;
-
-  yen.host.app1.sharedPkgs = true;
-  yen.host.app2.sharedPkgs = true;
-  yen.host.special = { };
+  yen.kinds.host.fields.needSecrets = types.opt (types.listOf yen.kinds.secret) [ ];
 
   yen.secret.db-pass = {
-    owners = [
-      yen.host.app1
-      yen.host.app2
-    ];
-    sopsKey = "age1-private-material";
+    owner = yen.host.app1;
+    sopsFile = "secrets/prod.yaml";
   };
 
-  # Deliver each secret only to its declared owners
-  yen.aspects.deliver-secrets = {
+  # Two identical x86_64-linux hosts opt into `sharedPkgs = true`.
+  yen.host.app1 = {
+    system = yen.system.x86_64-linux;
+    sharedPkgs = true;
+    needSecrets = [ yen.secret.db-pass ];
+  };
+  yen.host.app2 = {
+    system = yen.system.x86_64-linux;
+    sharedPkgs = true;
+  };
+
+  # Emit real `sops.secrets` entries from typed secret refs.
+  yen.aspects.wire-sops = {
     at = yen.kinds.host;
-    cycle =
-      { host, tree, ... }:
+    nixos =
+      { host, ... }:
       {
-        tree = [ allSecrets ];
-        secretsPlan = map (s: s.name) (forHost host (tree.select allSecrets));
+        sops.secrets = b.listToAttrs (
+          map (s: {
+            inherit (s) name;
+            value.sopsFile = s.sopsFile;
+          }) host.needSecrets
+        );
       };
   };
 
-  # Elect the first sharedPkgs host as leader; followers reuse its evaluated `pkgs`
-  yen.aspects.share-pkgs = {
-    at = yen.kinds.host;
-    cycle =
-      { host, tree, ... }:
-      (shared: {
-        tree = [ allHosts ];
-        pkgsRole =
-          if !host.sharedPkgs || shared == [ ] then
-            {
-              follower = false;
-              leader = host.name;
-            }
-          else
-            {
-              follower = !yen.lib.same (b.head shared) host;
-              leader = (b.head shared).name;
-            };
-      })
-        (b.filter (h: h.sharedPkgs) (tree.select allHosts));
-  };
+  # Whole-fleet rule: every declared secret must have an owner host.
+  yen.relations.secretHasOwner =
+    { S, H }:
+    {
+      head = yen.relations.secretHasOwner S;
+      pos = [ (yen.facts.secret.owner S H) ];
+    };
 
-  # Datalog invariant: forbid orphan secrets with no owners
-  yen.invariants.no-orphan-secret =
+  yen.invariants.secret-has-owner =
     { S }:
     {
       bad = S;
-      pos = [
-        (yen.facts.kind yen.kinds.secret S)
-        (yen.facts.secret.owners S [ ])
-      ];
+      pos = [ (yen.facts.kind yen.kinds.secret S) ];
+      neg = [ (yen.relations.secretHasOwner S) ];
     };
+
+  # 2. Elect one `pkgs` leader per architecture (`app1`) so followers (`app2`) reuse its `pkgs`.
+  yen.aspects.shared-pkgs-plan = {
+    at = yen.kinds.host.where { sharedPkgs = true; };
+    cycle =
+      { host, tree, ... }:
+      (
+        peers:
+        (leader: {
+          tree = [ allHosts ];
+          out.pkgsPlan.${host.name} =
+            if yen.lib.same host leader then
+              { role = "leader"; }
+            else
+              {
+                role = "follower";
+                inheritFrom = leader.name;
+              };
+        })
+          (b.head peers)
+      )
+        (b.filter (h: h.sharedPkgs && yen.lib.same h.system host.system) (tree.select allHosts));
+  };
 }

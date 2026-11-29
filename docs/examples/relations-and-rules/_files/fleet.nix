@@ -1,35 +1,25 @@
 {
   yen,
+  std,
   types,
-  reduce,
   ...
 }:
 {
-  yen.kinds.host = {
-    fields = {
-      addr = types.str;
-      jumpVia = types.maybe yen.kinds.host;
-    };
-    sinks.sshConfig = {
-      reduce = reduce.merge;
-      into.out =
-        { host, sshConfig, ... }:
-        {
-          ssh.${host.name} = sshConfig;
-        };
-    };
-  };
+  imports = [ std.modules.all ];
 
-  yen.kinds.root.spawns.host = _: yen.host;
+  yen.kinds.host.fields.jumpVia = types.maybe yen.kinds.host;
 
-  yen.host.vault.addr = "192.0.2.30";
+  yen.host.vault.addr = "198.51.100.30";
+
   yen.host.bastion = {
-    addr = "192.0.2.20";
+    addr = "198.51.100.20";
     jumpVia = yen.host.vault;
   };
+
   yen.host.laptop = {
-    addr = "192.0.2.10";
+    addr = "198.51.100.10";
     jumpVia = yen.host.bastion;
   };
-  yen.host.kiosk.addr = "192.0.2.40";
+
+  yen.host.isolated.addr = "198.51.100.40";
 }

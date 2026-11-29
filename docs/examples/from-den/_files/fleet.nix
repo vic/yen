@@ -1,42 +1,21 @@
 {
   yen,
-  types,
-  reduce,
+  std,
   ...
 }:
-let
-  b = builtins;
-in
 {
-  yen.kinds.host = {
-    fields.users = types.opt (types.listOf yen.kinds.user) [ ];
-    spawns.user =
-      host:
-      b.listToAttrs (
-        map (u: {
-          inherit (u) name;
-          value = u;
-        }) host.users
-      );
-    sinks = {
-      firewall = {
-        reduce = reduce.set;
-        into.out = { host, firewall, ... }: { firewall.${host.name} = firewall; };
-      };
-      hm = {
-        reduce = reduce.merge;
-        into.out = { host, hm, ... }: { hm.${host.name} = hm; };
-      };
-    };
+  imports = [ std.modules.all ];
+
+  yen.user.alice.email = "alice@example.org";
+
+  yen.host.laptop = {
+    addr = "198.51.100.10";
+    users = [ yen.user.alice ];
   };
 
-  yen.kinds.user.sinks.hm = {
-    reduce = reduce.merge;
-    intoParent.hm = { user, hm, ... }: { ${user.name} = hm; };
+  # Standalone walled Home Manager profile (`wall = true` in `std.modules.machines`).
+  yen.home."alice@laptop" = {
+    user = yen.user.alice;
+    on = yen.host.laptop;
   };
-
-  yen.kinds.root.spawns.host = _: yen.host;
-
-  yen.user.tux = { };
-  yen.host.igloo.users = [ yen.user.tux ];
 }

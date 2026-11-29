@@ -1,90 +1,37 @@
 {
   yen,
+  std,
   at,
   types,
-  reduce,
   ...
 }:
-let
-  b = builtins;
-in
 {
-  yen.kinds.env = { };
-  yen.env.prod = { };
-  yen.env.staging = { };
+  imports = [ std.modules.all ];
 
-  yen.kinds.host = {
-    fields = {
-      env = yen.kinds.env;
-      db = types.maybe yen.kinds.host;
-      users = types.opt (types.listOf yen.kinds.user) [ ];
-    };
-    spawns.user =
-      host:
-      b.listToAttrs (
-        map (u: {
-          inherit (u) name;
-          value = u;
-        }) host.users
-      );
-    sinks = {
-      nixos = {
-        reduce = reduce.merge;
-        into.out = { host, nixos, ... }: { nixos.${host.name} = nixos; };
-      };
-      hmUsers = {
-        reduce = reduce.merge;
-        into.out = { host, hmUsers, ... }: { hm.${host.name} = hmUsers; };
-      };
-    };
-  };
+  # Add one fleet link (`db`) to the standard `host` schema.
+  yen.kinds.host.fields.db = types.maybe yen.kinds.host;
 
-  yen.kinds.user.sinks.hm = {
-    reduce = reduce.merge;
-    intoParent.hmUsers = { user, hm, ... }: { ${user.name} = hm; };
-  };
+  yen.user.alice.email = "alice@example.org";
 
-  yen.kinds.root.spawns.host = _: yen.host;
+  yen.host.pg.addr = "198.51.100.10";
 
-  yen.user.alice = { };
-  yen.host.pg.env = yen.env.prod;
   yen.host.web = {
-    env = yen.env.prod;
-    db = yen.host.pg;
+    addr = "198.51.100.20";
     users = [ yen.user.alice ];
+    db = yen.host.pg;
   };
 
-  # Pointing web.db at pg installs PostgreSQL on pg automatically
+  # Pointing `web.db = yen.host.pg` turns on PostgreSQL and port 5432 on `pg`.
   yen.aspects.postgres = {
     at = at.targetOf yen.kinds.host.fields.db at.any;
-    nixos = {
-      services.postgresql.enable = true;
-      networking.firewall.allowedTCPPorts = [ 5432 ];
-    };
+    nixos.services.postgresql.enable = true;
+    firewall.tcp = [ 5432 ];
   };
 
-  # One feature configures both NixOS and Home Manager
-  yen.aspects.dev-tools = {
-    at = yen.kinds.host;
+  # One feature configures Docker on NixOS and Alice's shell alias in Home Manager.
+  yen.aspects.dev-docker = {
+    at = yen.host.web;
     nixos.virtualisation.docker.enable = true;
     on.user.hm.programs.zsh.shellAliases.d = "docker";
   };
-
-  # Whole-fleet Datalog invariant: a host and its database must share an env
-  yen.invariants.db-same-env =
-    {
-      H,
-      D,
-      E1,
-      E2,
-    }:
-    {
-      bad = H;
-      pos = [
-        (yen.facts.host.db H D)
-        (yen.facts.host.env H E1)
-        (yen.facts.host.env D E2)
-      ];
-      when = [ (E1.neq E2) ];
-    };
 }

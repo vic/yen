@@ -1,7 +1,8 @@
 let
   yen = import ./yen;
+  std = import ./yen/std yen;
 in
 yen.eval {
-  args = { pkgs = import <nixpkgs> { }; };
+  args = { inherit std; };
   modules = ./modules;
 }

@@ -1,43 +1,25 @@
 { yen, ... }:
 {
-  yen.user.dev = { };
+  yen.user.dev.email = "dev@example.org";
+
   yen.host.box = {
-    addr = "192.0.2.10";
+    addr = "198.51.100.10";
     users = [ yen.user.dev ];
   };
 
+  # A user feature declares `"vscode"` unfree right beside installing it — it bubbles to `box`!
   yen.aspects.code-editor = {
     at = yen.user.dev;
     unfree = [ "vscode" ];
+    hm.programs.vscode.enable = true;
   };
 
-  yen.aspects.web-app = {
+  # A service declares its port, secret, and /persist folder all in one aspect.
+  yen.aspects.app-service = {
     at = yen.host.box;
-    services = [
-      {
-        name = "app";
-        port = 8080;
-      }
-    ];
-    firewall = {
-      tcp = [
-        80
-        443
-      ];
-    };
-    secrets = [
-      {
-        name = "app-key";
-        path = "/run/secrets/app-key";
-      }
-    ];
-  };
-
-  # Expose collected resources on `out` for inspection
-  yen.kinds.host.sinks = {
-    unfree.into.out = { host, unfree, ... }: { unfree.${host.name} = unfree; };
-    services.into.out = { host, services, ... }: { services.${host.name} = services; };
-    firewall.into.out = { host, firewall, ... }: { firewall.${host.name} = firewall; };
-    secrets.into.out = { host, secrets, ... }: { secrets.${host.name} = secrets; };
+    firewall.tcp = [ 8080 ];
+    persist.directories = [ "/var/lib/app" ];
+    services.app.port = 8080;
+    secrets."app-key".path = "/run/secrets/app-key";
   };
 }

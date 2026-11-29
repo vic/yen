@@ -1,37 +1,24 @@
 {
   yen,
+  std,
   types,
   reduce,
   ...
 }:
 {
+  imports = [ std.modules.all ];
+
+  # Unwired sink (no `into` and no `allowOrphan = true`): emitting to it triggers `dead-sink`.
   yen.kinds.host = {
-    fields = {
-      addr = types.str;
-      backup = types.maybe yen.kinds.host;
-    };
-    sinks = {
-      nixos = {
-        reduce = reduce.merge;
-        into.out = { host, nixos, ... }: { nixos.${host.name} = nixos; };
-      };
-      # Declared and emitted to, with no consumer (`into` or `allowOrphan`):
-      # surfaces a non-blocking `dead-sink` warning in `.#yen.warnings`.
-      droppedFirewall.reduce = reduce.list;
-    };
+    fields.backup = types.maybe yen.kinds.host;
+    sinks.droppedFirewall.reduce = reduce.set;
   };
 
-  yen.kinds.root.spawns.host = _: yen.host;
-  yen.host.web.addr = "192.0.2.10";
+  yen.host.web.addr = "198.51.100.10";
 
   yen.aspects.web-base = {
-    at = yen.kinds.host;
-    nixos =
-      { host, ... }:
-      {
-        networking.hostName = host.name;
-        services.openssh.enable = true;
-      };
+    at = yen.host.web;
+    nixos.services.nginx.enable = true;
     droppedFirewall = 80;
   };
 }

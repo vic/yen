@@ -1,64 +1,91 @@
-# Start: Getting started with NixOS and Home Manager in three small files.
+# Start: Simple NixOS + Home Manager intro with two hosts, user pools, and `yen.relations` on `at`.
 {
   yen,
   yenPkg,
+  std,
   ...
 }:
 let
   d = yen.helpers.docs;
-  res = yenPkg.eval ./_files;
+  res = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files
+      d.stdOut
+    ];
+  };
 in
 {
   yen.page.getting-started = {
-    title = "Getting Started";
+    title = "Your First Fleet";
     section = yen.section.start;
     target = "docs/getting-started.md";
     order = 20;
     badge = "start here";
-    summary = "Configure a NixOS host and Home Manager user in three small files with automatic directory loading.";
+    summary = "Configure two NixOS hosts and filtered Home Manager user pools using `yen.relations` directly on `at`.";
     checks = {
       eval-ok = res.ok;
-      laptop-has-alice-and-ssh =
-        res.out.nixos.laptop.services.openssh.enable && res.out.nixos.laptop.users.users.alice.isNormalUser;
-      alice-hm-got-email = res.out.hm.laptop.alice.programs.git.userEmail == "alice@example.org";
-      vps-has-no-alice = !(res.out.nixos.vps ? users);
+      office-has-all-three-users =
+        res.out.nixos.office.users.users.alice.isNormalUser
+        && res.out.nixos.office.users.users.bob.isNormalUser
+        && res.out.nixos.office.users.users.carol.isNormalUser;
+      qa-box-has-only-alice =
+        res.out.nixos.qa-box.users.users.alice.isNormalUser
+        && res.out.nixos.qa-box.users.users.alice.extraGroups == [ "docker" ]
+        && !(res.out.nixos.qa-box.users.users ? bob)
+        && !(res.out.nixos.qa-box.users.users ? carol)
+        && !(res.out.hm.qa-box ? bob)
+        && !(res.out.hm.qa-box ? carol);
+      pools-received-their-tools =
+        res.out.hm.office.alice.programs.neovim.enable
+        && res.out.hm.office.alice.programs.zsh.shellAliases.qa == "pytest"
+        && res.out.hm.office.bob.programs.neovim.enable
+        && !(res.out.hm.office.bob.programs ? zsh)
+        && res.out.hm.office.carol.home.packages == [ "inkscape" ];
     };
     body = ''
-      Start with three small files inside a `modules/` folder.
-      You do not need an importer library.
-      Passing `./modules` directly to `yen.eval` or `yen.mkFlake` loads every `*.nix` file recursively and skips `_`-prefixed paths.
+      Start with two hosts (`office` and `qa-box`) and two pools of users: **developers** (`alice`, `bob`) and **designers** (`carol`).
+      `office` should include everyone.
+      `qa-box` should include **only developers who are testers** (`alice` — skipping `bob`, who is not a tester, and `carol`, who is a designer).
 
-      First, declare `host` and `user` kinds with `nixos` and `hm` sinks.
-      (In real fleets, `std.modules.machines` gives you this schema out of the box.)
+      ## 1. Declare two hosts and user pools
 
-      ${d.file ./_files/fleet.nix "modules/fleet.nix"}
-
-      Next, declare your machines and users.
+      Put your hosts and users in `modules/hosts.nix`.
+      Yen loads every `*.nix` file in `./modules` automatically (skipping `_`-prefixed files).
 
       ${d.file ./_files/hosts.nix "modules/hosts.nix"}
 
-      Now add features as aspects.
-      Notice `alice-home` declares both the NixOS account (`users.users.alice`) and Alice's Home Manager Git email in one place.
-      It only lands on `laptop` where Alice actually exists.
+      ## 2. Filter pools with a Datalog query (`yen.relations`) directly on `at`
 
-      ${d.file ./_files/aspects.nix "modules/aspects.nix"}
+      In Yen, `at` accepts Datalog relations directly (`at = yen.relations.devTester;`).
+      Here:
+      - `devTester` matches any user in `yen.team.dev` with `tester = true` (`alice`).
+      - `hostUser` matches everyone on `office`, and only `devTester` on `qa-box`.
+      - Each aspect emits both NixOS (`users.users`) and Home Manager (`programs.git`, `programs.neovim`, `programs.zsh`) config in one place.
 
-      Expose `./modules` from `flake.nix` using `inputs.yen.mkFlake { inherit inputs; } ./modules`.
-      Every `yen.mkFlake` flake exports your build outputs at the flake root and a `.#yen` inspection handle for verification.
-      Check the fleet and inspect its generated config from your shell:
+      ${d.file ./_files/features.nix "modules/features.nix"}
+
+      ## 3. Expose `./modules` from `flake.nix`
+
+      ${d.fileLang "nix" ./_files/_flake.txt "flake.nix"}
+
+      ## 4. Verify and inspect the NixOS and Home Manager output
+
+      Check the fleet and inspect what landed on each host:
 
       ${d.sh ''
         nix eval .#yen.ok
-        nix eval --json .#yen.errors
         nix eval .#nixos
         nix eval .#hm
       ''}
 
+      Notice `office` has `alice`, `bob`, and `carol` with their team tools, while `qa-box` has **only** `alice`:
+
       ${d.output "nix eval .#nixos + .#hm" res.out}
 
-      ## Build and activate on NixOS
-
-      Initialize the `minimal` template, verify the fleet, and switch your machine with `nixos-rebuild`:
+      To try a ready-to-build NixOS flake right away, initialize the `minimal` template and switch:
 
       ${d.sh ''
         nix flake init -t github:vic/yen#minimal
@@ -66,7 +93,7 @@ in
         sudo nixos-rebuild switch --flake .#laptop
       ''}
 
-      Next, see cross-host service inference and fleet verification in [A Fleet on One Page](/start/one-page-fleet/).
+      Next, see cross-host service inference and whole-fleet rules in [A Real Multi-Host Fleet](/start/one-page-fleet/).
     '';
   };
 }

@@ -1,57 +1,78 @@
-# Recipes: Secrets as typed data (with orphan checks & redaction) and per-system shared `pkgs`.
+# Recipes: Zero-drift sops/agenix secrets as typed data and sharing one `pkgs` across identical hosts.
 {
   yen,
   yenPkg,
+  std,
   ...
 }:
 let
   b = builtins;
   d = yen.helpers.docs;
-  res = yenPkg.eval ./_files;
+  res = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files
+      d.stdOut
+    ];
+  };
+  orphanSecret = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files
+      (
+        { yen, ... }:
+        {
+          yen.secret.forgotten-key.sopsFile = "secrets/old.yaml";
+        }
+      )
+    ];
+  };
 in
 {
   yen.page.secrets-and-shared-pkgs = {
-    title = "Secrets as Data & Shared `pkgs`";
+    title = "Zero-Drift Secrets & Shared `pkgs`";
     section = yen.section.recipes;
     target = "docs/secrets-and-shared-pkgs.md";
-    order = 40;
-    summary = "Model secrets as typed refs with orphan checks and SHA-256 redaction, and share one evaluated `pkgs` across hosts.";
+    order = 50;
+    summary = "Verify every `sops` or `agenix` secret has an owner before build, and share one evaluated `pkgs` across matching hosts to cut RAM usage.";
     checks = {
       eval-ok = res.ok;
-      secrets-scoped-to-owners =
-        res.out.secrets.app1 == [ "db-pass" ]
-        && res.out.secrets.app2 == [ "db-pass" ]
-        && res.out.secrets.special == [ ];
-      key-redacted = b.substring 0 7 res.data.secret.db-pass.sopsKey == "sha256:";
-      app2-follows-app1 =
-        res.out.sharedPkgs.app2.follower
-        && res.out.sharedPkgs.app2.leader == "app1"
-        && !res.out.sharedPkgs.app1.follower;
+      sops-wired-from-typed-ref = res.out.nixos.app1.sops.secrets.db-pass.sopsFile == "secrets/prod.yaml";
+      shared-pkgs-leader-and-follower =
+        res.out.pkgsPlan.app1.role == "leader"
+        && res.out.pkgsPlan.app2.role == "follower"
+        && res.out.pkgsPlan.app2.inheritFrom == "app1";
+      orphan-secret-caught =
+        !orphanSecret.ok && b.any (v: v.invariant == "secret-has-owner") orphanSecret.check.violations;
     };
     body = ''
-      Two practical fleet tricks work together cleanly in Yen:
+      Two practical optimizations pay off as soon as your fleet grows past a couple of NixOS machines:
 
-      1. **Secrets as typed data:** declare `yen.kinds.secret` with `owners = types.listOf yen.kinds.host`.
-         Each host receives only the secrets naming it, `types.secret` redacts sensitive values across queries, and a Datalog invariant catches orphan secrets automatically.
-      2. **Shared `pkgs` across hosts:** mark identical NixOS hosts with `sharedPkgs = true`. Elect the first host as leader, and point followers at `out.nixosConfigurations.<leader>.pkgs` via `nixpkgs.pkgs` to save RAM and evaluation time.
+      1. **Typed secrets**: instead of string secret names scattered across `sops.secrets` or `age.secrets`, declare each secret as typed data (`yen.secret.<name>`) and enforce an invariant that no secret is orphaned.
+      2. **Shared `pkgs`**: evaluating `nixpkgs` separately for five identical `x86_64-linux` servers multiplies evaluation RAM and time. Elect one leader per architecture automatically and pass its `pkgs` to followers (`nixpkgs.pkgs = nixosConfigurations.''${leader}.pkgs`).
 
-      ${d.file ./_files/fleet.nix "modules/fleet.nix"}
+      ${d.file ./_files/fleet.nix "modules/secrets-and-pkgs.nix"}
 
-      Verify secret scoping, redaction, and `sharedPkgs` leadership with `nix eval`:
+      Inspect the generated `sops.secrets` wiring and the automatic `pkgs` leader/follower plan:
 
-      ${d.sh ''
-        nix eval .#secrets
-        nix eval --json .#yen.data.secret.db-pass.sopsKey
-        nix eval .#sharedPkgs
-      ''}
-
-      ${d.output "nix eval .#secrets + .#yen.data.secret.db-pass.sopsKey + .#sharedPkgs" {
-        secrets = res.out.secrets;
-        redactedKey = res.data.secret.db-pass.sopsKey;
-        sharedPkgs = res.out.sharedPkgs;
+      ${d.output "nix eval .#nixos.app1.sops + .#pkgsPlan" {
+        app1Sops = res.out.nixos.app1.sops;
+        inherit (res.out) pkgsPlan;
       }}
 
-      Next, see how a Yen fleet generates repo files and CI workflows in [Generated Files & CI Workflows](/recipes/generated-files/).
+      If someone leaves an unowned secret behind (`yen.secret.forgotten-key.sopsFile = "secrets/old.yaml";`), `secret-has-owner` catches it immediately:
+
+      ${d.output "nix eval --json .#yen.check.violations (unowned secret)" (
+        map (v: {
+          inherit (v) invariant at;
+        }) orphanSecret.check.violations
+      )}
+
+      Next, adopt Yen alongside your existing NixOS flake without a rewrite in [Adopting Yen Incrementally](/migrate/from-nixos-and-flakes/).
     '';
   };
 }

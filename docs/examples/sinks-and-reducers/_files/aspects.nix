@@ -1,28 +1,20 @@
 { yen, ... }:
 {
-  yen.aspects.base = {
-    at = yen.kinds.host;
-    # Emit multiple elements into one sink
-    ports = yen.lib.many [
-      22
-      443
-    ];
-    tuning = {
-      rank = 10;
-      set = {
-        workers = 2;
-        tls = true;
-      };
-    };
-    overlays = final: prev: { };
+  yen.aspects.api = {
+    at = yen.host.web;
+    endpoints.api.port = 8080;
+    # Diamond test: both `api` and `metrics` pull in `shared-search`.
+    use = [ yen.aspects.shared-search ];
   };
 
-  yen.aspects.web-tuning = {
+  yen.aspects.metrics = {
     at = yen.host.web;
-    # Higher rank overrides `workers` while keeping `tls = true`
-    tuning = {
-      rank = 50;
-      set.workers = 8;
-    };
+    endpoints.metrics.port = 9100;
+    use = [ yen.aspects.shared-search ];
+  };
+
+  yen.aspects.shared-search = {
+    nixos.networking.search = [ "corp.internal" ];
+    overlays = _final: _prev: { customTool = true; };
   };
 }

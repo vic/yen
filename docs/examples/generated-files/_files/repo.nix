@@ -1,6 +1,6 @@
 {
   yen,
-  types,
+  std,
   reduce,
   ...
 }:
@@ -8,37 +8,59 @@ let
   b = builtins;
 in
 {
-  yen.kinds.host = {
-    fields.addr = types.str;
-    sinks.readmeRow = {
-      reduce = reduce.one;
-      intoParent.readmeRows = { readmeRow, ... }: readmeRow;
+  imports = [ std.modules.all ];
+
+  # Collect flake inputs, CI build targets, and README rows from live hosts & features.
+  yen.kinds.root.sinks = {
+    flakeInputs = {
+      reduce = reduce.merge;
+      into.out = { flakeInputs, ... }: { inherit flakeInputs; };
+    };
+    ciHosts.reduce = reduce.list;
+    readmeRows.reduce = reduce.list;
+    repoFiles = {
+      reduce = reduce.merge;
+      into.out = { repoFiles, ... }: { inherit repoFiles; };
     };
   };
 
-  yen.kinds.root = {
-    spawns.host = _: yen.host;
-    sinks = {
-      readmeRows = {
-        reduce = reduce.list;
-        into.repoFiles =
-          { readmeRows, ... }:
-          {
-            "README.md" = "# Fleet\n\n" + b.concatStringsSep "\n" readmeRows + "\n";
-          };
-      };
-      repoFiles = {
-        reduce = reduce.merge;
-        into.out = { repoFiles, ... }: { files = repoFiles; };
-      };
+  yen.host.api.addr = "198.51.100.10";
+  yen.host.db.addr = "198.51.100.11";
+
+  # Any feature declares the flake input it needs right beside its config.
+  yen.aspects.sops-feature = {
+    at = yen.root;
+    flakeInputs.sops-nix = {
+      url = "github:Mic92/sops-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
     };
   };
 
-  yen.host.api.addr = "192.0.2.10";
-  yen.host.db.addr = "192.0.2.11";
-
-  yen.aspects.host-doc = {
+  # Every host automatically registers itself in the CI matrix and README table.
+  yen.aspects.host-inventory = {
     at = yen.kinds.host;
-    readmeRow = { host, ... }: "- **${host.name}** (`${host.addr}`)";
+    ciHosts = { host, ... }: host.name;
+    readmeRows = { host, ... }: "| `${host.name}` | `${host.addr}` |";
+  };
+
+  # Render both generated repo files from the live sinks.
+  yen.aspects.render-repo-files = {
+    at = yen.root;
+    cycle =
+      { ciHosts, readmeRows, ... }:
+      {
+        repoFiles = {
+          "HOSTS.md" = b.concatStringsSep "\n" (
+            [
+              "| Host | Address |"
+              "| --- | --- |"
+            ]
+            ++ readmeRows
+          );
+          ".github/workflows/hosts.json" = b.toJSON {
+            matrix.host = ciHosts;
+          };
+        };
+      };
   };
 }
