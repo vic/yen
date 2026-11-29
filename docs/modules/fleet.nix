@@ -4,6 +4,9 @@
   yen,
   types,
   reduce,
+  yenPkg,
+  std,
+  rootDir,
   ...
 }:
 let
@@ -167,8 +170,127 @@ let
         if hm == [ ] then { } else { home.${home.name} = mergeModules hm; };
     };
 
+  # Source links for std entries. A kit or a file module links to its file. Any other entry links
+  # to the line that binds it: a re-export (`inherit nixos ...;`) continues at the top-level
+  # `  nixos =` of the same file. `site.std-links-hit-definitions` checks every line.
+  splitLines = s: b.filter b.isString (b.split "\n" s);
+  relPath = p: b.substring (b.stringLength (toString rootDir) + 1) (-1) (toString p);
+  numbered = fileLines: b.genList (n: n + 1) (b.length fileLines);
+  bindsAt =
+    indent: name: fileLines: n:
+    b.match "${indent}${name} =.*" (b.elemAt fileLines (n - 1)) != null;
+  defLine =
+    name: pos:
+    (
+      fileLines:
+      if bindsAt "[[:space:]]*" name fileLines pos.line then
+        pos.line
+      else
+        b.head (b.filter (bindsAt "  " name fileLines) (numbered fileLines) ++ [ pos.line ])
+    )
+      (splitLines (b.readFile pos.file));
+  stdDef =
+    group: name: value:
+    if b.isPath value then
+      { file = relPath value; }
+    else
+      (pos: {
+        file = relPath pos.file;
+        line = defLine name pos;
+        inherit name;
+      })
+        (b.unsafeGetAttrPos name std.${group});
+  # Every sink a std module or kit file declares, read from its attribute position.
+  sinkDefs =
+    file:
+    (
+      kinds:
+      b.concatMap (
+        k:
+        map (s: {
+          kind = k;
+          sink = s;
+          def =
+            (pos: {
+              file = relPath pos.file;
+              inherit (pos) line;
+              name = s;
+            })
+              (b.unsafeGetAttrPos s kinds.${k}.sinks);
+        }) (b.attrNames (kinds.${k}.sinks or { }))
+      ) (b.attrNames kinds)
+    )
+      ((f: f (b.mapAttrs (_: _: null) (b.functionArgs f))) (yenPkg.loader.self._meta.importFile file))
+      .yen.kinds or { };
+  stdDefs = {
+    kits = b.mapAttrs (stdDef "kits") std.kits;
+    modules = b.mapAttrs (stdDef "modules") std.modules;
+    lib = b.mapAttrs (stdDef "lib") std.lib;
+    sinks =
+      b.foldl'
+        (
+          acc: d:
+          acc
+          // {
+            ${d.kind} = (acc.${d.kind} or { }) // {
+              ${d.sink} = d.def;
+            };
+          }
+        )
+        { }
+        (b.concatMap sinkDefs (b.filter b.isPath (b.attrValues std.modules ++ b.attrValues std.kits)));
+  };
+  defUrl = def: if def ? line then docsHelper.srcLine def.file def.line else docsHelper.src def.file;
+  stdLinks = {
+    kits = b.mapAttrs (n: def: "[`std.kits.${n}`](${defUrl def})") stdDefs.kits;
+    modules = b.mapAttrs (n: def: "[`std.modules.${n}`](${defUrl def})") stdDefs.modules;
+    lib = b.mapAttrs (n: def: "[`std.lib.${n}`](${defUrl def})") stdDefs.lib;
+    sinks = b.mapAttrs (
+      k: b.mapAttrs (s: def: "[`yen.kinds.${k}.sinks.${s}`](${defUrl def})")
+    ) stdDefs.sinks;
+  };
+  allStdLinks =
+    b.concatMap b.attrValues [
+      stdLinks.kits
+      stdLinks.modules
+      stdLinks.lib
+    ]
+    ++ b.concatMap b.attrValues (b.attrValues stdLinks.sinks);
+  stdSinkNames = b.concatMap (
+    k: map (s: "yen.kinds.${k}.sinks.${s}") (b.attrNames stdDefs.sinks.${k})
+  ) (b.attrNames stdDefs.sinks);
+  # Prose (fences removed, linked std entries removed) that still names a std entry.
+  hasBareStd =
+    text:
+    (
+      prose:
+      b.match ".*std\\.(kits|modules|lib)\\.[A-Za-z].*" prose != null
+      || b.any (n: b.replaceStrings [ n ] [ "" ] prose != prose) stdSinkNames
+    )
+      (b.replaceStrings allStdLinks (map (_: "") allStdLinks) (stripFences text));
+  unlinkedStdPages = pages: map (p: p.name) (b.filter (p: hasBareStd p.body) pages);
+  # Every std def with a line must point at a line that binds its name.
+  missedStdDefs =
+    b.filter
+      (
+        def:
+        def ? line
+        && !(bindsAt "[[:space:]]*" def.name (splitLines (b.readFile (rootDir + "/${def.file}"))) def.line)
+      )
+      (
+        b.concatMap b.attrValues [
+          stdDefs.kits
+          stdDefs.modules
+          stdDefs.lib
+        ]
+        ++ b.concatMap b.attrValues (b.attrValues stdDefs.sinks)
+      );
+
   docsHelper = {
     inherit mergeModules stdOut;
+    # Markdown source links: `std.kits.<name>`, `std.modules.<name>`, `std.lib.<name>`,
+    # and `sinks.<kind>.<sink>` for every sink a std file declares.
+    std = stdLinks;
     tupu = "[Tupu](https://github.com/vic/tupu)";
     cyclejs = "[Cycle.js](https://cycle.js.org)";
     tupuHtml = ''<a href="https://github.com/vic/tupu">Tupu</a>'';
@@ -506,6 +628,8 @@ in
           "site.links-resolve" = brokenLinks (tree.select allPages) == [ ];
           "site.tupu-cycle-linked" = unlinkedBrandPages (tree.select allPages) == [ ];
           "site.no-generic-result-title" = genericResultTitlePages (tree.select allPages) == [ ];
+          "site.std-linked" = unlinkedStdPages (tree.select allPages) == [ ];
+          "site.std-links-hit-definitions" = missedStdDefs == [ ];
         };
       };
   };

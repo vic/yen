@@ -21,7 +21,14 @@ let
       ;
     inherit (yenPkg.lib) datalog;
   };
-  docsModule = import (root + "/docs/modules/fleet.nix") (engineArgs // { yen = { }; });
+  docsModule = import (root + "/docs/modules/fleet.nix") (
+    engineArgs
+    // {
+      yen = { };
+      inherit yenPkg std;
+      rootDir = root;
+    }
+  );
   inherit (docsModule.yen.helpers) docs;
   pageArgs = engineArgs // {
     yen.helpers.docs = docs;
