@@ -900,7 +900,7 @@ let
             (
               (sDecl.reduce or r.list) (
                 map (x: {
-                  from = x.elem.from.id;
+                  from = x.elem.forwardFrom or x.elem.from.id;
                   inherit (x.elem)
                     aspect
                     origin
@@ -917,7 +917,10 @@ let
               [ ]
             else
               b.concatMap (
-                x: t.checkWith decl.subtypes "${x.elem.origin}@${x.elem.from.id}" [ sn ] sDecl.of x.elem.value
+                x:
+                t.checkWith decl.subtypes "${x.elem.origin}@${x.elem.forwardFrom or x.elem.from.id}" [
+                  sn
+                ] sDecl.of x.elem.value
               ) deduped
           )
       )
@@ -959,7 +962,7 @@ let
                             reduced = b.mapAttrs (_: b.mapAttrs (_: x: x.value)) memo;
                             edges = map (x: {
                               sink = x.elem.sink;
-                              from = x.elem.from.id;
+                              from = x.elem.forwardFrom or x.elem.from.id;
                               to = x.receiver.id;
                               aspect = x.elem.aspect;
                               aspectRef = x.elem.aspectRef;

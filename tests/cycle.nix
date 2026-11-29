@@ -229,6 +229,36 @@ let
     ) ms;
 
   multiSinkKeys = collectKeys multiSinkMod.out.mods.vic;
+
+  # Regression: TWO child scopes (`user:alice`, `user:bob`) forwarding via `intoParent` into a
+  # `reduce.modules` sink on the same parent host must produce DISTINCT module `key`s so
+  # `nixpkgs.lib.evalModules` keeps BOTH users instead of deduplicating the second user away!
+  multiChildIntoParent = yen.eval (
+    { yen, reduce, ... }:
+    {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.host = {
+        spawns.user = _: yen.user;
+        sinks.os = {
+          reduce = reduce.modules;
+          into.out = { host, os, ... }: { osMods.${host.name} = os; };
+        };
+      };
+      yen.kinds.user.sinks.hm = {
+        reduce = reduce.modules;
+        intoParent.os = { user, hm, ... }: { users.${user.name} = hm; };
+      };
+      yen.host.h1 = { };
+      yen.user.alice = { };
+      yen.user.bob = { };
+      yen.aspects.base-hm = {
+        at = yen.kinds.user;
+        hm.ok = true;
+      };
+    }
+  );
+
+  multiChildOsKeys = map (m: m.key) multiChildIntoParent.out.osMods.h1;
 in
 {
   reactive-ok = yes reactiveFleet.ok;
@@ -271,5 +301,10 @@ in
     && b.elemAt multiSinkKeys 0 != b.elemAt multiSinkKeys 1
     && b.elemAt multiSinkKeys 0 != b.elemAt multiSinkKeys 2
     && b.elemAt multiSinkKeys 1 != b.elemAt multiSinkKeys 2
+  );
+  multi-child-intoparent-distinct-module-keys = yes (
+    multiChildIntoParent.ok
+    && b.length multiChildOsKeys == 2
+    && b.elemAt multiChildOsKeys 0 != b.elemAt multiChildOsKeys 1
   );
 }
