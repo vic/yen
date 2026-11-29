@@ -42,7 +42,8 @@ const kinds = {
     json: `templates/${name}.json`,
     entry: `{ yen = (import /yen/docs/try { root = /yen; }).template.eval { name = "${name}"; dir = ./.; }; }`,
     open: (files) => `modules/${Object.keys(files.modules).sort()[0]}`,
-    attrs: () => ["yen.ok", "yen.out"],
+    // what to evaluate comes from the docs build (docs/try/default.nix `template.shown`)
+    attrs: (files, pins) => pins.templates[name],
   }),
 };
 const params = new URLSearchParams(location.search);
@@ -65,7 +66,7 @@ async function boot(name, subject) {
   work.writeFile("/_try.nix", `${subject.entry}\n`);
   work.writeFile(
     "/_try.sh",
-    subject.attrs(files).map((a) => `echo '$ nix eval --json -f _try.nix ${a}'\nnix eval --json -f _try.nix ${a}`).join("\n") + "\nexec sh\n",
+    subject.attrs(files, pins).map((a) => `echo '$ nix eval --json -f _try.nix ${a}'\nnix eval --json -f _try.nix ${a}`).join("\n") + "\nexec sh\n",
   );
 
   say("resolving nix, neovim and tmux");

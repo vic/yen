@@ -117,3 +117,15 @@ html[data-has-hero] .sl-container {
   color: inherit;
   font: inherit;
 }
+
+/* Hero secondary action ("Getting Started"); also the hero templates tab "try it" buttons. */
+.yen-ghost {
+  color: var(--sl-color-white);
+  background: transparent;
+  border: 1px solid var(--sl-color-hairline-light);
+}
+
+.yen-ghost:hover {
+  color: var(--sl-color-accent-high);
+  border-color: var(--sl-color-accent);
+}

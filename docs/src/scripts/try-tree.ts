@@ -27,5 +27,5 @@ export const examplesDir = join(repoRoot, "docs/examples");
 /** Names of the docs pages that have an example directory. */
 export const pageNames = (): string[] => readdirSync(examplesDir).filter((n) => statSync(join(examplesDir, n)).isDirectory());
 
-/** The starter templates the "Try it" guest can evaluate (`templates` in public/try/pins.json, from ../try/default.nix). */
-export const tryTemplates = (): string[] => JSON.parse(readFileSync(join(repoRoot, "docs/public/try/pins.json"), "utf8")).templates;
+/** The starter templates the "Try it" guest evaluates (keys of `templates` in public/try/pins.json, from ../try/default.nix). */
+export const tryTemplates = (): string[] => Object.keys(JSON.parse(readFileSync(join(repoRoot, "docs/public/try/pins.json"), "utf8")).templates);

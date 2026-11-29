@@ -5,17 +5,13 @@
 // shared sinks, reactive `cycle` middleware, kits/assemblies, reusable libraries,
 // stored rollout waves, k8s+tf, MCP agent staging, Lean 4 proof certificates,
 // and the starter templates (with "Try it" buttons that open the in-browser drawer).
-import { readdirSync } from 'node:fs';
-import { join } from 'node:path';
 import Glyph, { type GlyphName } from './Glyph.astro';
 import TryDrawer from './TryDrawer.astro';
-import { repoRoot, tryTemplates } from '../scripts/try-tree';
+import { tryTemplates } from '../scripts/try-tree';
 
-// every directory in templates/ is a flake template of the same name (flake.nix `templates`)
-const runnable = tryTemplates();
-const templates = readdirSync(join(repoRoot, 'templates'))
-	.sort()
-	.map((name) => ({ name, tryable: runnable.includes(name) }));
+// every directory in templates/ is a flake template of the same name (flake.nix `templates`), and
+// each one has a try entry (docs assertion try.templates-ok)
+const templates = tryTemplates().sort();
 
 const { data } = Astro.locals.starlightRoute.entry;
 const { title = data.title, tagline, actions = [] } = data.hero || {};
@@ -36,7 +32,7 @@ const glyphs: Record<string, GlyphName> = {
 			actions.length > 0 && (
 				<div class="actions">
 					{actions.map(({ icon, link, text, variant }) => (
-						<a class:list={['yen-action', variant === 'minimal' ? 'ghost' : 'yen-primary']} href={link}>
+						<a class:list={['yen-action', variant === 'minimal' ? 'yen-ghost' : 'yen-primary']} href={link}>
 							{text}
 							{icon?.name && glyphs[icon.name] && <Glyph name={glyphs[icon.name]} size="1.1rem" />}
 						</a>
@@ -358,14 +354,14 @@ const glyphs: Record<string, GlyphName> = {
 			</div>
 
 			<div class="panel panel-templates">
-				<pre class="code"><code><span class="cm"># Start a fleet from a starter template, each one verified in CI</span>{templates.map(({ name, tryable }) => (
-<span class="template-row"><span class="fn">nix flake init</span> -t <span class="fact">github:vic/yen#{name}</span>{tryable && <button type="button" class="yen-action yen-primary try-template" data-try={`template=${name}`}>Run <code>nix eval .#yen.out</code></button>}</span>))}</code></pre>
+				<pre class="code"><code><span class="cm"># Start a fleet from a starter template, each one verified in CI</span>{templates.map((name) => (
+<span class="template-row"><span class="fn">nix flake init</span> -t <span class="fact">github:vic/yen#{name}</span><button type="button" class="yen-action yen-ghost try-template" data-try={`template=${name}`}>try it</button></span>))}</code></pre>
 				<div class="reply">
-					<pre><code><span class="prompt">&lt;-</span> <span class="fn">Run</span> boots Linux in this tab and opens the template in Neovim
+					<pre><code><span class="prompt">&lt;-</span> <span class="fn">try it</span> boots Linux in this tab and opens the template in Neovim
 <span class="ok">evaluated</span>  the fleet: <span class="fact">ok</span> and <span class="fact">out</span>, nothing to install
-          templates without nixpkgs run here; the rest need nixpkgs</code></pre>
+          NixOS systems need nixpkgs: those templates list their hosts</code></pre>
 					<div class="reply-foot">
-						<span class="hint">{templates.length} templates · {templates.filter((t) => t.tryable).length} runnable in the browser</span>
+						<span class="hint">{templates.length} templates · each one runs in the browser</span>
 						<a class="learn-more" href="/start/templates/">
 							Learn more <Glyph name="arrow" class="arrow" size="0.9rem" />
 						</a>
@@ -419,16 +415,6 @@ const glyphs: Record<string, GlyphName> = {
 		flex-wrap: wrap;
 		gap: 0.7rem;
 		margin-top: 0.5rem;
-	}
-
-	.ghost {
-		color: var(--sl-color-white);
-		border: 1px solid var(--sl-color-hairline-light);
-	}
-
-	.ghost:hover {
-		color: var(--sl-color-accent-high);
-		border-color: var(--sl-color-accent);
 	}
 
 	/* Glowing editor window with live verdict below the code */
@@ -600,9 +586,10 @@ const glyphs: Record<string, GlyphName> = {
 		display: flex;
 		align-items: center;
 		gap: 0.6rem;
+		padding: 0.3rem 0;
 	}
 
-	/* the hero action (yen.css .yen-action.yen-primary), sized to fit a code line */
+	/* the hero secondary action (yen.css .yen-action.yen-ghost), sized to fit a code line */
 	.try-template {
 		margin-left: auto;
 		padding: 0.28rem 0.8rem;

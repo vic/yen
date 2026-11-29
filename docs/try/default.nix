@@ -2,8 +2,10 @@
 #   page pageDir: one documentation page, without the docs fleet engine.
 #     `checks`: the page module called with the arguments the docs fleet gives it.
 #     `yen`: the page's example files (`_files`) as a Yen fleet, for `yen.ok` and `yen.out`.
-#   template.names / template.eval: the starter templates that need no nixpkgs, evaluated as
-#     their flake does (`dir/modules`). ../default.nix checks every one; ../flake.nix publishes the names.
+#   template.shown / template.eval: every starter template, evaluated as its flake does
+#     (`dir/modules`) but without nixpkgs. `shown` lists what the guest shell evaluates:
+#     `yen.out` where no nixpkgs is needed, else the host names (a NixOS system needs nixpkgs).
+#     ../default.nix checks every one; ../flake.nix publishes `shown`.
 { root }:
 let
   b = builtins;
@@ -47,13 +49,50 @@ let
         docs.stdOut
       ];
     };
-  templateArgs = {
+  # args: what the template's flake passes to mkFlake, minus nixpkgs.
+  # shown: arguments after `nix eval --json -f _try.nix` in the guest shell.
+  fullOut = [
+    "yen.ok"
+    "yen.out"
+  ];
+  # these templates build NixOS systems in `out`, which needs nixpkgs
+  hostNames = [
+    "yen.ok"
+    "yen.out.nixosConfigurations --apply builtins.attrNames"
+  ];
+  templates = {
     noflake = {
-      inherit std;
+      args = {
+        inherit std;
+      };
+      shown = fullOut;
     };
-    kits-homelab.inputs.yen-std = std;
-    non-nixos.inputs = { };
-    multi-platform.inputs.yen-std = std;
+    kits-homelab = {
+      args.inputs.yen-std = std;
+      shown = fullOut;
+    };
+    non-nixos = {
+      args.inputs = { };
+      shown = fullOut;
+    };
+    multi-platform = {
+      args.inputs.yen-std = std;
+      shown = fullOut;
+    };
+    minimal = {
+      args = {
+        inherit std;
+        inputs.yen-std = std;
+      };
+      shown = hostNames;
+    };
+    fleet = {
+      args = {
+        inherit std;
+        inputs.yen-std = std;
+      };
+      shown = hostNames;
+    };
   };
 in
 {
@@ -67,14 +106,15 @@ in
     // (if b.pathExists (pageDir + "/_files") then { yen = pageFleet (pageDir + "/_files"); } else { });
 
   template = {
-    names = b.attrNames templateArgs;
+    names = b.attrNames templates;
+    shown = b.mapAttrs (_: t: t.shown) templates;
     eval =
       {
         name,
         dir ? root + "/templates/${name}",
       }:
       yenPkg.eval {
-        args = templateArgs.${name};
+        inherit (templates.${name}) args;
         modules = dir + "/modules";
       };
   };

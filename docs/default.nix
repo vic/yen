@@ -39,8 +39,9 @@ let
       && b.all (k: tryValueChecks.${k} == fleetAssertions."${tryValuePage}.${k}") (
         b.attrNames tryValueChecks
       );
+    # every template directory gets a hero "try it" button, so each needs a try entry that evaluates
     "try.templates-ok" =
-      tryTemplates.names != [ ]
+      tryTemplates.names == b.attrNames (b.readDir ../templates)
       && b.all (name: (tryTemplates.eval { inherit name; }).ok) tryTemplates.names;
   };
   failed = b.filter (k: !assertions.${k}) (b.attrNames assertions);
