@@ -577,6 +577,10 @@ let
           }
         )
       ]
+    else if node.__sel == "rule" then
+      (self._core.datalog_ref.ruleWith null (body: {
+        atom = [ (body.scope or { var = "S"; }) ];
+      }) from node.fn).errors
     else if node.__sel == "where" then
       if kindName == null then
         [ ]

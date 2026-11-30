@@ -61,6 +61,10 @@ let
     missing-field = "Required field omitted on an instance declaration.";
     missing-setting = "Required setting omitted when activating an aspect or kit assembly.";
     name-collision = "Kind name, sink name, or field name collided within the same namespace.";
+    not-a-literal = "A Datalog literal or `when` entry was a hand-written list, not built from refs (`yen.relations.<r> term…`, `yen.facts…`, `A.neq B`).";
+    not-a-rule = "A `yen.datalog` rule was not a `{ X, ... }:` function.";
+    not-ground = "A `yen.datalog` fact or a check question had a variable where a ref or value belongs.";
+    not-one-scope = "A check question named an instance with no scope or with many scopes.";
     one = "Zero or more than one element emitted into a `reduce.one` sink.";
     orphan-sink = "Emission targeted a sink that has no consumer (`into`, `intoParent`, or `allowOrphan`).";
     reduce-type = "Emitted element type is incompatible with the sink's reducer (e.g. non-list for `reduce.flat`).";

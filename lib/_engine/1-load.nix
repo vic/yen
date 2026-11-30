@@ -268,6 +268,7 @@ let
             reduce = self.api.reduce;
             cycle = self.api.cycle;
             datalog = self.api.datalog;
+            inherit (self.api) sql;
           }
           // norm.args
           // {

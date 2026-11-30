@@ -5,6 +5,7 @@ let
   b = builtins;
   h = self._core.helpers;
   d = self._core.datalog;
+  dr = self._core.datalog_ref;
   d2 = self._engine."2-declare";
 
   # ── Dead-sink diagnostics (`warnings`): sinks with >= 1 emitter and 0 readers/forwards/`out` consumers ──
@@ -86,52 +87,99 @@ let
     )
       (readSinksOf decl);
 
-  # ── Compile `yen.invariants` into Tupu Datalog rules ──
-  ownVar =
-    i: term:
-    if b.isAttrs term && term ? var && h.hasPrefix "#" term.var then
-      { var = "${term.var}${toString i}"; }
-    else
-      term;
+  # ── Compile `yen.invariants` through the one by-reference rule compiler; the head is the `bad` row ──
+  compileInvariants =
+    invs:
+    (compiled: {
+      rules = map (x: x.rule) (b.filter (x: x.errors == [ ]) compiled);
+      errors = b.concatMap (x: x.errors) compiled;
+    })
+      (
+        b.concatLists (
+          h.mapAttrsToList (
+            n: vDecl:
+            map (dr.ruleWith null (
+              body:
+              if body ? bad then
+                {
+                  atom = [
+                    "bad"
+                    n
+                  ]
+                  ++ h.toList body.bad;
+                }
+              else
+                body.head or null
+            ) "invariant:${n}") (b.filter b.isFunction (h.toList vDecl))
+          ) invs
+        )
+      );
 
-  expandLit =
-    i: l:
-    if b.isAttrs l && l ? atom then
-      {
-        atom = map (ownVar i) l.atom;
-        join = map (map (ownVar i)) (l.join or [ ]);
-      }
-    else
-      {
-        atom = l;
-        join = [ ];
-      };
-
-  compileInvRule =
-    invName: ruleFn:
+  # A check question names an instance; inside the fleet it stands for its one scope.
+  scopeResolver =
+    facts:
     (
-      body:
-      (posLits: negLits: {
-        head =
-          if body ? bad then
-            [
-              "bad"
-              invName
-            ]
-            ++ h.toList body.bad
-          else
-            d.atom body.head;
-        pos =
-          map (x: x.atom) posLits
-          ++ map d.atom (body.when or [ ])
-          ++ b.concatMap (x: x.join) (posLits ++ negLits);
-        neg = map (x: x.atom) negLits;
-        aggs = body.aggs or [ ];
-      })
-        (b.genList (i: expandLit i (b.elemAt (body.pos or [ ]) i)) (b.length (body.pos or [ ])))
-        (b.genList (i: expandLit (i + 1000) (b.elemAt (body.neg or [ ]) i)) (b.length (body.neg or [ ])))
+      idx: kind: name:
+      (
+        ids:
+        if b.length ids == 1 then
+          {
+            term = b.head ids;
+            errors = [ ];
+          }
+        else
+          {
+            errors = [
+              (h.errWith "check:${kind}.${name}"
+                "instance `${kind}.${name}` has ${toString (b.length ids)} scopes; a check question needs exactly one"
+                {
+                  code = "not-one-scope";
+                  fix = "ask about one scope record, or an instance with one scope";
+                }
+              )
+            ];
+          }
+      )
+        (idx."${kind}:${name}" or [ ])
     )
-      (ruleFn (b.mapAttrs (x: _: d.mkVar x) (b.functionArgs ruleFn)));
+      (
+        b.mapAttrs (_: map (a: b.elemAt a 1)) (
+          b.groupBy (a: "${b.elemAt a 2}:${b.elemAt a 3}") (
+            b.filter (a: b.length a == 4 && b.head a == "nodeOf") facts
+          )
+        )
+      );
+
+  # `result.check.bad.<invariant> scope` is the violation row as a literal (an instance joins to its scope).
+  badLiterals =
+    invs:
+    b.mapAttrs (
+      n: _: s:
+      if h.isInstRef s then
+        {
+          atom = [
+            "bad"
+            n
+            { var = "#b"; }
+          ];
+          join = [
+            [
+              "nodeOf"
+              { var = "#b"; }
+              (h.renderKind s.__inst.kind)
+              s.__inst.name
+            ]
+          ];
+        }
+      else
+        {
+          atom = [
+            "bad"
+            n
+            s
+          ];
+        }
+    ) invs;
 
   invShapeErrors =
     invs:
@@ -223,89 +271,97 @@ let
         whyNot = _: [ ];
         proof = _: null;
         judge = _: _: "neither";
+        bad = { };
         invErrors = [ ];
       }
     else
       (
-        shapeErrs:
+        invC:
         (
-          invRules:
+          shapeErrs:
           (
-            refFields:
+            invRules:
             (
-              opaqueHits:
+              refFields:
               (
-                allFacts:
+                opaqueHits:
                 (
-                  solved:
+                  allFacts:
                   (
-                    violations: incomplete: certified:
-                    (verdictOk: {
-                      ok = verdictOk;
-                      inherit
-                        violations
-                        incomplete
-                        certified
-                        ;
-                      opaque = opaqueHits;
-                      inherit (solved) certificate;
-                      lean = d.leanVerdict { } invRules allFacts;
-                      seal = {
-                        binding = {
-                          engine = self._meta.engineHash;
-                          modules = loaded.modulesHash;
-                        };
-                        ok = verdictOk && allErrors == [ ] && act.undefined == [ ];
+                    solved:
+                    (
+                      violations: incomplete: certified:
+                      (verdictOk: {
+                        ok = verdictOk;
                         inherit
                           violations
                           incomplete
                           certified
                           ;
                         opaque = opaqueHits;
-                      };
-                      why = litArg: d.why solved.rules solved.model litArg;
-                      whyNot = litArg: d.whyNot solved.rules solved.model litArg;
-                      proof = litArg: d.proof solved.rules solved.model solved.certificate litArg;
-                      judge = pArg: nArg: d.judge solved.model pArg nArg;
-                      invErrors = shapeErrs ++ solved.errors;
-                    })
-                      (
-                        violations == [ ]
-                        && incomplete == [ ]
-                        && opaqueHits == [ ]
-                        && shapeErrs == [ ]
-                        && solved.errors == [ ]
-                      )
+                        inherit (solved) certificate;
+                        lean = d.leanVerdict { } invRules allFacts;
+                        seal = {
+                          binding = {
+                            engine = self._meta.engineHash;
+                            modules = loaded.modulesHash;
+                          };
+                          ok = verdictOk && allErrors == [ ] && act.undefined == [ ];
+                          inherit
+                            violations
+                            incomplete
+                            certified
+                            ;
+                          opaque = opaqueHits;
+                        };
+                        why = l: dr.ask (scopeResolver allFacts) "check.why" l (d.why solved.rules solved.model);
+                        whyNot = l: dr.ask (scopeResolver allFacts) "check.whyNot" l (d.whyNot solved.rules solved.model);
+                        proof =
+                          l:
+                          dr.ask (scopeResolver allFacts) "check.proof" l (
+                            d.proof solved.rules solved.model solved.certificate
+                          );
+                        judge =
+                          p: n:
+                          dr.ask (scopeResolver allFacts) "check.judge" p (
+                            pa: dr.ask (scopeResolver allFacts) "check.judge" n (d.judge solved.model pa)
+                          );
+                        bad = badLiterals decl.invariants;
+                        invErrors = shapeErrs ++ solved.errors;
+                      })
+                        (
+                          violations == [ ]
+                          && incomplete == [ ]
+                          && opaqueHits == [ ]
+                          && shapeErrs == [ ]
+                          && solved.errors == [ ]
+                        )
+                    )
+                      (map (a: {
+                        invariant = b.elemAt a 1;
+                        at = if b.length a == 3 then b.elemAt a 2 else h.drop 2 a;
+                        atom = a;
+                      }) (b.filter (a: b.head a == "bad") solved.model.true))
+                      (map (a: {
+                        invariant = b.elemAt a 1;
+                        at = if b.length a == 3 then b.elemAt a 2 else h.drop 2 a;
+                        atom = a;
+                      }) (b.filter (a: b.head a == "bad") solved.model.undefined))
+                      (d.verifyCertificate solved.rules solved.certificate)
                   )
-                    (map (a: {
-                      invariant = b.elemAt a 1;
-                      at = if b.length a == 3 then b.elemAt a 2 else h.drop 2 a;
-                      atom = a;
-                    }) (b.filter (a: b.head a == "bad") solved.model.true))
-                    (map (a: {
-                      invariant = b.elemAt a 1;
-                      at = if b.length a == 3 then b.elemAt a 2 else h.drop 2 a;
-                      atom = a;
-                    }) (b.filter (a: b.head a == "bad") solved.model.undefined))
-                    (d.verifyCertificate solved.rules solved.certificate)
+                    (d.solveProgram { } invRules allFacts)
                 )
-                  (d.solveProgram { } invRules allFacts)
+                  (allFactsOf decl tree act routed allErrors)
               )
-                (allFactsOf decl tree act routed allErrors)
+                (b.filter (op: b.elem op.field refFields) tree.opaqueFields)
             )
-              (b.filter (op: b.elem op.field refFields) tree.opaqueFields)
+              (referencedFieldsIn invRules)
           )
-            (referencedFieldsIn invRules)
+            invC.rules
         )
-          (
-            b.concatLists (
-              h.mapAttrsToList (
-                n: vDecl: map (compileInvRule n) (b.filter b.isFunction (h.toList vDecl))
-              ) decl.invariants
-            )
-          )
+          (invShapeErrors decl.invariants ++ invC.errors)
       )
-        (invShapeErrors decl.invariants);
+        (compileInvariants decl.invariants);
 
   checkAll =
     loaded: decl: tree: act: routed:

@@ -77,22 +77,23 @@ let
         _: sinks: if sinks ? tree then sinks // { tree = map onRequest (h.toList sinks.tree); } else sinks;
     };
 
-  # Intercept incoming source `key` (or `sinks.<sinkRef>` when given a SinkRef!).
+  # Intercept the incoming source of `sinkRef` (and `sources.sinks.<sink>`). Only a SinkRef names a sink:
+  # any other value leaves the sources unchanged, like `isolateSink` and `redirect`.
   isolateSource =
-    target: transform:
+    sinkRef: transform:
     mkMiddleware {
       before =
         sources:
-        if h.isSinkRef target then
+        if h.isSinkRef sinkRef then
           sources
           // {
-            ${target.__sink.name} = transform (sources.${target.__sink.name} or null);
+            ${sinkRef.__sink.name} = transform (sources.${sinkRef.__sink.name} or null);
             sinks = (sources.sinks or { }) // {
-              ${target.__sink.name} = transform (sources.sinks.${target.__sink.name} or null);
+              ${sinkRef.__sink.name} = transform (sources.sinks.${sinkRef.__sink.name} or null);
             };
           }
         else
-          sources // { ${target} = transform (sources.${target} or null); };
+          sources;
     };
 
   # Transform every value emitted to `sinkRef` (handles single values and `yen.many`).

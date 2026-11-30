@@ -9,6 +9,7 @@ let
   m = self._core.match;
   s = self._core.select;
   d = self._core.datalog;
+  dr = self._core.datalog_ref;
 
   v = name: { var = name; };
 
@@ -406,45 +407,31 @@ let
   compileRuleSelector =
     prefix: id: curV: fn:
     (
-      body:
+      auxName:
       (
-        auxName:
-        (
-          litAtom:
-          (
-            joinAtoms:
-            (emptyOut (id + 1))
-            // {
-              pos = [
-                [
-                  auxName
-                  curV
-                ]
-              ];
-              rules = [
-                {
-                  head = [
-                    auxName
-                    (body.scope or (v "S"))
-                  ];
-                  pos = map d.atom ((body.pos or [ ]) ++ (body.when or [ ])) ++ joinAtoms;
-                  neg = map d.atom (body.neg or [ ]);
-                  aggs = body.aggs or [ ];
-                }
-              ];
-            }
-          )
-            (
-              b.concatMap (l: if b.isAttrs l && l ? join then l.join else [ ]) (
-                (body.pos or [ ]) ++ (body.neg or [ ])
-              )
-            )
-        )
-          null
+        c:
+        (emptyOut (id + 1))
+        // {
+          pos = [
+            [
+              auxName
+              curV
+            ]
+          ];
+          # a rule with a string literal derives nothing; `validate` reports its errors
+          rules = if c.errors == [ ] then [ c.rule ] else [ ];
+        }
       )
-        "${prefix}_rul_${toString id}"
+        (
+          dr.ruleWith null (body: {
+            atom = [
+              auxName
+              (body.scope or (v "S"))
+            ];
+          }) "at.rule" fn
+        )
     )
-      (fn (b.mapAttrs (x: _: d.mkVar x) (b.functionArgs fn)));
+      "${prefix}_rul_${toString id}";
 
   compileAxis =
     prefix: id: rootV: curV: node:

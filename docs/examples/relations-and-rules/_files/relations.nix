@@ -1,6 +1,7 @@
 {
   yen,
   at,
+  datalog,
   ...
 }:
 {
@@ -36,6 +37,35 @@
       head = yen.relations.canReachVault S;
       pos = [ (yen.relations.reaches S yen.host.vault) ];
     };
+
+  # Count the hosts each host reaches with `datalog.count`; `Y` lives only inside the count.
+  yen.relations.reachCount =
+    {
+      S,
+      N,
+      Y,
+    }:
+    {
+      head = yen.relations.reachCount S N;
+      pos = [ (yen.facts.kind yen.kinds.host S) ];
+      aggs = [
+        (datalog.count {
+          out = N;
+          pos = [ (yen.relations.reaches S Y) ];
+        })
+      ];
+    };
+
+  yen.aspects.two-hops = {
+    at = at.rule (
+      { S }:
+      {
+        scope = S;
+        pos = [ (yen.relations.reachCount S 2) ];
+      }
+    );
+    nixos.environment.variables.REACH_COUNT = "2";
+  };
 
   yen.aspects.vault-ssh = {
     at = yen.relations.canReachVault;

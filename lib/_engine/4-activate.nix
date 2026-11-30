@@ -8,60 +8,28 @@ let
   t = self._core.types;
   r = self._core.reduce;
   d = self._core.datalog;
+  dr = self._core.datalog_ref;
   sc = self._core.select_compile;
   d2 = self._engine."2-declare";
   t3 = self._engine."3-tree";
 
   v = name: { var = name; };
 
-  # ── Compile user `yen.relations` rules (zero strings, curried relation refs + ref-field joins!) ──
-  ownVar =
-    i: term:
-    if b.isAttrs term && term ? var && h.hasPrefix "#" term.var then
-      { var = "${term.var}${toString i}"; }
-    else
-      term;
-
-  expandLit =
-    i: l:
-    if b.isAttrs l && l ? atom then
-      {
-        atom = map (ownVar i) l.atom;
-        join = map (map (ownVar i)) (l.join or [ ]);
-      }
-    else
-      {
-        atom = l;
-        join = [ ];
-      };
-
-  compileUserRule =
-    relName: ruleFn:
-    (
-      body:
-      (headLit: posLits: negLits: {
-        head = d.atom headLit.atom;
-        pos =
-          map (x: x.atom) posLits
-          ++ map d.atom (body.when or [ ])
-          ++ headLit.join
-          ++ b.concatMap (x: x.join) (posLits ++ negLits);
-        neg = map (x: x.atom) negLits;
-        aggs = body.aggs or [ ];
-      })
-        (expandLit 9000 body.head)
-        (b.genList (i: expandLit i (b.elemAt (body.pos or [ ]) i)) (b.length (body.pos or [ ])))
-        (b.genList (i: expandLit (i + 1000) (b.elemAt (body.neg or [ ]) i)) (b.length (body.neg or [ ])))
-    )
-      (ruleFn (b.mapAttrs (x: _: d.mkVar x) (b.functionArgs ruleFn)));
-
+  # ── Compile user `yen.relations` rules through the one by-reference rule compiler ──
   compileAllRelations =
     relations:
-    b.concatLists (
-      h.mapAttrsToList (
-        relName: rDecl: map (compileUserRule relName) (b.filter b.isFunction (h.toList rDecl))
-      ) relations
-    );
+    (compiled: {
+      rules = map (x: x.rule) (b.filter (x: x.errors == [ ]) compiled);
+      errors = b.concatMap (x: x.errors) compiled;
+    })
+      (
+        b.concatLists (
+          h.mapAttrsToList (
+            relName: rDecl:
+            map (dr.ruleWith null (body: body.head or null) "relation:${relName}") (h.toList rDecl)
+          ) relations
+        )
+      );
 
   # ── Compile aspect `at`, `use`, `drop`, and assembly `role.at` into ONE unified Datalog program! ──
   unwrapUseRef = u: if b.isAttrs u && u ? __yenBind then u.__yenBind else u;
@@ -793,7 +761,7 @@ let
   activate =
     decl: tree:
     (
-      aspCompiled: asmCompiled: sinkCompiled: relRules:
+      aspCompiled: asmCompiled: sinkCompiled: relCompiled:
       (
         allRules: allExts: allFacts:
         (
@@ -830,6 +798,7 @@ let
                       memberFacts = memberFacts membersRes.members;
                       activateErrors =
                         solved.errors
+                        ++ relCompiled.errors
                         ++ membersRes.errors
                         ++ b.concatLists (
                           h.mapAttrsToList (
@@ -910,8 +879,8 @@ let
           aspCompiled.rules
           ++ asmCompiled.rules
           ++ sinkCompiled.rules
-          ++ relRules
-          ++ (if relReadsHas relRules then bridgeHasRules decl else [ ])
+          ++ relCompiled.rules
+          ++ (if relReadsHas relCompiled.rules then bridgeHasRules decl else [ ])
         )
         (b.mapAttrs (
           _: fn: ts:

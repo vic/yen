@@ -9,6 +9,8 @@ let
   c = self._core.cycle;
   g = self._core.graphs;
   d = self._core.datalog;
+  q = self._core.sql;
+  dr = self._core.datalog_ref;
   e = self._engine.run;
 
   typesPublic = {
@@ -165,7 +167,7 @@ let
     inherit (c) apply;
     #: yen.cycle.interceptTree :: { onRequest?; onResponse?; } -> Middleware -- intercept Tree Driver requests and responses
     inherit (c) interceptTree;
-    #: yen.cycle.isolateSource :: (SinkRef | str) -> (a -> b) -> Middleware -- transform an incoming source or sink source
+    #: yen.cycle.isolateSource :: SinkRef -> (a -> b) -> Middleware -- transform the incoming source of a sink; a string names nothing
     inherit (c) isolateSource;
     #: yen.cycle.isolateSink :: SinkRef -> (sources -> a -> b) -> Middleware -- transform outgoing emissions on a sink
     inherit (c) isolateSink;
@@ -211,24 +213,24 @@ in
     #: yen.graphs.waves :: Graph -> [ [ str ] ] -- group DAG nodes into parallel dependency waves
     inherit (g) waves;
   };
+  #: yen.sql :: { select?; from?; where?; notExists?; } -> Rule -- SQL words for a rule body: `from` joins on shared variables, `where` filters, `notExists` negates, `select` names the row
+  inherit (q) sql;
   #: yen.datalog :: Attrs -- Tupu-inspired semi-naive stratified + WFS Datalog solver, aggregates, certificate verifier, and proof explorer
   datalog = {
-    #: yen.datalog.solveRules :: [ Rule ] -> [ Atom ] -> Result -- solve raw Datalog rules over ground facts
-    inherit (d) solveRules;
-    #: yen.datalog.solveProgram :: Attrs -> [ Rule ] -> [ Atom ] -> Result -- plan, stratify, and solve a Datalog program with external relations `ext`
-    inherit (d) solveProgram;
-    #: yen.datalog.solveProgramWith :: Attrs -> [ Rule ] -> [ Atom ] -> Result -- solve a Datalog program with custom options (`ext`, `budget`)
-    inherit (d) solveProgramWith;
+    #: yen.datalog.solveProgram :: [ RuleFn ] -> [ Literal ] -> Result -- solve `{ X, ... }:` rules over ground literals built from refs; a hand-written list is `not-a-literal`
+    inherit (dr) solveProgram;
+    #: yen.datalog.solveProgramWith :: { budget?; } -> [ RuleFn ] -> [ Literal ] -> Result -- `solveProgram` with a derivation budget
+    inherit (dr) solveProgramWith;
     #: yen.datalog.verifyCertificate :: [ Rule ] -> Cert -> bool -- independently verify a WFS/stratified certificate
     inherit (d) verifyCertificate;
-    #: yen.datalog.why :: [ Rule ] -> Model -> Atom -> [ Proof ] -- return derivation justifications for a true atom
-    inherit (d) why;
-    #: yen.datalog.proof :: [ Rule ] -> Model -> Cert -> Atom -> Proof -- return full proof tree for a derived atom
-    inherit (d) proof;
-    #: yen.datalog.whyNot :: [ Rule ] -> Model -> Atom -> [ Reason ] -- explain why an atom was not derived
-    inherit (d) whyNot;
-    #: yen.datalog.judge :: Model -> Atom -> Atom -> str -- classify two competing atoms (`pos`, `neg`, `both`, `neither`)
-    inherit (d) judge;
+    #: yen.datalog.why :: [ Rule ] -> Model -> Literal -> [ Proof ] -- return derivation justifications for a true atom
+    inherit (dr) why;
+    #: yen.datalog.proof :: [ Rule ] -> Model -> Cert -> Literal -> Proof -- return full proof tree for a derived atom
+    inherit (dr) proof;
+    #: yen.datalog.whyNot :: [ Rule ] -> Model -> Literal -> [ Reason ] -- explain why an atom was not derived
+    inherit (dr) whyNot;
+    #: yen.datalog.judge :: Model -> Literal -> Literal -> str -- classify two competing literals (`supported`, `refuted`, `both`, `unknown`, `neither`)
+    inherit (dr) judge;
     #: yen.datalog.count :: AggSpec -> Agg -- Datalog count aggregate
     inherit (d) count;
     #: yen.datalog.sum :: AggSpec -> Agg -- Datalog sum aggregate

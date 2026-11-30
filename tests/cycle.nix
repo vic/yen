@@ -260,6 +260,35 @@ let
 
   multiChildOsKeys = map (m: m.key) multiChildIntoParent.out.osMods.h1;
 
+  # `isolateSource` names a sink by its ref; a string names nothing and leaves the sources unchanged.
+  isolateSourceFleet = yen.eval (
+    {
+      yen,
+      cycle,
+      reduce,
+      ...
+    }:
+    {
+      yen.kinds.box.sinks.ports.reduce = reduce.list;
+      yen.queries.isolate.answer =
+        _:
+        (seen: src: {
+          byRef = seen (cycle.isolateSource yen.kinds.box.sinks.ports (ps: ps ++ [ 2 ])) src;
+          byString = seen (cycle.isolateSource "ports" (ps: ps ++ [ 2 ])) src;
+        })
+          (
+            mw:
+            cycle.apply mw (s: {
+              inherit (s) ports;
+            })
+          )
+          {
+            ports = [ 1 ];
+            sinks.ports = [ 1 ];
+          };
+    }
+  );
+
   # Regression: `targets.<k>.<n>.module` with empty `darwin` + populated `nixos` + `hm`,
   # `types.record` (validation + secret redaction), nested `settings`, and `{ active = true; }`.
   myActive = {
@@ -387,6 +416,13 @@ in
     && hasCode badRecordRes "unknown-field"
     && hasCode badRecordRes "missing-field"
   );
+  isolate-source-by-ref-only = eq (isolateSourceFleet.ask.isolate { }) {
+    byRef.ports = [
+      1
+      2
+    ];
+    byString.ports = [ 1 ];
+  };
   tree-active-query-returns-scope-aspects = yes (
     b.elem "web-tls" coreFeaturesRes.out.activeOnBox && b.elem "tagger" coreFeaturesRes.out.activeOnBox
   );

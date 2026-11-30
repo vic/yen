@@ -3,7 +3,7 @@
   yen,
   yenPkg,
   std,
-  datalog,
+
   ...
 }:
 let
@@ -25,50 +25,12 @@ let
     modules = [
       ./_files/schema.nix
       ./_files/_bad.nix
+      ./_files/_debug.nix
     ];
   };
 
-  # Standalone derivation-debugging check (`whyNot` + `verifyCertificate`).
-  rules = [
-    {
-      head = [
-        "serves"
-        "?X"
-      ];
-      pos = [
-        [
-          "web"
-          "?X"
-        ]
-      ];
-      neg = [
-        [
-          "drained"
-          "?X"
-        ]
-      ];
-    }
-  ];
-  facts = [
-    [
-      "web"
-      "web-1"
-    ]
-    [
-      "web"
-      "web-2"
-    ]
-    [
-      "drained"
-      "web-2"
-    ]
-  ];
-  solved = datalog.solveProgram { } rules facts;
-  certOk = datalog.verifyCertificate solved.rules solved.certificate;
-  whyNotWeb2 = datalog.whyNot solved.rules solved.model [
-    "serves"
-    "web-2"
-  ];
+  whyBad = badFleet.ask.whyBad { };
+  serves = badFleet.ask.serves { };
   violatedNames = map (v: v.invariant) badFleet.check.violations;
 in
 {
@@ -85,8 +47,25 @@ in
         && badFleet.out ? invalid-flake-errors
         && b.elem "no-debug-in-prod" violatedNames
         && b.elem "unique-ip" violatedNames;
-      cert-verified = certOk;
-      why-not-found-drained = whyNotWeb2 != [ ];
+      check-questions-by-ref =
+        whyBad.why != [ ]
+        && whyBad.whyNot != [ ]
+        &&
+          whyBad.proof.atom == [
+            "bad"
+            "unique-ip"
+            "host:worker"
+          ]
+        && whyBad.judge == "supported";
+      datalog-by-ref =
+        serves.servesApi
+        && !serves.servesWorker
+        && serves.why != [ ]
+        && serves.whyNot != [ ]
+        && serves.proof != null
+        && serves.judge == "supported"
+        && serves.certified;
+      string-relation-refused = serves.refused == [ "not-a-literal" ];
       good-lean-cert-export =
         b.length goodFleet.check.lean.rules == 2
         && b.length goodFleet.check.lean.facts > 0
@@ -131,14 +110,28 @@ in
 
       ## 3. Debugging why a rule did (or did not) fire
 
-      When a complex rule surprises you, Yen's Datalog module can explain both positive and negative derivations:
-      - `datalog.why` and `datalog.proof` show the exact chain of facts that proved a violation.
-      - `datalog.whyNot` explains why a fact was *not* derived (for example, `web-2` was skipped because `drained("web-2")` holds).
-      - `datalog.verifyCertificate` re-checks a derivation certificate independently in pure Nix.
+      Every question names its row by reference, never by a string.
+      `result.check.bad.<invariant> host` is the violation row of an invariant, and `yen.relations.<r> term…` is a relation row:
+      - `result.check.why` and `result.check.proof` show the chain of facts that proved a violation.
+      - `result.check.whyNot` explains why a row was *not* derived.
+      - `result.check.judge` compares two rows: `supported`, `refuted`, `both`, `unknown`, or `neither`.
 
-      ${d.output "datalog.whyNot + verifyCertificate" {
-        certificateValid = certOk;
-        whyNotServesWeb2 = whyNotWeb2;
+      `yen.datalog` asks the same questions of a program solved outside the fleet, and `datalog.verifyCertificate` re-checks its certificate in pure Nix.
+      A stored query (`yen.queries`) has the refs, so it is the place to ask:
+
+      ${d.file ./_files/_debug.nix "modules/debug.nix"}
+
+      `api` serves and `worker` does not, because `drained` holds for `worker`.
+      The hand-written list `[ "web" "api" ]` is refused with `not-a-literal`:
+
+      ${d.output "nix eval --json .#yen.ask.serves --apply 'f: f {}'" {
+        inherit (serves)
+          servesApi
+          servesWorker
+          judge
+          certified
+          refused
+          ;
       }}
 
       ## Independent Lean 4 Verification
