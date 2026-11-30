@@ -6,7 +6,7 @@
     "type": "markdown"
   -
     "attributes":
-      "description": "A file of `modules/`: `{ yen, types, reduce, ... }: { ... }`. Declare the kinds it needs. `lib` is nixpkgs lib."
+      "description": "A file of `modules/`: `{ yen, ... }: { ... }`. Declare the kinds it needs. `lib` is nixpkgs lib."
       "label": "A Yen module"
       "render": "nix"
     "id": "module"

@@ -324,9 +324,9 @@ let
     inherit stdDefs;
     stdUrl = defUrl;
     tupu = "[Tupu](https://github.com/vic/tupu)";
-    cyclejs = "[Cycle.js](https://yen.cycle.js.org)";
+    cyclejs = "[Cycle.js](https://cycle.js.org)";
     tupuHtml = ''<a href="https://github.com/vic/tupu">Tupu</a>'';
-    cyclejsHtml = ''<a href="https://yen.cycle.js.org">Cycle.js</a>'';
+    cyclejsHtml = ''<a href="https://cycle.js.org">Cycle.js</a>'';
     # GitHub URL of a repository path (relative, no leading slash), e.g. `templates/fleet/`
     src = rel: "https://github.com/vic/yen/tree/main/${rel}";
     # GitHub URL of one line of a repository file
@@ -424,11 +424,11 @@ let
         "[Tupu](https://github.com/vic/tupu)"
         "[tupu](https://github.com/vic/tupu)"
         ''<a href="https://github.com/vic/tupu">Tupu</a>''
-        "[Cycle.js](https://yen.cycle.js.org)"
-        "[yen.cycle.js](https://yen.cycle.js.org)"
-        ''<a href="https://yen.cycle.js.org">Cycle.js</a>''
+        "[Cycle.js](https://cycle.js.org)"
+        "[cycle.js](https://cycle.js.org)"
+        ''<a href="https://cycle.js.org">Cycle.js</a>''
         "https://github.com/vic/tupu"
-        "https://yen.cycle.js.org"
+        "https://cycle.js.org"
       ]
       [
         ""

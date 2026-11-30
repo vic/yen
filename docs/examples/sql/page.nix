@@ -43,7 +43,7 @@ in
   yen.page.sql = {
     title = "SQL Queries";
     section = yen.section.datalog;
-    target = "docs/yen.sql.md";
+    target = "docs/sql.md";
     order = 15;
     summary = "Write relations, invariants, and `at` selectors with SQL words: `select`, `from`, `where`, `notExists`.";
     checks = {
