@@ -49,6 +49,7 @@ nix develop ./docs -c lint
 nix develop ./docs -c engine-test
 nix develop ./docs -c std-test
 nix develop ./docs -c agent-test
+nix develop ./docs -c template-test   # every template, or: template-test minimal fleet
 nix develop ./docs -c lean-test
 nix develop ./docs -c docs-test
 nix develop ./docs -c docs-check

@@ -170,6 +170,34 @@
           test "$(echo "$res" | jq -r .ok)" = "true"
           nix flake check --no-build "path:$PWD?dir=agent"
         '')
+        # Each template evaluated as `nix flake init` copies it, with `yen` pointing at this tree.
+        (cmdBin pkgs "template-test" ''
+          names=("$@")
+          if [ ''${#names[@]} -eq 0 ]; then
+            mapfile -t names < <(ls templates)
+          fi
+          for t in "''${names[@]}"; do
+            echo "== template $t"
+            test -d "templates/$t" || { echo "no template $t" >&2; exit 1; }
+            dir=$(mktemp -d)
+            cp -r "templates/$t/." "$dir/"
+            if [ -f "$dir/flake.nix" ]; then
+              over=(--no-write-lock-file --override-input yen "path:$PWD")
+              if grep -q 'yen-std' "$dir/flake.nix"; then
+                over+=(--override-input yen-std "path:$PWD/std")
+              fi
+              res=$(nix eval --json "''${over[@]}" "path:$dir#yen.ok")
+              echo "yen.ok = $res"
+              test "$res" = "true"
+              nix flake check --no-build "''${over[@]}" "path:$dir"
+            else
+              res=$(nix-instantiate --eval --strict --json --arg yenSrc "$PWD" "$dir/default.nix" -A ok)
+              echo "ok = $res"
+              test "$res" = "true"
+            fi
+            rm -rf "$dir"
+          done
+        '')
         (cmdBin pkgs "lean-test" ''
           nix flake check -L "path:$PWD?dir=lean"
         '')
@@ -208,7 +236,7 @@
           gh issue comment "$1" --edit-last --body-file "$2" || gh issue comment "$1" --body-file "$2"
         '')
         (cmdBin pkgs "ci" ''
-          for c in fmt-check lint engine-test std-test agent-test lean-test docs-test docs-e2e docs-check docs-build; do
+          for c in fmt-check lint engine-test std-test agent-test template-test lean-test docs-test docs-e2e docs-check docs-build; do
             echo "== $c"
             "$c"
           done

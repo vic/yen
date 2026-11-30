@@ -3,6 +3,7 @@
 # - `.github/workflows/gh-pages.yml` (builds Astro/Starlight site to `./docs/dist` and deploys to GitHub Pages)
 {
   yen,
+  rootDir,
   ...
 }:
 let
@@ -151,6 +152,17 @@ in
         timeout = 30;
       } "Lean 4 proofs, zero-sorry check, and fleet e2e verification" "lean-test";
     };
+  };
+
+  # One job per template directory: a new template gets its own CI job with no edit here.
+  yen.aspects.ci-templates = {
+    at = yen.root;
+    workflow = b.listToAttrs (
+      map (t: {
+        name = "template-${t}";
+        value = one { } "template `${t}` evaluates as `nix flake init` copies it" "template-test ${t}";
+      }) (b.attrNames (b.readDir (rootDir + "/templates")))
+    );
   };
 
   yen.aspects.ci-docs = {
