@@ -1,9 +1,6 @@
 # Verifies all 4 landing hero tabs (`nixos+hm`, `fleet`, `verify`, `k8s+tf`).
 {
   yen,
-  at,
-  types,
-  reduce,
   ...
 }:
 let
@@ -16,9 +13,9 @@ in
 
   yen.kinds.host = {
     fields = {
-      env = types.opt yen.kinds.env yen.env.prod;
-      db = types.maybe yen.kinds.host;
-      users = types.opt (types.listOf yen.kinds.user) [ ];
+      env = yen.types.opt yen.kinds.env yen.env.prod;
+      db = yen.types.maybe yen.kinds.host;
+      users = yen.types.opt (yen.types.listOf yen.kinds.user) [ ];
     };
     spawns.user =
       host:
@@ -30,22 +27,22 @@ in
       );
     sinks = {
       nixos = {
-        reduce = reduce.merge;
+        reduce = yen.reduce.merge;
         into.out = { host, nixos, ... }: { nixos.${host.name} = nixos; };
       };
       firewall = {
-        reduce = reduce.flat;
+        reduce = yen.reduce.flat;
         into.out = { host, firewall, ... }: { firewall.${host.name} = firewall; };
       };
       hmUsers = {
-        reduce = reduce.merge;
+        reduce = yen.reduce.merge;
         into.out = { host, hmUsers, ... }: { hm.${host.name} = hmUsers; };
       };
     };
   };
 
   yen.kinds.user.sinks.hm = {
-    reduce = reduce.merge;
+    reduce = yen.reduce.merge;
     intoParent.hmUsers = { user, hm, ... }: { ${user.name} = hm; };
   };
 
@@ -55,17 +52,17 @@ in
   yen.kinds.service = {
     fields = {
       tier = yen.kinds.tier;
-      image = types.str;
-      replicas = types.int;
-      inherit (types) port;
+      image = yen.types.str;
+      replicas = yen.types.int;
+      inherit (yen.types) port;
     };
     sinks = {
       k8s = {
-        reduce = reduce.merge;
+        reduce = yen.reduce.merge;
         into.out = { service, k8s, ... }: { k8s.${service.name} = k8s; };
       };
       tf = {
-        reduce = reduce.merge;
+        reduce = yen.reduce.merge;
         into.out = { service, tf, ... }: { tf.resource.aws_security_group.${service.name} = tf; };
       };
     };
@@ -105,7 +102,7 @@ in
 
   # Tab 2: Pointing web.db at pg infers PostgreSQL, firewall & backups
   yen.aspects.postgres = {
-    at = at.targetOf yen.kinds.host.fields.db at.any;
+    at = yen.at.targetOf yen.kinds.host.fields.db yen.at.any;
     nixos.services.postgresql.enable = true;
     firewall = [ 5432 ];
     use = [ yen.aspects.borg-backup ];

@@ -1,4 +1,4 @@
-# Verification: `sql` queries select the same scopes as their Datalog twins (JOIN, recursion, NOT EXISTS, WHERE, `at.rule`).
+# Verification: `sql` queries select the same scopes as their Datalog twins (JOIN, recursion, NOT EXISTS, WHERE, `yen.at.rule`).
 {
   yen,
   yenPkg,
@@ -43,7 +43,7 @@ in
   yen.page.sql = {
     title = "SQL Queries";
     section = yen.section.datalog;
-    target = "docs/sql.md";
+    target = "docs/yen.sql.md";
     order = 15;
     summary = "Write relations, invariants, and `at` selectors with SQL words: `select`, `from`, `where`, `notExists`.";
     checks = {
@@ -127,7 +127,7 @@ in
       ## Refs, never strings
 
       A row in `from`, `where`, or `notExists` is built from refs.
-      A hand-written list names a relation by a string, so the fleet refuses it with `not-a-literal`, in a relation, an invariant, or an `at.rule`:
+      A hand-written list names a relation by a string, so the fleet refuses it with `not-a-literal`, in a relation, an invariant, or an `yen.at.rule`:
 
       ${d.file ./_files/_strings.nix "modules/strings.nix"}
 

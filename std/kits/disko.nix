@@ -1,15 +1,15 @@
 # Kit `disko`: layout-agnostic Disko wiring — imports each host's own disko file without imposing any disk or filesystem layout.
-{ types, ... }:
+{ yen, ... }:
 let
   b = builtins;
 in
 {
   yen.kits.disko.roles.machine = {
     settings = {
-      dir = types.maybe types.path;
-      file = types.maybe types.path;
-      diskoModule = types.maybe types.any;
-      strict = types.opt types.bool false;
+      dir = yen.types.maybe yen.types.path;
+      file = yen.types.maybe yen.types.path;
+      diskoModule = yen.types.maybe yen.types.any;
+      strict = yen.types.opt yen.types.bool false;
     };
     errors =
       { machine, settings, ... }:

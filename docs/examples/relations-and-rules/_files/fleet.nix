@@ -1,13 +1,12 @@
 {
   yen,
   std,
-  types,
   ...
 }:
 {
   imports = [ std.modules.all ];
 
-  yen.kinds.host.fields.jumpVia = types.maybe yen.kinds.host;
+  yen.kinds.host.fields.jumpVia = yen.types.maybe yen.kinds.host;
 
   yen.host.vault.addr = "198.51.100.30";
 

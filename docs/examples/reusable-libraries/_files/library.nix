@@ -1,7 +1,6 @@
 {
   yen,
   std,
-  types,
   ...
 }:
 {
@@ -12,7 +11,7 @@
   # 1. Default baseline feature (consumers can opt out per host with `drop`).
   yen.aspects.lib-ssh = {
     at = yen.kinds.host;
-    settings.port = types.opt types.port 22;
+    settings.port = yen.types.opt yen.types.port 22;
     nixos =
       { settings, ... }:
       {

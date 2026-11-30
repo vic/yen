@@ -3,7 +3,6 @@
 # - `.github/workflows/gh-pages.yml` (builds Astro/Starlight site to `./docs/dist` and deploys to GitHub Pages)
 {
   yen,
-  reduce,
   ...
 }:
 let
@@ -114,7 +113,7 @@ let
 in
 {
   yen.kinds.root.sinks.workflow = {
-    reduce = reduce.merge;
+    reduce = yen.reduce.merge;
     into.repoFiles =
       { workflow, ... }:
       {

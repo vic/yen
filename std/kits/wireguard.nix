@@ -1,5 +1,5 @@
 # Kit `wireguard`: valid per-peer WireGuard mesh (explicit non-overlapping tunnelIp & publicKey, NAT-safe).
-{ types, ... }:
+{ yen, ... }:
 let
   b = builtins;
 in
@@ -7,22 +7,22 @@ in
   yen.kits.wireguard.roles.peer = {
     min = 2;
     settings = {
-      interface = types.opt types.str "wg0";
-      openFirewall = types.opt types.bool false;
-      peers = types.attrsOf (
-        types.record {
-          tunnelIp = types.str;
-          publicKey = types.str;
-          listenPort = types.maybe types.port;
-          privateKeyFile = types.maybe types.str;
+      interface = yen.types.opt yen.types.str "wg0";
+      openFirewall = yen.types.opt yen.types.bool false;
+      peers = yen.types.attrsOf (
+        yen.types.record {
+          tunnelIp = yen.types.str;
+          publicKey = yen.types.str;
+          listenPort = yen.types.maybe yen.types.port;
+          privateKeyFile = yen.types.maybe yen.types.str;
         }
       );
     };
     exports = {
-      name = types.str;
-      tunnelIp = types.str;
-      publicKey = types.str;
-      endpoint = types.maybe types.str;
+      name = yen.types.str;
+      tunnelIp = yen.types.str;
+      publicKey = yen.types.str;
+      endpoint = yen.types.maybe yen.types.str;
     };
     errors =
       { machine, settings, ... }:

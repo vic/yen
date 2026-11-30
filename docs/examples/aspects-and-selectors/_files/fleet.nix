@@ -1,17 +1,16 @@
 {
   yen,
   std,
-  types,
   ...
 }:
 {
   imports = [ std.modules.all ];
 
-  yen.kinds.cluster.fields.region = types.str;
+  yen.kinds.cluster.fields.region = yen.types.str;
 
   yen.kinds.host.fields = {
-    cluster = types.maybe yen.kinds.cluster;
-    db = types.maybe yen.kinds.host;
+    cluster = yen.types.maybe yen.kinds.cluster;
+    db = yen.types.maybe yen.kinds.host;
   };
 
   yen.cluster.eu.region = "eu-central";

@@ -1,4 +1,4 @@
-{ yen, datalog, ... }:
+{ yen, ... }:
 {
   # Ask the fleet why a rule fired, by reference: `result.check.bad.<invariant> host` is the violation row.
   yen.queries.whyBad.answer =
@@ -23,19 +23,19 @@
     (solved: {
       servesApi = solved.model.holds (yen.relations.serves yen.host.api);
       servesWorker = solved.model.holds (yen.relations.serves yen.host.worker);
-      why = datalog.why solved.rules solved.model (yen.relations.serves yen.host.api);
-      whyNot = datalog.whyNot solved.rules solved.model (yen.relations.serves yen.host.worker);
-      proof = datalog.proof solved.rules solved.model solved.certificate (
+      why = yen.datalog.why solved.rules solved.model (yen.relations.serves yen.host.api);
+      whyNot = yen.datalog.whyNot solved.rules solved.model (yen.relations.serves yen.host.worker);
+      proof = yen.datalog.proof solved.rules solved.model solved.certificate (
         yen.relations.serves yen.host.api
       );
-      judge = datalog.judge solved.model (yen.relations.serves yen.host.api) (
+      judge = yen.datalog.judge solved.model (yen.relations.serves yen.host.api) (
         yen.relations.drained yen.host.api
       );
-      certified = datalog.verifyCertificate solved.rules solved.certificate;
+      certified = yen.datalog.verifyCertificate solved.rules solved.certificate;
       # A hand-written list names a relation by a string, so the solver refuses it.
       refused =
         map (e: e.code)
-          (datalog.solveProgram
+          (yen.datalog.solveProgram
             [ ]
             [
               [
@@ -46,7 +46,7 @@
           ).errors;
     })
       (
-        datalog.solveProgram
+        yen.datalog.solveProgram
           [
             (
               { X }:

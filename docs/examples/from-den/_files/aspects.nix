@@ -1,6 +1,5 @@
 {
   yen,
-  at,
   ...
 }:
 {
@@ -13,7 +12,7 @@
 
   # Shared across embedded users AND standalone `home` (`wall = true` prevents OS leaks).
   yen.aspects.git-defaults = {
-    at = at.anyOf [
+    at = yen.at.anyOf [
       yen.kinds.user
       yen.kinds.home
     ];

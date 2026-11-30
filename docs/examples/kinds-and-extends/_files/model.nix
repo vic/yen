@@ -1,7 +1,6 @@
 {
   yen,
   std,
-  types,
   ...
 }:
 {
@@ -16,5 +15,5 @@
   };
 
   # Attach `gpu` to `machine`, so both `host` (Linux) and `mac` (macOS) inherit it.
-  yen.kinds.machine.fields.gpu = types.maybe yen.kinds.gpu;
+  yen.kinds.machine.fields.gpu = yen.types.maybe yen.kinds.gpu;
 }

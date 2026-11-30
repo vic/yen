@@ -1,8 +1,6 @@
 {
   yen,
   std,
-  types,
-  reduce,
   ...
 }:
 {
@@ -10,8 +8,8 @@
 
   # Unwired sink (no `into` and no `allowOrphan = true`): emitting to it triggers `dead-sink`.
   yen.kinds.host = {
-    fields.backup = types.maybe yen.kinds.host;
-    sinks.droppedFirewall.reduce = reduce.set;
+    fields.backup = yen.types.maybe yen.kinds.host;
+    sinks.droppedFirewall.reduce = yen.reduce.set;
   };
 
   yen.host.web.addr = "198.51.100.10";

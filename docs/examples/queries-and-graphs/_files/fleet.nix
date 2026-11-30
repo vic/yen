@@ -1,14 +1,13 @@
 {
   yen,
   std,
-  types,
   ...
 }:
 {
   imports = [ std.modules.all ];
 
   # Declare startup / deployment dependencies between hosts.
-  yen.kinds.host.fields.after = types.opt (types.listOf yen.kinds.host) [ ];
+  yen.kinds.host.fields.after = yen.types.opt (yen.types.listOf yen.kinds.host) [ ];
 
   yen.host.pg.addr = "198.51.100.10";
   yen.host.redis.addr = "198.51.100.11";

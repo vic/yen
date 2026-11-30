@@ -1,7 +1,5 @@
 {
   yen,
-  types,
-  reduce,
   ...
 }:
 {
@@ -12,17 +10,17 @@
   yen.kinds.service = {
     fields = {
       tier = yen.kinds.tier;
-      image = types.str;
-      inherit (types) port;
-      replicas = types.opt types.int 1;
+      image = yen.types.str;
+      inherit (yen.types) port;
+      replicas = yen.types.opt yen.types.int 1;
     };
     sinks = {
       k8s = {
-        reduce = reduce.merge;
+        reduce = yen.reduce.merge;
         into.out = { service, k8s, ... }: { k8s.${service.name} = k8s; };
       };
       tf = {
-        reduce = reduce.merge;
+        reduce = yen.reduce.merge;
         into.out = { service, tf, ... }: { tf.resource.aws_security_group.${service.name} = tf; };
       };
     };

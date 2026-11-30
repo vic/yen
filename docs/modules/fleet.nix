@@ -2,8 +2,6 @@
 # Generates Starlight `.mdx` pages + `sidebar.json` (`siteFiles`) and committed repo files (`repoFiles`).
 {
   yen,
-  types,
-  reduce,
   yenPkg,
   std,
   rootDir,
@@ -326,9 +324,9 @@ let
     inherit stdDefs;
     stdUrl = defUrl;
     tupu = "[Tupu](https://github.com/vic/tupu)";
-    cyclejs = "[Cycle.js](https://cycle.js.org)";
+    cyclejs = "[Cycle.js](https://yen.cycle.js.org)";
     tupuHtml = ''<a href="https://github.com/vic/tupu">Tupu</a>'';
-    cyclejsHtml = ''<a href="https://cycle.js.org">Cycle.js</a>'';
+    cyclejsHtml = ''<a href="https://yen.cycle.js.org">Cycle.js</a>'';
     # GitHub URL of a repository path (relative, no leading slash), e.g. `templates/fleet/`
     src = rel: "https://github.com/vic/yen/tree/main/${rel}";
     # GitHub URL of one line of a repository file
@@ -426,11 +424,11 @@ let
         "[Tupu](https://github.com/vic/tupu)"
         "[tupu](https://github.com/vic/tupu)"
         ''<a href="https://github.com/vic/tupu">Tupu</a>''
-        "[Cycle.js](https://cycle.js.org)"
-        "[cycle.js](https://cycle.js.org)"
-        ''<a href="https://cycle.js.org">Cycle.js</a>''
+        "[Cycle.js](https://yen.cycle.js.org)"
+        "[yen.cycle.js](https://yen.cycle.js.org)"
+        ''<a href="https://yen.cycle.js.org">Cycle.js</a>''
         "https://github.com/vic/tupu"
-        "https://cycle.js.org"
+        "https://yen.cycle.js.org"
       ]
       [
         ""
@@ -502,9 +500,9 @@ in
 
   # Ref-typed doc sections (zero string tags!)
   yen.kinds.section.fields = {
-    title = types.str;
-    order = types.int;
-    requireChecks = types.opt types.bool true;
+    title = yen.types.str;
+    order = yen.types.int;
+    requireChecks = yen.types.opt yen.types.bool true;
   };
 
   yen.section = {
@@ -550,22 +548,22 @@ in
 
   yen.kinds.page = {
     fields = {
-      title = types.str;
+      title = yen.types.str;
       section = yen.kinds.section;
-      target = types.str;
-      order = types.opt types.int 100;
-      summary = types.str;
-      body = types.str;
-      route = types.derive types.str (p: "${p.section.name}/${p.name}");
-      frontmatter = types.opt types.attrs { };
-      readmeOnly = types.opt types.bool false;
-      badge = types.maybe types.str;
-      checks = types.opt (types.attrsOf types.bool) { };
-      checkCount = types.derive types.int (p: b.length (b.attrNames p.checks));
+      target = yen.types.str;
+      order = yen.types.opt yen.types.int 100;
+      summary = yen.types.str;
+      body = yen.types.str;
+      route = yen.types.derive yen.types.str (p: "${p.section.name}/${p.name}");
+      frontmatter = yen.types.opt yen.types.attrs { };
+      readmeOnly = yen.types.opt yen.types.bool false;
+      badge = yen.types.maybe yen.types.str;
+      checks = yen.types.opt (yen.types.attrsOf yen.types.bool) { };
+      checkCount = yen.types.derive yen.types.int (p: b.length (b.attrNames p.checks));
     };
     sinks = {
       markdown = {
-        reduce = reduce.one;
+        reduce = yen.reduce.one;
         into = {
           out =
             { page, markdown, ... }:
@@ -578,7 +576,7 @@ in
         };
       };
       assertions = {
-        reduce = reduce.merge;
+        reduce = yen.reduce.merge;
         into.out =
           { assertions, ... }:
           {
@@ -592,16 +590,16 @@ in
     spawns.page = _: yen.page;
     sinks = {
       repoFiles = {
-        reduce = reduce.merge;
+        reduce = yen.reduce.merge;
         into.out = { repoFiles, ... }: { inherit repoFiles; };
       };
       siteFiles = {
-        reduce = reduce.merge;
+        reduce = yen.reduce.merge;
         into.out = { siteFiles, ... }: { inherit siteFiles; };
       };
-      sidebar.reduce = reduce.list;
+      sidebar.reduce = yen.reduce.list;
       assertions = {
-        reduce = reduce.merge;
+        reduce = yen.reduce.merge;
         into.out = { assertions, ... }: { inherit assertions; };
       };
     };

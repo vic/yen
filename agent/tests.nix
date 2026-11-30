@@ -18,21 +18,19 @@ let
   baseMod =
     {
       yen,
-      types,
-      reduce,
       ...
     }:
     {
       yen.kinds.root.spawns.host = _: yen.host;
       yen.kinds.host = {
-        fields.port = types.int;
+        fields.port = yen.types.int;
         sinks = {
           ports = {
-            reduce = reduce.set;
+            reduce = yen.reduce.set;
             into.out = { host, ports, ... }: { ports.${host.name} = ports; };
           };
           secrets = {
-            reduce = reduce.list;
+            reduce = yen.reduce.list;
             into.out = { host, secrets, ... }: { secrets.${host.name} = secrets; };
           };
         };

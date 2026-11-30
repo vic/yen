@@ -1,14 +1,13 @@
 {
   yen,
-  types,
   ...
 }:
 {
   yen.aspects.acme = {
     at = yen.kinds.host;
     settings = {
-      email = types.str;
-      staging = types.opt types.bool false;
+      email = yen.types.str;
+      staging = yen.types.opt yen.types.bool false;
     };
     nixos =
       { host, settings, ... }:

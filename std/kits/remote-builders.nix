@@ -1,23 +1,23 @@
 # Kit `remote-builders`: cross-platform (NixOS + Darwin) distributed Nix builds via `peers`.
-{ types, ... }:
+{ yen, ... }:
 {
   yen.kits.remote-builders.roles = {
     builder = {
       min = 1;
       settings = {
-        maxJobs = types.opt types.int 4;
-        speedFactor = types.opt types.int 2;
-        sshUser = types.opt types.str "nixbuild";
-        authorizedKeys = types.opt (types.listOf types.str) [ ];
-        supportedFeatures = types.opt (types.listOf types.str) [ ];
+        maxJobs = yen.types.opt yen.types.int 4;
+        speedFactor = yen.types.opt yen.types.int 2;
+        sshUser = yen.types.opt yen.types.str "nixbuild";
+        authorizedKeys = yen.types.opt (yen.types.listOf yen.types.str) [ ];
+        supportedFeatures = yen.types.opt (yen.types.listOf yen.types.str) [ ];
       };
       exports = {
-        hostName = types.str;
-        system = types.str;
-        maxJobs = types.int;
-        speedFactor = types.int;
-        sshUser = types.str;
-        supportedFeatures = types.listOf types.str;
+        hostName = yen.types.str;
+        system = yen.types.str;
+        maxJobs = yen.types.int;
+        speedFactor = yen.types.int;
+        sshUser = yen.types.str;
+        supportedFeatures = yen.types.listOf yen.types.str;
       };
       errors =
         { machine, ... }:
@@ -56,8 +56,8 @@
     };
     client = {
       settings = {
-        protocol = types.opt types.str "ssh-ng";
-        sshKey = types.maybe types.str;
+        protocol = yen.types.opt yen.types.str "ssh-ng";
+        sshKey = yen.types.maybe yen.types.str;
       };
       # Emits to `os` so both NixOS hosts AND macOS (`nix-darwin`) machines can use remote builders.
       os =

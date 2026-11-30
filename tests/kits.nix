@@ -16,20 +16,18 @@ let
   fleet = yen.eval (
     {
       yen,
-      types,
-      reduce,
       ...
     }:
     {
       yen.kinds.root.spawns.host = _: yen.host;
       yen.kinds.host = {
-        fields.addr = types.str;
+        fields.addr = yen.types.str;
         sinks.jobs = {
-          reduce = reduce.merge;
+          reduce = yen.reduce.merge;
           into.out = { host, jobs, ... }: { jobs.${host.name} = jobs; };
         };
         sinks.sshd = {
-          reduce = reduce.set;
+          reduce = yen.reduce.set;
           into.out = { host, sshd, ... }: { sshd.${host.name} = sshd; };
         };
       };
@@ -50,13 +48,13 @@ let
           server = {
             min = 1;
             max = 1;
-            exports.repo = types.str;
+            exports.repo = yen.types.str;
             emit = { host, ... }: {
               exports.repo = "borg@${host.addr}";
             };
           };
           client = {
-            settings.startAt = types.opt types.str "daily";
+            settings.startAt = yen.types.opt yen.types.str "daily";
             jobs =
               {
                 host,

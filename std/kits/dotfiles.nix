@@ -1,8 +1,6 @@
 # Kit `dotfiles`: validates declared dotfile paths at eval time and switches cleanly between store copies and live symlinks.
 {
   yen,
-  types,
-  reduce,
   ...
 }:
 let
@@ -10,14 +8,14 @@ let
 in
 {
   yen.kinds.user.sinks.dots = {
-    reduce = reduce.merge;
+    reduce = yen.reduce.merge;
     allowOrphan = true;
   };
 
   yen.kits.dotfiles.roles.user = {
     settings = {
-      root = types.path;
-      checkoutDir = types.maybe types.str;
+      root = yen.types.path;
+      checkoutDir = yen.types.maybe yen.types.str;
     };
     cycle =
       { dots, settings, ... }:

@@ -1,21 +1,21 @@
 # Kit `postgres`: generic PostgreSQL server/client wiring (opt-in firewall, zero /etc/profile pollution).
-{ types, ... }:
+{ yen, ... }:
 {
   yen.kits.postgres.roles = {
     server = {
       min = 1;
       max = 1;
       settings = {
-        port = types.opt types.port 5432;
-        databases = types.opt (types.listOf types.str) [ ];
-        dataDir = types.maybe types.str;
-        openFirewall = types.opt types.bool false;
-        persist = types.opt types.bool true;
+        port = yen.types.opt yen.types.port 5432;
+        databases = yen.types.opt (yen.types.listOf yen.types.str) [ ];
+        dataDir = yen.types.maybe yen.types.str;
+        openFirewall = yen.types.opt yen.types.bool false;
+        persist = yen.types.opt yen.types.bool true;
       };
       exports = {
-        host = types.str;
-        inherit (types) port;
-        databases = types.listOf types.str;
+        host = yen.types.str;
+        inherit (yen.types) port;
+        databases = yen.types.listOf yen.types.str;
       };
       errors =
         { machine, ... }:
@@ -54,7 +54,7 @@
         };
     };
     client = {
-      settings.envVar = types.maybe types.str;
+      settings.envVar = yen.types.maybe yen.types.str;
       nixos =
         { settings, peers, ... }:
         if settings.envVar != null then

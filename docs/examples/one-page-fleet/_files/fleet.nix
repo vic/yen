@@ -1,7 +1,6 @@
 {
   yen,
   std,
-  types,
   ...
 }:
 {
@@ -14,8 +13,8 @@
 
   # Extend standard `host` with just two fleet-specific fields.
   yen.kinds.host.fields = {
-    env = types.opt yen.kinds.env yen.env.prod;
-    db = types.maybe yen.kinds.host;
+    env = yen.types.opt yen.kinds.env yen.env.prod;
+    db = yen.types.maybe yen.kinds.host;
   };
 
   yen.host.pg = {

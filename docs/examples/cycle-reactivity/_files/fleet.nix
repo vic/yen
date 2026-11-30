@@ -1,8 +1,6 @@
 {
   yen,
   std,
-  types,
-  reduce,
   ...
 }:
 {
@@ -16,11 +14,11 @@
 
   yen.kinds.host = {
     fields = {
-      form = types.opt yen.kinds.form yen.form.server;
-      jumpVia = types.maybe yen.kinds.host;
+      form = yen.types.opt yen.kinds.form yen.form.server;
+      jumpVia = yen.types.maybe yen.kinds.host;
     };
     sinks.containers = {
-      reduce = reduce.merge;
+      reduce = yen.reduce.merge;
       into.out =
         { host, containers, ... }:
         if containers == { } then { } else { containers.${host.name} = containers; };

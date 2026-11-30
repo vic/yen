@@ -1,7 +1,5 @@
 {
   yen,
-  at,
-  sql,
   ...
 }:
 {
@@ -10,7 +8,7 @@
   yen.relations.route = [
     (
       { X, Y }:
-      sql {
+      yen.sql {
         select = yen.relations.route X Y;
         from = [ (yen.facts.host.jumpVia X Y) ];
       }
@@ -21,7 +19,7 @@
         Y,
         Z,
       }:
-      sql {
+      yen.sql {
         select = yen.relations.route X Z;
         from = [
           (yen.relations.route X Y)
@@ -58,7 +56,7 @@
 
   yen.relations.routesToVault =
     { S }:
-    sql {
+    yen.sql {
       select = yen.relations.routesToVault S;
       from = [ (yen.relations.route S yen.host.vault) ];
     };
@@ -73,7 +71,7 @@
   # NOT EXISTS: hosts that have an address but no `jumpVia` hop.
   yen.relations.lastHop =
     { S, A }:
-    sql {
+    yen.sql {
       select = yen.relations.lastHop S;
       from = [ (yen.facts.host.addr S A) ];
       notExists = [ (yen.facts.host.jumpVia.set S) ];
@@ -98,16 +96,16 @@
   yen.aspects.datalog-last-hop.at = yen.relations.endpoint;
   yen.aspects.datalog-last-hop.nixos.environment.variables.DATALOG_LAST_HOP = "1";
 
-  # `at.rule` takes an SQL query too: `select` names the scope that matches.
-  yen.aspects.sql-jumper.at = at.rule (
+  # `yen.at.rule` takes an SQL query too: `select` names the scope that matches.
+  yen.aspects.sql-jumper.at = yen.at.rule (
     { H, Y }:
-    sql {
+    yen.sql {
       select = H;
       from = [ (yen.facts.host.jumpVia H Y) ];
     }
   );
   yen.aspects.sql-jumper.nixos.environment.variables.SQL_JUMPER = "1";
-  yen.aspects.datalog-jumper.at = at.rule (
+  yen.aspects.datalog-jumper.at = yen.at.rule (
     { S, Y }:
     {
       scope = S;

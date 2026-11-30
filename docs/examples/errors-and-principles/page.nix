@@ -86,11 +86,11 @@ in
           ]
           [
             "`lib.mkDefault` / `lib.mkForce` priority layering"
-            "Explicit `two-answers` on data conflicts + `cascade`, aspect `settings`, and `reduce.layers`"
+            "Explicit `two-answers` on data conflicts + `cascade`, aspect `settings`, and `yen.reduce.layers`"
           ]
           [
             "Duplicate list items on diamond imports"
-            "`reduce.modules` tags every module with its provenance `key`"
+            "`yen.reduce.modules` tags every module with its provenance `key`"
           ]
           [
             "Per-host `assertions` that miss other hosts"

@@ -1,4 +1,4 @@
-{ yen, sql, ... }:
+{ yen, ... }:
 {
   # Self-JOIN with WHERE: two different hosts share one address.
   yen.invariants.unique-addr =
@@ -7,7 +7,7 @@
       B,
       IP,
     }:
-    sql {
+    yen.sql {
       select = A;
       from = [
         (yen.facts.host.addr A IP)

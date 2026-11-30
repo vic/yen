@@ -1,7 +1,6 @@
 {
   yen,
   std,
-  reduce,
   ...
 }:
 let
@@ -13,13 +12,13 @@ in
   # Collect flake inputs, CI build targets, and README rows from live hosts & features.
   yen.kinds.root.sinks = {
     flakeInputs = {
-      reduce = reduce.merge;
+      reduce = yen.reduce.merge;
       into.out = { flakeInputs, ... }: { inherit flakeInputs; };
     };
-    ciHosts.reduce = reduce.list;
-    readmeRows.reduce = reduce.list;
+    ciHosts.reduce = yen.reduce.list;
+    readmeRows.reduce = yen.reduce.list;
     repoFiles = {
-      reduce = reduce.merge;
+      reduce = yen.reduce.merge;
       into.out = { repoFiles, ... }: { inherit repoFiles; };
     };
   };

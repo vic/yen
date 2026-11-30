@@ -41,8 +41,8 @@ in
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
       Notice three things in `aspects.nix`:
-      - `postgres-server` uses `at.targetOf` so pointing `app1.db = yen.host.db1` turns on PostgreSQL and pulls in `borg-backup` via `use` automatically.
-      - `eu-db-client` uses `at.via` to match any host whose `db` belongs to `yen.cluster.eu`.
+      - `postgres-server` uses `yen.at.targetOf` so pointing `app1.db = yen.host.db1` turns on PostgreSQL and pulls in `borg-backup` via `use` automatically.
+      - `eu-db-client` uses `yen.at.via` to match any host whose `db` belongs to `yen.cluster.eu`.
       - `app1` opts out of `telemetry` cleanly with `drop = [ yen.aspects.telemetry ]` — no boolean flag needed.
 
       ${d.file ./_files/aspects.nix "modules/aspects.nix"}
@@ -64,30 +64,30 @@ in
           ]
           [
             "`yen.kinds.host.where { workstation = true; }`"
-            "Schema-checked field match (`at.neq`, `at.gt`, `at.oneOf`, `at.contains`, `at.exists`, `at.nonEmpty`, `at.matches`)"
+            "Schema-checked field match (`yen.at.neq`, `yen.at.gt`, `yen.at.oneOf`, `yen.at.contains`, `yen.at.exists`, `yen.at.nonEmpty`, `yen.at.matches`)"
           ]
           [
-            "`at.all [ ... ]` / `at.anyOf [ ... ]` / `at.not S`"
+            "`yen.at.all [ ... ]` / `yen.at.anyOf [ ... ]` / `yen.at.not S`"
             "Logical AND, OR, and NOT"
           ]
           [
-            "`at.parent S` / `at.under S` / `at.nearest K S`"
+            "`yen.at.parent S` / `yen.at.under S` / `yen.at.nearest K S`"
             "Match based on the enclosing host or ancestor"
           ]
           [
-            "`at.has S` / `at.child S` / `at.sibling S`"
+            "`yen.at.has S` / `yen.at.child S` / `yen.at.sibling S`"
             "Match based on users, guests, or sibling placements"
           ]
           [
-            "`at.via fieldRef S`"
+            "`yen.at.via fieldRef S`"
             "Follow a reference field (`host.db`) and match the target"
           ]
           [
-            "`at.targetOf fieldRef S`"
+            "`yen.at.targetOf fieldRef S`"
             "Reverse link: match any host pointed to by `fieldRef`"
           ]
           [
-            "`at.rule ({ S, ... }: ...)`"
+            "`yen.at.rule ({ S, ... }: ...)`"
             "Multi-hop Datalog rules (see [Derived Topology & Multi-Hop Rules](/datalog/relations-and-rules/))"
           ]
         ]

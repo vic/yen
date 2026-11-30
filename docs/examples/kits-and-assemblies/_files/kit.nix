@@ -1,7 +1,6 @@
 {
   yen,
   std,
-  types,
   ...
 }:
 {
@@ -15,13 +14,13 @@
     server = {
       min = 1;
       max = 1;
-      exports.repoHost = types.str;
+      exports.repoHost = yen.types.str;
       emit = { host, ... }: { exports.repoHost = host.addr; };
       persist.directories = [ "/srv/backups" ];
     };
     client = {
       min = 1;
-      settings.schedule = types.opt types.str "daily";
+      settings.schedule = yen.types.opt yen.types.str "daily";
       nixos =
         {
           assembly,

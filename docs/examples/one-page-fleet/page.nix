@@ -64,7 +64,7 @@ in
 
       ## 2. Derive services (`modules/services.nix`)
 
-      `at.targetOf` activates `postgres` (along with port `5432` and `borg-backup`) on any host referenced by another machine's `db` field:
+      `yen.at.targetOf` activates `postgres` (along with port `5432` and `borg-backup`) on any host referenced by another machine's `db` field:
 
       ${d.file ./_files/services.nix "modules/services.nix"}
 

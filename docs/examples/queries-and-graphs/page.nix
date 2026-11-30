@@ -50,7 +50,7 @@ in
 
       ## 2. Add reusable queries (`yen.queries`)
 
-      Use `yen.lib.graphs.waves` to group hosts into parallel deployment waves (`pg` and `redis` first, then `api`, then `web`) and `yen.lib.graphs.cycles` to catch circular dependencies:
+      Use `yen.graphs.waves` to group hosts into parallel deployment waves (`pg` and `redis` first, then `api`, then `web`) and `yen.graphs.cycles` to catch circular dependencies:
 
       ${d.file ./_files/queries.nix "modules/queries.nix"}
 
@@ -101,12 +101,12 @@ in
           ]
           [
             "`nix eval --json .#yen.inventory`"
-            "Export the full fleet inventory as JSON with `types.secret` fields redacted"
+            "Export the full fleet inventory as JSON with `yen.types.secret` fields redacted"
           ]
         ]
       }
 
-      Graph helpers available under `yen.lib.graphs`: `fromEdges`, `nodesOf`, `reverseGraph`, `reachFrom`, `cycles`, `topo`, `sccs`, and `waves`.
+      Graph helpers available under `yen.graphs`: `fromEdges`, `nodesOf`, `reverseGraph`, `reachFrom`, `cycles`, `topo`, `sccs`, and `waves`.
 
       Next, learn how to split reusable module libraries from personal host data in [Reusable Libraries vs Personal Fleets](/std/reusable-libraries/).
     '';

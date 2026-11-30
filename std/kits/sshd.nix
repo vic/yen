@@ -1,14 +1,14 @@
 # Kit `sshd`: generic OpenSSH daemon wiring with zero opinionated hardening overrides.
-{ types, ... }:
+{ yen, ... }:
 {
   yen.kits.sshd.roles.server = {
     min = 1;
     settings = {
-      port = types.maybe types.port;
-      openFirewall = types.opt types.bool false;
-      settings = types.opt types.attrs { };
+      port = yen.types.maybe yen.types.port;
+      openFirewall = yen.types.opt yen.types.bool false;
+      settings = yen.types.opt yen.types.attrs { };
     };
-    exports.port = types.port;
+    exports.port = yen.types.port;
     emit =
       { settings, ... }:
       {

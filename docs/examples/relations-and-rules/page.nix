@@ -1,4 +1,4 @@
-# Verification: Multi-hop derived relations (`yen.relations`), `at.rule`, and aggregates (`count`/`sum`).
+# Verification: Multi-hop derived relations (`yen.relations`), `yen.at.rule`, and aggregates (`count`/`sum`).
 {
   yen,
   yenPkg,
@@ -60,7 +60,7 @@ in
 
       ${d.output "nix eval .#nixos" res.out.nixos}
 
-      ## Counting and summing across your fleet (`datalog.count`, `sum`, `min`, `max`)
+      ## Counting and summing across your fleet (`yen.datalog.count`, `sum`, `min`, `max`)
 
       Need to verify minimum cluster sizes or total RAM across a group?
       `datalog` ships aggregates (`count`, `sum`, `min`, `max`) that run inside the same pure-Nix solver.

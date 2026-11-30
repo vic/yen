@@ -1,7 +1,6 @@
 {
   yen,
   std,
-  types,
   ...
 }:
 {
@@ -12,8 +11,8 @@
   yen.env.dev = { };
 
   yen.kinds.host.fields = {
-    env = types.opt yen.kinds.env yen.env.dev;
-    debug = types.opt types.bool false;
+    env = yen.types.opt yen.kinds.env yen.env.dev;
+    debug = yen.types.opt yen.types.bool false;
   };
 
   yen.aspects.debug-port = {

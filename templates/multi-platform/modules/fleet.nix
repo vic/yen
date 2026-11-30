@@ -1,7 +1,6 @@
 {
   inputs,
   yen,
-  at,
   ...
 }:
 let
@@ -44,14 +43,14 @@ in
 
   # Nearest place selector works across hosts, macs, and standalone homes alike!
   yen.aspects.linux-only-hm = {
-    at = at.nearest yen.kinds.place (yen.kinds.place.where { system.linux = true; });
+    at = yen.at.nearest yen.kinds.place (yen.kinds.place.where { system.linux = true; });
     hmLinux = {
       programs.git.enable = true;
     };
   };
 
   yen.aspects.darwin-only-hm = {
-    at = at.nearest yen.kinds.place (yen.kinds.place.where { system.darwin = true; });
+    at = yen.at.nearest yen.kinds.place (yen.kinds.place.where { system.darwin = true; });
     hmDarwin = {
       programs.zsh.enable = true;
     };

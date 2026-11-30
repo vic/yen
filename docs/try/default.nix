@@ -14,26 +14,16 @@ let
   yenPkg = import root;
   std = import (root + "/std") yenPkg;
   agent = import (root + "/agent") yenPkg;
-  engineArgs = {
-    inherit (yenPkg)
-      at
-      types
-      reduce
-      cycle
-      ;
-    inherit (yenPkg.lib) datalog;
+  docsModule = import (root + "/docs/modules/fleet.nix") {
+    yen = { };
+    inherit yenPkg std;
+    rootDir = root;
   };
-  docsModule = import (root + "/docs/modules/fleet.nix") (
-    engineArgs
-    // {
-      yen = { };
-      inherit yenPkg std;
-      rootDir = root;
-    }
-  );
   inherit (docsModule.yen.helpers) docs;
-  pageArgs = engineArgs // {
-    yen.helpers.docs = docs;
+  pageArgs = {
+    yen = yenPkg // {
+      helpers.docs = docs;
+    };
     inherit yenPkg std agent;
     rootDir = root;
   };
@@ -154,7 +144,7 @@ let
             "yen.ok"
             "# 2. When it did not: structured errors with a code, the file, and a fix."
             ":p yen.errors"
-            "# 3. Every instance in the fleet (fields of kind `types.secret` are redacted)."
+            "# 3. Every instance in the fleet (fields of kind `yen.types.secret` are redacted)."
             "yen.inventory"
           ]
           ++ map (k: "yen.inventory.${k}") kinds
@@ -175,7 +165,7 @@ let
             "yen.check.certified"
             ":p yen.check.seal"
             "# 9. The derivation certificate (null when the fleet has no invariants)."
-            "# `yen.lib.datalog.verifyCertificate` checks it again, independently."
+            "# `yen.datalog.verifyCertificate` checks it again, independently."
             "yen.check.certificate == null"
             "# 10. Stored questions (`yen.queries`), each called with `{ }` or its parameters."
             "builtins.attrNames yen.ask"

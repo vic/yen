@@ -130,7 +130,7 @@ const glyphs: Record<string, GlyphName> = {
 <span class="kw">yen.host.web.db</span> = <span class="fn">yen.host.pg</span>;
 
 <span class="kw">yen.aspects.postgres</span> = &#123;
-  at = <span class="fn">at.targetOf</span> <span class="ty">yen.kinds.host.fields.db</span> at.any;
+  at = <span class="fn">yen.at.targetOf</span> <span class="ty">yen.kinds.host.fields.db</span> yen.at.any;
   <span class="ty">nixos</span>.services.postgresql.enable = <span class="fact">true</span>;
   <span class="ty">firewall</span>.tcp = [ <span class="fact">5432</span> ];
   use = [ <span class="fn">yen.aspects.borg-backup</span> ];
@@ -200,10 +200,10 @@ const glyphs: Record<string, GlyphName> = {
 
 			<div class="panel panel-cycle">
 				<pre class="code"><code><span class="cm"># Reuse a normal NixOS aspect inside a container without editing it</span>
-<span class="kw">yen.kinds.guest.intercept</span> = <span class="fn">cycle.compose</span> [
-  (<span class="fn">cycle.redirect</span> <span class="ty">yen.kinds.guest.sinks.nixos</span> <span class="ty">yen.kinds.host.sinks.containers</span>
+<span class="kw">yen.kinds.guest.intercept</span> = <span class="fn">yen.cycle.compose</span> [
+  (<span class="fn">yen.cycle.redirect</span> <span class="ty">yen.kinds.guest.sinks.nixos</span> <span class="ty">yen.kinds.host.sinks.containers</span>
     (&#123; guest, ... &#125;: cfg: &#123; $&#123;guest.name&#125; = cfg; &#125;))
-  (<span class="fn">cycle.isolateSink</span> <span class="ty">yen.kinds.guest.sinks.firewall</span>
+  (<span class="fn">yen.cycle.isolateSink</span> <span class="ty">yen.kinds.guest.sinks.firewall</span>
     (_: rule: rule // &#123; tcp = map (p: p + <span class="fact">10000</span>) rule.tcp; &#125;))
 ];</code></pre>
 				<div class="reply">
@@ -270,7 +270,7 @@ const glyphs: Record<string, GlyphName> = {
 <span class="kw">yen.host.web.after</span> = [ <span class="fn">yen.host.api</span> ];
 
 <span class="kw">yen.queries.deployWaves.answer</span> = &#123; result &#125;:
-  <span class="fn">yen.lib.graphs.waves</span> (<span class="fn">yen.lib.graphs.fromEdges</span> hostEdges);</code></pre>
+  <span class="fn">yen.graphs.waves</span> (<span class="fn">yen.graphs.fromEdges</span> hostEdges);</code></pre>
 				<div class="reply">
 					<pre><code><span class="prompt">$</span> nix eval --json .#yen.ask.deployWaves --apply 'f: f &#123;&#125;'
 <span class="ok">ok</span>  [ [ <span class="fact">"pg"</span>, <span class="fact">"redis"</span> ], [ <span class="fact">"api"</span> ], [ <span class="fact">"web"</span> ] ]

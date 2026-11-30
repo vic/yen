@@ -1,17 +1,16 @@
 {
   yen,
   std,
-  types,
   ...
 }:
 {
   imports = [ std.modules.all ];
 
   yen.kinds.host.fields = {
-    httpsPort = types.opt types.port 443;
-    fqdn = types.derive types.str (h: "${h.name}.example.com");
-    extraDomains = types.opt (types.listOf types.str) [ ];
-    cloudflareToken = types.secret types.str;
+    httpsPort = yen.types.opt yen.types.port 443;
+    fqdn = yen.types.derive yen.types.str (h: "${h.name}.example.com");
+    extraDomains = yen.types.opt (yen.types.listOf yen.types.str) [ ];
+    cloudflareToken = yen.types.secret yen.types.str;
   };
 
   yen.host.edge = {

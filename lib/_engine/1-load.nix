@@ -262,15 +262,7 @@ let
         )
       )
         (
-          {
-            at = self.api.at;
-            types = self.api.types;
-            reduce = self.api.reduce;
-            cycle = self.api.cycle;
-            datalog = self.api.datalog;
-            inherit (self.api) sql;
-          }
-          // norm.args
+          norm.args
           // {
             yen = refEnv;
           }

@@ -22,7 +22,7 @@ let
         id = "module";
         attributes = {
           label = "A Yen module";
-          description = "A file of `modules/`: `{ yen, types, reduce, ... }: { ... }`. Declare the kinds it needs. `lib` is nixpkgs lib.";
+          description = "A file of `modules/`: `{ yen, ... }: { ... }`. Declare the kinds it needs. `lib` is nixpkgs lib.";
           render = "nix";
         };
         validations.required = true;

@@ -1,5 +1,5 @@
 # Real NixOS (`nixpkgs.lib.nixosSystem`) + Home Manager (`home-manager.lib.homeManagerConfiguration`) e2e tests.
-# Proves Yen partial arg-filling (`__functor`/`__functionArgs`), `reduce.modules` diamond dedup,
+# Proves Yen partial arg-filling (`__functor`/`__functionArgs`), `yen.reduce.modules` diamond dedup,
 # `home.wall` isolation, and `templates/minimal` all work end-to-end inside real NixOS & HM module evals!
 {
   yen,
@@ -40,7 +40,7 @@ let
   officeCfg = fleetTemplateRes.out.nixosConfigurations.office.config;
   qaBoxCfg = fleetTemplateRes.out.nixosConfigurations.qa-box.config;
 
-  # 2. Real NixOS partial arg-filling (`{ host, lib, config, ... }:`) + diamond `reduce.modules` dedup + standalone HM!
+  # 2. Real NixOS partial arg-filling (`{ host, lib, config, ... }:`) + diamond `yen.reduce.modules` dedup + standalone HM!
   richRes = yen.eval {
     args = {
       inputs = {
@@ -86,7 +86,7 @@ let
               {
                 networking.hostName = lib.mkDefault host.name;
                 environment.variables.YEN_E2E_SHARED = "1";
-                # List append would duplicate if `reduce.modules` did not dedup!
+                # List append would duplicate if `yen.reduce.modules` did not dedup!
                 networking.search = [ "yen.internal" ];
               };
           };

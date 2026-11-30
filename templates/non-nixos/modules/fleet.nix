@@ -1,8 +1,6 @@
 # Pure non-NixOS configuration: emit typed JSON manifests for services and reverse proxies.
 {
   yen,
-  types,
-  reduce,
   ...
 }:
 {
@@ -13,13 +11,13 @@
   yen.kinds.service = {
     fields = {
       env = yen.kinds.env;
-      inherit (types) port;
-      replicas = types.opt types.int 1;
-      domain = types.str;
+      inherit (yen.types) port;
+      replicas = yen.types.opt yen.types.int 1;
+      domain = yen.types.str;
     };
     sinks = {
       routes = {
-        reduce = reduce.list;
+        reduce = yen.reduce.list;
         into.out =
           { service, routes, ... }:
           {
@@ -27,7 +25,7 @@
           };
       };
       envVars = {
-        reduce = reduce.merge;
+        reduce = yen.reduce.merge;
         into.out =
           { service, envVars, ... }:
           {

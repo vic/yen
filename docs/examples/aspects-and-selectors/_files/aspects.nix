@@ -1,6 +1,5 @@
 {
   yen,
-  at,
   ...
 }:
 {
@@ -20,14 +19,14 @@
 
   # Reverse link: runs on any host referenced by another host's `db` field.
   yen.aspects.postgres-server = {
-    at = at.targetOf yen.kinds.host.fields.db at.any;
+    at = yen.at.targetOf yen.kinds.host.fields.db yen.at.any;
     nixos.services.postgresql.enable = true;
     use = [ yen.aspects.borg-backup ];
   };
 
   # Forward link: runs on any host whose `db` lives in cluster `eu`.
   yen.aspects.eu-db-client = {
-    at = at.via yen.kinds.host.fields.db (yen.kinds.host.where { cluster = yen.cluster.eu; });
+    at = yen.at.via yen.kinds.host.fields.db (yen.kinds.host.where { cluster = yen.cluster.eu; });
     nixos =
       { host, ... }:
       {

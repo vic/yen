@@ -15,13 +15,10 @@ let
   fleet = yen.eval (
     {
       yen,
-      at,
-      types,
-      reduce,
       ...
     }:
     {
-      yen.kinds.system.fields.darwin = types.opt types.bool false;
+      yen.kinds.system.fields.darwin = yen.types.opt yen.types.bool false;
       yen.system.linux = {
         darwin = false;
       };
@@ -30,17 +27,17 @@ let
       };
 
       yen.kinds.place.fields = {
-        system = types.opt yen.kinds.system yen.system.linux;
-        graphical = types.opt types.bool false;
+        system = yen.types.opt yen.kinds.system yen.system.linux;
+        graphical = yen.types.opt yen.types.bool false;
       };
       yen.kinds.host = {
         extends = yen.kinds.place;
         fields = {
-          owner = types.maybe yen.kinds.user;
-          db = types.maybe yen.kinds.host;
+          owner = yen.types.maybe yen.kinds.user;
+          db = yen.types.maybe yen.kinds.host;
         };
         spawns = {
-          guest = yen.lib.pointing yen.kinds.guest.fields.on yen.guest;
+          guest = yen.pointing yen.kinds.guest.fields.on yen.guest;
           user =
             host:
             b.listToAttrs (
@@ -57,11 +54,11 @@ let
         };
         sinks = {
           tags = {
-            reduce = reduce.list;
+            reduce = yen.reduce.list;
             into.out = { host, tags, ... }: { hostTags.${host.name} = tags; };
           };
           cfg = {
-            reduce = reduce.merge;
+            reduce = yen.reduce.merge;
             into.out = { host, cfg, ... }: { hostCfg.${host.name} = cfg; };
           };
         };
@@ -71,12 +68,12 @@ let
         fields.on = yen.kinds.host;
         spawns.user = _: { vic = yen.user.vic; };
         sinks.tags = {
-          reduce = reduce.list;
+          reduce = yen.reduce.list;
           into.out = { guest, tags, ... }: { guestTags.${guest.name} = tags; };
         };
       };
       yen.kinds.user.sinks.utags = {
-        reduce = reduce.set;
+        reduce = yen.reduce.set;
         into.out = { scope, utags, ... }: { userTags.${scope.id} = utags; };
       };
       yen.kinds.root.spawns.host = _: yen.host;
@@ -129,11 +126,11 @@ let
         utags = "gui";
       };
 
-      # Conjunction record + `at.self` in parent `where`!
+      # Conjunction record + `yen.at.self` in parent `where`!
       yen.aspects.is-owner = {
         at = {
           kind = yen.kinds.user;
-          parent = yen.kinds.host.where { owner = at.self; };
+          parent = yen.kinds.host.where { owner = yen.at.self; };
         };
         utags = "owner";
       };
@@ -159,8 +156,8 @@ let
       # Self-relative ranked `settings`
       yen.aspects.acme = {
         settings = {
-          email = types.str;
-          staging = types.opt types.bool false;
+          email = yen.types.str;
+          staging = yen.types.opt yen.types.bool false;
         };
         cfg = { settings, ... }: {
           acme = {
@@ -190,10 +187,10 @@ let
 
   # Typo in `where` caught statically with `unknown-field` + `near`!
   typoWhere = yen.eval (
-    { yen, types, ... }:
+    { yen, ... }:
     {
       yen.kinds.root.spawns.host = _: yen.host;
-      yen.kinds.host.fields.gpu = types.opt types.str "none";
+      yen.kinds.host.fields.gpu = yen.types.opt yen.types.str "none";
       yen.host.h1 = { };
       yen.aspects.bad.at = yen.kinds.host.where { gpui = "nv"; };
     }
@@ -201,23 +198,23 @@ let
 
   # Missing required setting caught!
   missingSetting = yen.eval (
-    { yen, types, ... }:
+    { yen, ... }:
     {
       yen.kinds.root.spawns.host = _: yen.host;
       yen.kinds.host = { };
       yen.host.h1.use = [ yen.aspects.needEmail ];
-      yen.aspects.needEmail.settings.email = types.str;
+      yen.aspects.needEmail.settings.email = yen.types.str;
     }
   );
 
   # `at = yen.root` must match ONLY the root scope, never child scopes!
   rootOnly = yen.eval (
-    { yen, reduce, ... }:
+    { yen, ... }:
     {
       yen.kinds.root = {
         spawns.host = _: yen.host;
         sinks.marks = {
-          reduce = reduce.list;
+          reduce = yen.reduce.list;
           into.out = { marks, ... }: { inherit marks; };
         };
       };
@@ -230,19 +227,17 @@ let
     }
   );
 
-  # Regression: per-target predicate specialization must stratify `at.not yen.aspects.a`
+  # Regression: per-target predicate specialization must stratify `yen.at.not yen.aspects.a`
   # cleanly without false predicate-level negation cycles!
   stratifiedNot = yen.eval (
     {
       yen,
-      at,
-      reduce,
       ...
     }:
     {
       yen.kinds.root.spawns.host = _: yen.host;
       yen.kinds.host.sinks.tags = {
-        reduce = reduce.list;
+        reduce = yen.reduce.list;
         into.out = { host, tags, ... }: { tags.${host.name} = tags; };
       };
       yen.host.a = { };
@@ -253,14 +248,14 @@ let
           tags = "base";
         };
         not-base = {
-          at = at.all [
+          at = yen.at.all [
             yen.kinds.host
-            (at.not yen.aspects.base)
+            (yen.at.not yen.aspects.base)
           ];
           tags = "fallback";
         };
         with-base = {
-          at = at.all [
+          at = yen.at.all [
             yen.kinds.host
             yen.aspects.base
           ];

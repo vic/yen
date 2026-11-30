@@ -1,15 +1,13 @@
 {
   yen,
   std,
-  at,
-  types,
   ...
 }:
 {
   imports = [ std.modules.all ];
 
   # Add one fleet link (`db`) to the standard `host` schema.
-  yen.kinds.host.fields.db = types.maybe yen.kinds.host;
+  yen.kinds.host.fields.db = yen.types.maybe yen.kinds.host;
 
   yen.user.alice.email = "alice@example.org";
 
@@ -23,7 +21,7 @@
 
   # Pointing `web.db = yen.host.pg` turns on PostgreSQL and port 5432 on `pg`.
   yen.aspects.postgres = {
-    at = at.targetOf yen.kinds.host.fields.db at.any;
+    at = yen.at.targetOf yen.kinds.host.fields.db yen.at.any;
     nixos.services.postgresql.enable = true;
     firewall.tcp = [ 5432 ];
   };

@@ -3,7 +3,6 @@
   inputs,
   yen,
   std,
-  at,
   ...
 }:
 {
@@ -21,7 +20,7 @@
   };
 
   yen.aspects.hm-module = {
-    at = yen.kinds.host.where { users = at.nonEmpty; };
+    at = yen.kinds.host.where { users = yen.at.nonEmpty; };
     nixos = inputs.home-manager.nixosModules.home-manager;
   };
 }

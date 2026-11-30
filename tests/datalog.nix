@@ -1,5 +1,5 @@
 # Tests for Tupu-inspired Datalog engine (semi-naive stratification, aggregates, safety, budget,
-# unstratified WFS fallback, certificates, and end-to-end fleet `relations`, `at.rule`, & `invariants`).
+# unstratified WFS fallback, certificates, and end-to-end fleet `relations`, `yen.at.rule`, & `invariants`).
 self:
 let
   b = builtins;
@@ -243,24 +243,22 @@ let
     ];
   };
 
-  # 5. End-to-end Yen fleet: recursive `yen.relations`, `at.rule`, 1-ary relation as `at`, and `yen.invariants`!
+  # 5. End-to-end Yen fleet: recursive `yen.relations`, `yen.at.rule`, 1-ary relation as `at`, and `yen.invariants`!
   netFleet = yen.eval (
     {
       yen,
-      at,
-      types,
       ...
     }:
     {
       yen.kinds.root.spawns.host = _: yen.host;
       yen.kinds.host = {
         fields = {
-          peers = types.opt (types.listOf yen.kinds.host) [ ];
-          internet = types.opt types.bool false;
-          ram = types.opt types.int 8;
+          peers = yen.types.opt (yen.types.listOf yen.kinds.host) [ ];
+          internet = yen.types.opt yen.types.bool false;
+          ram = yen.types.opt yen.types.int 8;
         };
         sinks.tags = {
-          reduce = yen.lib.reduce.set;
+          reduce = yen.reduce.set;
           into.out = { host, tags, ... }: { byHost.${host.name} = tags; };
         };
       };
@@ -324,7 +322,7 @@ let
       };
 
       yen.aspects.deep-hop = {
-        at = at.rule (
+        at = yen.at.rule (
           { E, S }: {
             scope = S;
             pos = [
@@ -350,10 +348,10 @@ let
 
   # Violating fleet fails closed!
   badFleet = yen.eval (
-    { yen, types, ... }:
+    { yen, ... }:
     {
       yen.kinds.root.spawns.host = _: yen.host;
-      yen.kinds.host.fields.port = types.int;
+      yen.kinds.host.fields.port = yen.types.int;
       yen.host.a.port = 80;
       yen.host.b.port = 80;
       yen.invariants.unique-port =
@@ -406,10 +404,10 @@ let
 
   # Aggregate invariant marks `"aggregate"` as an external so Lean fails closed rather than dropping it
   aggInvFleet = yen.eval (
-    { yen, types, ... }:
+    { yen, ... }:
     {
       yen.kinds.root.spawns.host = _: yen.host;
-      yen.kinds.host.fields.port = types.int;
+      yen.kinds.host.fields.port = yen.types.int;
       yen.host.a.port = 80;
       yen.invariants.too-few =
         {

@@ -5,9 +5,6 @@
 # - Platform-guarded `hmLinux` / `hmDarwin` and unified `os`, `nixos`, `darwin`, `wsl`, `droid`, `hm`, `hjem`, `maid` sinks
 {
   yen,
-  at,
-  types,
-  reduce,
   ...
 }:
 let
@@ -42,8 +39,8 @@ in
 {
   # ── Ref-typed system, channel, and home-mode kinds (zero string tags!) ──
   yen.kinds.system.fields = {
-    linux = types.opt types.bool false;
-    darwin = types.opt types.bool false;
+    linux = yen.types.opt yen.types.bool false;
+    darwin = yen.types.opt yen.types.bool false;
   };
   yen.system.x86_64-linux.linux = true;
   yen.system.aarch64-linux.linux = true;
@@ -51,9 +48,9 @@ in
   yen.system.aarch64-darwin.darwin = true;
 
   yen.kinds.channel.fields = {
-    nixpkgs = types.maybe types.any;
-    homeManager = types.maybe types.any;
-    darwin = types.maybe types.any;
+    nixpkgs = yen.types.maybe yen.types.any;
+    homeManager = yen.types.maybe yen.types.any;
+    darwin = yen.types.maybe yen.types.any;
   };
 
   yen.kinds.homeMode = { };
@@ -63,35 +60,35 @@ in
   # ── Passive global user registry ──
   yen.kinds.user = {
     fields = {
-      email = types.maybe types.str;
-      groups = types.opt (types.listOf types.str) [ ];
-      hosts = types.opt types.selector at.none;
-      hostless = types.opt types.bool false;
-      homeMode = types.opt yen.kinds.homeMode yen.homeMode.embedded;
+      email = yen.types.maybe yen.types.str;
+      groups = yen.types.opt (yen.types.listOf yen.types.str) [ ];
+      hosts = yen.types.opt yen.types.selector yen.at.none;
+      hostless = yen.types.opt yen.types.bool false;
+      homeMode = yen.types.opt yen.kinds.homeMode yen.homeMode.embedded;
     };
     sinks = {
       hm = {
-        reduce = reduce.modules;
+        reduce = yen.reduce.modules;
         allowOrphan = true;
       };
       hmLinux = {
-        at = at.nearest yen.kinds.place isLinuxPlace;
-        reduce = reduce.modules;
+        at = yen.at.nearest yen.kinds.place isLinuxPlace;
+        reduce = yen.reduce.modules;
         allowOrphan = true;
-        into.hm = { hmLinux, ... }: yen.lib.many hmLinux;
+        into.hm = { hmLinux, ... }: yen.many hmLinux;
       };
       hmDarwin = {
-        at = at.nearest yen.kinds.place isDarwinPlace;
-        reduce = reduce.modules;
+        at = yen.at.nearest yen.kinds.place isDarwinPlace;
+        reduce = yen.reduce.modules;
         allowOrphan = true;
-        into.hm = { hmDarwin, ... }: yen.lib.many hmDarwin;
+        into.hm = { hmDarwin, ... }: yen.many hmDarwin;
       };
       hjem = {
-        reduce = reduce.modules;
+        reduce = yen.reduce.modules;
         allowOrphan = true;
       };
       maid = {
-        reduce = reduce.modules;
+        reduce = yen.reduce.modules;
         allowOrphan = true;
       };
     };
@@ -100,31 +97,31 @@ in
   # ── Places & Machines via `extends` inheritance ──
   yen.kinds.place = {
     fields = {
-      system = types.opt yen.kinds.system yen.system.x86_64-linux;
-      channel = types.maybe yen.kinds.channel;
-      trusted = types.opt types.bool false;
-      sharedPkgs = types.opt types.bool false;
-      addr = types.maybe types.str;
+      system = yen.types.opt yen.kinds.system yen.system.x86_64-linux;
+      channel = yen.types.maybe yen.kinds.channel;
+      trusted = yen.types.opt yen.types.bool false;
+      sharedPkgs = yen.types.opt yen.types.bool false;
+      addr = yen.types.maybe yen.types.str;
     };
     sinks = {
       hm = {
-        reduce = reduce.modules;
+        reduce = yen.reduce.modules;
         allowOrphan = true;
       };
       hmLinux = {
         at = isLinuxPlace;
-        reduce = reduce.modules;
+        reduce = yen.reduce.modules;
         allowOrphan = true;
-        into.hm = { hmLinux, ... }: yen.lib.many hmLinux;
+        into.hm = { hmLinux, ... }: yen.many hmLinux;
       };
       hmDarwin = {
         at = isDarwinPlace;
-        reduce = reduce.modules;
+        reduce = yen.reduce.modules;
         allowOrphan = true;
-        into.hm = { hmDarwin, ... }: yen.lib.many hmDarwin;
+        into.hm = { hmDarwin, ... }: yen.many hmDarwin;
       };
       osConfig = {
-        reduce = reduce.maybe;
+        reduce = yen.reduce.maybe;
         allowOrphan = true;
       };
     };
@@ -133,35 +130,35 @@ in
   yen.kinds.machine = {
     extends = yen.kinds.place;
     fields = {
-      owner = types.maybe yen.kinds.user;
-      users = types.opt (types.listOf yen.kinds.user) [ ];
-      workstation = types.opt types.bool false;
+      owner = yen.types.maybe yen.kinds.user;
+      users = yen.types.opt (yen.types.listOf yen.kinds.user) [ ];
+      workstation = yen.types.opt yen.types.bool false;
     };
     sinks = {
       os = {
-        reduce = reduce.modules;
+        reduce = yen.reduce.modules;
         allowOrphan = true;
         into = {
-          nixos = { os, ... }: yen.lib.many os;
-          darwin = { os, ... }: yen.lib.many os;
+          nixos = { os, ... }: yen.many os;
+          darwin = { os, ... }: yen.many os;
         };
       };
       nixos = {
         at = isLinuxPlace;
-        reduce = reduce.modules;
+        reduce = yen.reduce.modules;
         allowOrphan = true;
       };
       darwin = {
         at = isDarwinPlace;
-        reduce = reduce.modules;
+        reduce = yen.reduce.modules;
         allowOrphan = true;
       };
       wsl = {
-        reduce = reduce.modules;
+        reduce = yen.reduce.modules;
         allowOrphan = true;
       };
       droid = {
-        reduce = reduce.modules;
+        reduce = yen.reduce.modules;
         allowOrphan = true;
       };
     };
@@ -175,23 +172,23 @@ in
     extends = yen.kinds.linux;
     spawns = {
       user = usersForMachine;
-      guest = yen.lib.pointing yen.kinds.guest.fields.on yen.guest;
-      home = yen.lib.pointing yen.kinds.home.fields.on yen.home;
+      guest = yen.pointing yen.kinds.guest.fields.on yen.guest;
+      home = yen.pointing yen.kinds.home.fields.on yen.home;
     };
   };
 
   yen.kinds.mac = {
     extends = yen.kinds.machine;
-    fields.system = types.opt yen.kinds.system yen.system.aarch64-darwin;
+    fields.system = yen.types.opt yen.kinds.system yen.system.aarch64-darwin;
     spawns = {
       user = usersForMachine;
-      home = yen.lib.pointing yen.kinds.home.fields.on yen.home;
+      home = yen.pointing yen.kinds.home.fields.on yen.home;
     };
   };
 
   yen.kinds.android = {
     extends = yen.kinds.machine;
-    fields.system = types.opt yen.kinds.system yen.system.aarch64-linux;
+    fields.system = yen.types.opt yen.kinds.system yen.system.aarch64-linux;
     spawns.user = usersForMachine;
   };
 
@@ -208,8 +205,8 @@ in
     passUp = [ yen.kinds.root.sinks.out ];
     fields = {
       user = yen.kinds.user;
-      on = types.maybe yen.kinds.machine;
-      graphical = types.opt types.bool false;
+      on = yen.types.maybe yen.kinds.machine;
+      graphical = yen.types.opt yen.types.bool false;
     };
   };
 

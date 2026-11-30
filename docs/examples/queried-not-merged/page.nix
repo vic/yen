@@ -1,4 +1,4 @@
-# Model: Explicit conflict reporting (`two-answers`), `cascade`, ranked `settings`, and `reduce.layers`.
+# Model: Explicit conflict reporting (`two-answers`), `cascade`, ranked `settings`, and `yen.reduce.layers`.
 {
   yen,
   yenPkg,
@@ -35,7 +35,7 @@ in
     section = yen.section.model;
     target = "docs/queried-not-merged.md";
     order = 40;
-    summary = "Surface accidental field conflicts immediately (two-answers) and express intentional defaults with cascade, aspect settings, and reduce.layers.";
+    summary = "Surface accidental field conflicts immediately (two-answers) and express intentional defaults with cascade, aspect settings, and yen.reduce.layers.";
     checks = {
       eval-ok = res.ok;
       api-inherited-defaults =
@@ -54,7 +54,7 @@ in
       Yen handles both explicitly:
       - You can spread one host's fields across several files freely, as long as each file sets distinct fields.
       - If two files give different values for the **same** field, Yen reports a `two-answers` error naming both files instead of guessing.
-      - When you want fallback defaults or layered overrides, you state that intent with `yen.lib.cascade`, typed aspect `settings`, or `reduce.layers`.
+      - When you want fallback defaults or layered overrides, you state that intent with `yen.cascade`, typed aspect `settings`, or `yen.reduce.layers`.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
@@ -78,7 +78,7 @@ in
       ## How override priority works
 
       - **Aspect `settings`**: narrower bindings win cleanly (`schema default` < `set` < `aspect use` < `host/user use`), and equal-rank conflicts report `settings-conflict`.
-      - **Layered sinks (`reduce.layers`)**: higher numeric `rank` wins (`50` beats `10`), while two differing values at the same rank report `layer-conflict`.
+      - **Layered sinks (`yen.reduce.layers`)**: higher numeric `rank` wins (`50` beats `10`), while two differing values at the same rank report `layer-conflict`.
       - **Provenance**: run `nix eval --json .#yen.declaredIn` at any time to see which file declared any field or aspect.
 
       Next, target features declaratively across hosts in [Targeting Features Without `mkIf`](/behavior/aspects-and-selectors/).

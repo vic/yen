@@ -26,7 +26,7 @@ in
         tree = [ allHosts ];
         nixos.networking.wireguard.interfaces.wg0.peers = map (p: {
           endpoint = "${p.addr}:51820";
-        }) (b.filter (h: !(yen.lib.same h host)) (tree.select allHosts));
+        }) (b.filter (h: !(yen.same h host)) (tree.select allHosts));
       };
   };
 }

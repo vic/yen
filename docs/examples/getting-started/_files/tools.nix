@@ -1,7 +1,6 @@
 # NixOS and Home Manager features using `access.nix` relations directly on `at`.
 {
   yen,
-  at,
   ...
 }:
 {
@@ -23,7 +22,7 @@
   };
 
   yen.aspects.dev-tools = {
-    at = at.all [
+    at = yen.at.all [
       yen.relations.hostUser
       (yen.kinds.user.where { team = yen.team.dev; })
     ];
@@ -31,7 +30,7 @@
   };
 
   yen.aspects.design-tools = {
-    at = at.all [
+    at = yen.at.all [
       yen.relations.hostUser
       (yen.kinds.user.where { team = yen.team.design; })
     ];

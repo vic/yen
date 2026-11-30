@@ -67,6 +67,28 @@ let
     "facts"
   ];
 
+  # A top kind lives at `yen.<kind>`, next to the API and the ref sections; a shared name would hide one.
+  refEnvNames = b.attrNames self.api ++ [
+    "kinds"
+    "aspects"
+    "kits"
+    "assemblies"
+    "relations"
+    "facts"
+    "helpers"
+    "labels"
+  ];
+  refEnvCollisions =
+    topKinds:
+    map (
+      k:
+      h.errWith "kind:${k}" "kind `${k}` collides with `yen.${k}`, a name of the Yen API or a ref section"
+        {
+          code = "name-collision";
+          fix = "rename kind `${k}`";
+        }
+    ) (b.filter (k: b.elem k refEnvNames) topKinds);
+
   # ── Trie builder with provenance (`declaredIn`) and `two-answers` conflict detection ──
   isOpaqueLeaf =
     v:
@@ -758,7 +780,13 @@ let
     map (k: h.unknown "kind:${kKey}" [ "kinds" kKey k ] k kindKeys) (
       b.filter (k: !(b.elem k kindKeys)) (h.names raw)
     )
-    ++ b.concatLists (h.mapAttrsToList (validateSink kinds kKey) (raw.sinks or { }));
+    ++ b.concatLists (h.mapAttrsToList (validateSink kinds kKey) (raw.sinks or { }))
+    # a wrong `intercept` or `passUp` fails here: at a kind boundary nothing else would report it
+    ++
+      map (e: e // { from = "kind:${kKey}"; })
+        (self._core.cycle.compose (
+          h.toList (raw.intercept or [ ]) ++ [ (self._core.cycle.wall (raw.passUp or [ ])) ]
+        )).errors;
 
   collisionErrors =
     kinds: allSinkNames:
@@ -799,7 +827,8 @@ let
       topKinds: shallowSinks:
       (
         kRefs:
-        {
+        self.api
+        // {
           kinds = kRefs;
           inherit (kRefs) root;
           aspects = aspMod.shallowAspectTreeAt shallowSinks mods [ ];
@@ -820,7 +849,6 @@ let
           facts = mkFacts decl.kinds;
           inherit (decl) helpers;
           inherit (decl) labels;
-          lib = self.api;
         }
         // h.genAttrs (b.filter (tk: tk != "root") topKinds) (
           tk: h.genAttrs (shallowSectionKeys mods tk) (n: mkInstRefWith (instData.${tk}.${n} or { }) [ tk ] n)
@@ -899,6 +927,7 @@ let
                                                 ++ unknownTopErrs
                                                 ++ kindValErrs
                                                 ++ collisionErrors kinds allSinkNames
+                                                ++ refEnvCollisions topKindNames
                                                 ++ aspectsRes.errors
                                                 ++ kitsMat.errors
                                                 ++ asmsMat.errors

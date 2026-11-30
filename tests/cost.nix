@@ -13,11 +13,11 @@ let
   diamond =
     k:
     yen.eval (
-      { yen, reduce, ... }:
+      { yen, ... }:
       {
         yen.kinds.root.spawns.host = _: yen.host;
         yen.kinds.host.sinks.items = {
-          reduce = reduce.list;
+          reduce = yen.reduce.list;
           into.out = { host, items, ... }: { items.${host.name} = items; };
         };
         yen.host.h0.use = [ yen.aspects.a0 ];
@@ -53,12 +53,12 @@ let
   fanin =
     n:
     yen.eval (
-      { yen, reduce, ... }:
+      { yen, ... }:
       {
         yen.kinds.root = {
           spawns.host = _: yen.host;
           sinks.allHosts = {
-            reduce = reduce.list;
+            reduce = yen.reduce.list;
             into.out = { allHosts, ... }: { count = b.length allHosts; };
           };
         };
@@ -82,16 +82,14 @@ let
     yen.eval (
       {
         yen,
-        types,
-        reduce,
         ...
       }:
       {
         yen.kinds.root.spawns.host = _: yen.host;
         yen.kinds.host = {
-          fields.db = types.maybe yen.kinds.host;
+          fields.db = yen.types.maybe yen.kinds.host;
           sinks.tags = {
-            reduce = reduce.set;
+            reduce = yen.reduce.set;
             into.out = { host, tags, ... }: { tags.${host.name} = tags; };
           };
         };

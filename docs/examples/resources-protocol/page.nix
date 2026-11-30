@@ -81,27 +81,27 @@ in
         [
           [
             "`unfree`, `insecure`"
-            "`reduce.flat`"
+            "`yen.reduce.flat`"
             "Package names whitelisted via ${d.std.lib.nixpkgsModule}"
           ]
           [
             "`overlays`"
-            "`reduce.list` (`raw = true`)"
+            "`yen.reduce.list` (`raw = true`)"
             "Nixpkgs overlays attached by any host or user feature"
           ]
           [
             "`firewall`"
-            "`reduce.list`"
+            "`yen.reduce.list`"
             "`{ tcp = [...]; udp = [...]; }` rules fed to ${d.std.lib.firewallModule}"
           ]
           [
             "`persist`, `cache`"
-            "`reduce.list`"
+            "`yen.reduce.list`"
             "Impermanence directories and files fed to ${d.std.lib.persistModule}"
           ]
           [
             "`services`, `secrets`"
-            "`reduce.keyed (x: x.name)`"
+            "`yen.reduce.keyed (x: x.name)`"
             "Unique per-host registries — duplicate names fail closed (`key-conflict`)"
           ]
           [
@@ -111,12 +111,12 @@ in
           ]
           [
             "`homebrew`"
-            "`reduce.merge`"
+            "`yen.reduce.merge`"
             "macOS Homebrew brews and casks"
           ]
           [
             "`fleetServices`"
-            "`reduce.keyed`"
+            "`yen.reduce.keyed`"
             "Whole-fleet service directory keyed by `host:name`"
           ]
         ]

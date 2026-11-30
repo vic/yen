@@ -40,7 +40,7 @@
             ]) graph.${u}
           ) (b.attrNames graph)
         );
-        layers = if yen != null then yen.lib.graphs.waves graph else [ ];
+        layers = if yen != null then yen.graphs.waves graph else [ ];
       };
 
       # Derivation helper: fails unless Lean verifies `result.check.lean` AND `result.errors == []`
@@ -103,19 +103,18 @@
       e2eBaseMod =
         {
           yen,
-          types,
           ...
         }:
         {
           yen.kinds.env = { };
           yen.env.prod = { };
           yen.env.staging = { };
-          yen.kinds.machine.fields.env = types.opt yen.kinds.env yen.env.prod;
+          yen.kinds.machine.fields.env = yen.types.opt yen.kinds.env yen.env.prod;
           yen.kinds.host = {
             extends = yen.kinds.machine;
             fields = {
-              db = types.maybe yen.kinds.host;
-              replicas = types.opt types.int 3;
+              db = yen.types.maybe yen.kinds.host;
+              replicas = yen.types.opt yen.types.int 3;
             };
           };
           yen.kinds.root.spawns.host = _: yen.host;

@@ -15,9 +15,6 @@ let
   fleet = yen.eval (
     {
       yen,
-      at,
-      types,
-      reduce,
       ...
     }:
     {
@@ -31,15 +28,15 @@ let
       yen.env.dev = { };
 
       yen.kinds.place.fields = {
-        env = types.opt yen.kinds.env yen.env.dev;
-        fqdn = types.derive types.str (inst: "${inst.name}.lan");
+        env = yen.types.opt yen.kinds.env yen.env.dev;
+        fqdn = yen.types.derive yen.types.str (inst: "${inst.name}.lan");
       };
 
       yen.kinds.machine = {
         extends = yen.kinds.place;
-        fields.gpu = types.maybe yen.kinds.gpu;
+        fields.gpu = yen.types.maybe yen.kinds.gpu;
         sinks.notes = {
-          reduce = reduce.list;
+          reduce = yen.reduce.list;
           into.out = { machine, notes, ... }: { notes.${machine.name} = notes; };
         };
       };
@@ -47,10 +44,10 @@ let
       yen.kinds.host = {
         extends = yen.kinds.machine;
         spawns = {
-          guest = yen.lib.pointing yen.kinds.guest.fields.on yen.guest;
-          user = yen.lib.matching yen.kinds.user.fields.hosts yen.user;
+          guest = yen.pointing yen.kinds.guest.fields.on yen.guest;
+          user = yen.matching yen.kinds.user.fields.hosts yen.user;
         };
-        kinds.disk.fields.size = types.int;
+        kinds.disk.fields.size = yen.types.int;
       };
 
       yen.kinds.guest = {
@@ -59,8 +56,8 @@ let
       };
 
       yen.kinds.user.fields = {
-        hosts = types.opt types.selector at.none;
-        shell = types.combine reduce.last (types.opt types.str "bash");
+        hosts = yen.types.opt yen.types.selector yen.at.none;
+        shell = yen.types.combine yen.reduce.last (yen.types.opt yen.types.str "bash");
       };
 
       yen.kinds.root.spawns.host = _: yen.host;
@@ -96,11 +93,11 @@ let
 
   # Spawn stratification MUST catch downward axis (`has`) inside `spawns` selector!
   badStrat = yen.eval (
-    { yen, types, ... }:
+    { yen, ... }:
     {
       yen.kinds.root.spawns.host = _: yen.host;
-      yen.kinds.host.spawns.user = yen.lib.matching yen.kinds.user.fields.hosts yen.user;
-      yen.kinds.user.fields.hosts = types.selector;
+      yen.kinds.host.spawns.user = yen.matching yen.kinds.user.fields.hosts yen.user;
+      yen.kinds.user.fields.hosts = yen.types.selector;
       yen.host.a = { };
       yen.user.bad = {
         hosts = yen.kinds.host.has yen.kinds.user;
@@ -110,9 +107,9 @@ let
 
   # Multi-file conflict emits `two-answers`
   twoAns = yen.eval [
-    ({ yen, types, ... }: {
+    ({ yen, ... }: {
       yen.kinds.root.spawns.host = _: yen.host;
-      yen.kinds.host.fields.ip = types.str;
+      yen.kinds.host.fields.ip = yen.types.str;
       yen.host.a.ip = "10.0.0.1";
     })
     ({ yen, ... }: {
@@ -130,30 +127,28 @@ let
   );
 
   # Regression: extends deep-merges sink maps (preserves parent `reduce`), `scope.parent.<field>` works,
-  # and `types.any` / `outPath` / `legacyPackages` blobs are never forced during EDB/trie walks!
+  # and `yen.types.any` / `outPath` / `legacyPackages` blobs are never forced during EDB/trie walks!
   realWorldRegressions = yen.eval (
     {
       yen,
-      types,
-      reduce,
       ...
     }:
     {
       yen.kinds.root.spawns.host = _: yen.host;
       yen.kinds.place = {
         fields = {
-          tag = types.str;
-          channel = types.any;
+          tag = yen.types.str;
+          channel = yen.types.any;
         };
         sinks.items = {
-          reduce = reduce.list;
+          reduce = yen.reduce.list;
           allowOrphan = true;
         };
       };
       yen.kinds.host = {
         extends = yen.kinds.place;
         spawns.user = _: yen.user;
-        # Adds `into.out` ONLY — must preserve inherited `reduce = reduce.list`!
+        # Adds `into.out` ONLY — must preserve inherited `reduce = yen.reduce.list`!
         sinks.items.into.out = { host, items, ... }: { items.${host.name} = items; };
       };
       yen.kinds.user = { };
@@ -177,23 +172,21 @@ let
   spawnInstRefOverride = yen.eval (
     {
       yen,
-      types,
-      reduce,
       ...
     }:
     {
       yen.kinds.root.spawns.system = _: yen.system;
       yen.kinds.system = {
-        fields.pkgs = types.any;
+        fields.pkgs = yen.types.any;
         spawns.env = s: b.mapAttrs (_: e: e // { system = s; }) yen.env;
         sinks.shells = {
-          reduce = reduce.merge;
+          reduce = yen.reduce.merge;
           into.out = { system, shells, ... }: { shells.${system.name} = shells; };
         };
       };
       yen.kinds.env.fields = {
-        system = types.maybe yen.kinds.system;
-        lang = types.str;
+        system = yen.types.maybe yen.kinds.system;
+        lang = yen.types.str;
       };
       yen.system.x86_64-linux.pkgs = {
         marker = "linux-pkgs";

@@ -1,7 +1,6 @@
 {
   yen,
   std,
-  types,
   ...
 }:
 {
@@ -22,8 +21,8 @@
   };
 
   yen.kinds.host.fields = {
-    form = types.opt yen.kinds.form yen.form.server;
-    gpu = types.maybe yen.kinds.gpu;
+    form = yen.types.opt yen.kinds.form yen.form.server;
+    gpu = yen.types.maybe yen.kinds.gpu;
   };
 
   yen.host.thinkpad = {

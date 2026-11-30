@@ -1,7 +1,5 @@
 {
   yen,
-  at,
-  datalog,
   ...
 }:
 {
@@ -38,7 +36,7 @@
       pos = [ (yen.relations.reaches S yen.host.vault) ];
     };
 
-  # Count the hosts each host reaches with `datalog.count`; `Y` lives only inside the count.
+  # Count the hosts each host reaches with `yen.datalog.count`; `Y` lives only inside the count.
   yen.relations.reachCount =
     {
       S,
@@ -49,7 +47,7 @@
       head = yen.relations.reachCount S N;
       pos = [ (yen.facts.kind yen.kinds.host S) ];
       aggs = [
-        (datalog.count {
+        (yen.datalog.count {
           out = N;
           pos = [ (yen.relations.reaches S Y) ];
         })
@@ -57,7 +55,7 @@
     };
 
   yen.aspects.two-hops = {
-    at = at.rule (
+    at = yen.at.rule (
       { S }:
       {
         scope = S;
@@ -74,7 +72,7 @@
 
   # Inline rule: every host with a direct `jumpVia` gets ProxyJump wired to its hop's IP.
   yen.aspects.proxy-jump = {
-    at = at.rule (
+    at = yen.at.rule (
       { S, Y }:
       {
         pos = [ (yen.facts.host.jumpVia S Y) ];

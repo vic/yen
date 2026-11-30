@@ -1,13 +1,13 @@
 # Kit `facter`: attaches per-host `nixos-facter` hardware report JSON paths when present.
-{ types, ... }:
+{ yen, ... }:
 let
   b = builtins;
 in
 {
   yen.kits.facter.roles.machine = {
     settings = {
-      dir = types.path;
-      strict = types.opt types.bool false;
+      dir = yen.types.path;
+      strict = yen.types.opt yen.types.bool false;
     };
     errors =
       { machine, settings, ... }:

@@ -48,13 +48,13 @@ in
         hasCode "unknown-field" && b.any (e: b.elem "addr" (e.near or [ ])) bad.errors;
     };
     body = ''
-      Yen validates every host in your fleet in one pass, collects all type errors and spelling suggestions together, and hashes `types.secret` values before exporting inventory JSON.
+      Yen validates every host in your fleet in one pass, collects all type errors and spelling suggestions together, and hashes `yen.types.secret` values before exporting inventory JSON.
 
       ${d.file ./_files/fleet.nix "modules/fleet.nix"}
 
       Here `httpsPort` defaults to `443` and checks that any override stays in `1..65535`.
       `fqdn` derives `"edge.example.com"` automatically from `host.name`.
-      `cloudflareToken` is wrapped in `types.secret`, so `nix eval --json .#yen.inventory` replaces it with its SHA-256 digest.
+      `cloudflareToken` is wrapped in `yen.types.secret`, so `nix eval --json .#yen.inventory` replaces it with its SHA-256 digest.
 
       ${d.output "nix eval .#nixos.edge + .#yen.inventory.host.edge.cloudflareToken" {
         nixos = res.out.nixos.edge;
@@ -82,39 +82,39 @@ in
         [ "Type" "Purpose" ]
         [
           [
-            "`types.str`, `int`, `number`, `bool`, `port`, `path`, `attrs`, `any`"
+            "`yen.types.str`, `int`, `number`, `bool`, `port`, `path`, `attrs`, `any`"
             "Primitives (`port` enforces `1..65535`)"
           ]
           [
-            "`types.opt T default` / `types.maybe T`"
+            "`yen.types.opt T default` / `yen.types.maybe T`"
             "Optional field with a fallback value, or nullable defaulting to `null`"
           ]
           [
-            "`types.derive T (inst: ...)`"
+            "`yen.types.derive T (inst: ...)`"
             "Default computed from other fields on the same instance"
           ]
           [
-            "`types.listOf T` / `types.attrsOf T`"
+            "`yen.types.listOf T` / `yen.types.attrsOf T`"
             "Typed lists and attribute sets"
           ]
           [
-            "`types.record { field = T; }`"
+            "`yen.types.record { field = T; }`"
             "Structured typed records with field validation, defaults, and secret redaction (composable inside `listOf` / `attrsOf`)"
           ]
           [
-            "`types.secret T`"
+            "`yen.types.secret T`"
             "Marks a field sensitive so exported inventory replaces it with `sha256:...`"
           ]
           [
-            "`types.is pred \"label\"`"
+            "`yen.types.is pred \"label\"`"
             "Custom predicate check with a clear error description"
           ]
           [
-            "`types.rawFunction`"
+            "`yen.types.rawFunction`"
             "Passes a function through untouched (for Nixpkgs overlays or custom callbacks)"
           ]
           [
-            "`yen.kinds.<k>` / `types.selector`"
+            "`yen.kinds.<k>` / `yen.types.selector`"
             "Checked references to another declared instance or an `at` selector"
           ]
         ]

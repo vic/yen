@@ -1,6 +1,5 @@
 {
   yen,
-  at,
   ...
 }:
 {
@@ -15,9 +14,9 @@
 
   # Any non-server machine gets PipeWire audio.
   yen.aspects.desktop-audio = {
-    at = at.all [
+    at = yen.at.all [
       yen.kinds.host
-      (at.not (yen.kinds.host.where { form = yen.form.server; }))
+      (yen.at.not (yen.kinds.host.where { form = yen.form.server; }))
     ];
     nixos.services.pipewire.enable = true;
   };

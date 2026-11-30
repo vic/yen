@@ -47,7 +47,7 @@ in
 
       ${d.file ./_files/mesh.nix "modules/mesh.nix"}
 
-      Notice `box1` automatically embeds both MicroVMs AND pairs up with `box2` on WireGuard while excluding itself using `yen.lib.same`:
+      Notice `box1` automatically embeds both MicroVMs AND pairs up with `box2` on WireGuard while excluding itself using `yen.same`:
 
       ${d.output "nix eval .#nixos" res.out.nixos}
 

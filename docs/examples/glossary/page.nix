@@ -51,7 +51,7 @@ in
           ]
           [
             "**Sink & reducer**"
-            "A typed output bucket (`nixos`, `hm`, `firewall`, `unfree`, `aiMcp`) with an explicit combine rule (`reduce.modules`, `reduce.keyed`, `reduce.layers`, `reduce.merge`). See [Custom Buckets & Merge Rules (Sinks)](/behavior/sinks-and-reducers/)."
+            "A typed output bucket (`nixos`, `hm`, `firewall`, `unfree`, `aiMcp`) with an explicit combine rule (`yen.reduce.modules`, `yen.reduce.keyed`, `yen.reduce.layers`, `yen.reduce.merge`). See [Custom Buckets & Merge Rules (Sinks)](/behavior/sinks-and-reducers/)."
           ]
           [
             "**Shared sink**"

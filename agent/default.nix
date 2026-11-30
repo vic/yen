@@ -2,7 +2,7 @@
 # Zero external dependencies. Fixes Yen v1 `stage` base-arg bypass and multi-file `floor` bug.
 yen:
 let
-  api = yen.lib or yen;
+  api = yen;
   floor = import ./lib/floor.nix api;
   grants = import ./lib/grants.nix api;
   without = import ./lib/without.nix api;

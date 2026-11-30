@@ -1,7 +1,6 @@
 {
   yen,
   std,
-  reduce,
   ...
 }:
 {
@@ -10,11 +9,11 @@
   # Tool-agnostic shared sinks on `user`: features emit here once without knowing which AI tool reads them.
   yen.kinds.user.sinks = {
     aiMcp = {
-      reduce = reduce.merge;
+      reduce = yen.reduce.merge;
       allowOrphan = true;
     };
     aiRules = {
-      reduce = reduce.list;
+      reduce = yen.reduce.list;
       allowOrphan = true;
     };
   };

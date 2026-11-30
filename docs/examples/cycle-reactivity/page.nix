@@ -69,27 +69,27 @@ in
         [ "Helper" "What it does" ]
         [
           [
-            "`cycle.redirect fromSink toSink fn`"
+            "`yen.cycle.redirect fromSink toSink fn`"
             "Moves emissions from one sink to another (e.g. `nixos` into `containers.<guest>`)"
           ]
           [
-            "`cycle.isolateSink sinkRef fn`"
+            "`yen.cycle.isolateSink sinkRef fn`"
             "Transforms every value emitted into a sink (e.g. shifting ports or prefixing paths)"
           ]
           [
-            "`cycle.filterSink sinkRef pred`"
+            "`yen.cycle.filterSink sinkRef pred`"
             "Drops emissions that fail a predicate"
           ]
           [
-            "`cycle.isolateSource sinkRef fn`"
+            "`yen.cycle.isolateSource sinkRef fn`"
             "Transforms an incoming sink value before a `cycle` component reads it"
           ]
           [
-            "`cycle.wall [ sinkRefs ]`"
+            "`yen.cycle.wall [ sinkRefs ]`"
             "Blocks upward emissions except the listed sinks"
           ]
           [
-            "`cycle.compose [ m1 m2 ]`"
+            "`yen.cycle.compose [ m1 m2 ]`"
             "Chains multiple middlewares outer-to-inner"
           ]
         ]

@@ -1,13 +1,13 @@
 # Kit `host-files`: automatically imports existing per-host Nix files (such as hardware-configuration.nix) with zero boilerplate.
-{ types, ... }:
+{ yen, ... }:
 let
   b = builtins;
 in
 {
   yen.kits.host-files.roles.machine = {
     settings = {
-      dir = types.path;
-      files = types.opt (types.listOf types.str) [ "hardware-configuration.nix" ];
+      dir = yen.types.path;
+      files = yen.types.opt (yen.types.listOf yen.types.str) [ "hardware-configuration.nix" ];
     };
     nixos =
       { machine, settings, ... }:

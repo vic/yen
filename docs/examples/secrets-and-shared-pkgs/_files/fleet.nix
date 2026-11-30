@@ -1,7 +1,6 @@
 {
   yen,
   std,
-  types,
   ...
 }:
 let
@@ -15,11 +14,11 @@ in
 
   # 1. Declare secrets as typed fleet data (never raw plaintext).
   yen.kinds.secret.fields = {
-    owner = types.maybe yen.kinds.host;
-    sopsFile = types.str;
+    owner = yen.types.maybe yen.kinds.host;
+    sopsFile = yen.types.str;
   };
 
-  yen.kinds.host.fields.needSecrets = types.opt (types.listOf yen.kinds.secret) [ ];
+  yen.kinds.host.fields.needSecrets = yen.types.opt (yen.types.listOf yen.kinds.secret) [ ];
 
   yen.secret.db-pass = {
     owner = yen.host.app1;
@@ -78,7 +77,7 @@ in
         (leader: {
           tree = [ allHosts ];
           out.pkgsPlan.${host.name} =
-            if yen.lib.same host leader then
+            if yen.same host leader then
               { role = "leader"; }
             else
               {
@@ -88,6 +87,6 @@ in
         })
           (b.head peers)
       )
-        (b.filter (h: h.sharedPkgs && yen.lib.same h.system host.system) (tree.select allHosts));
+        (b.filter (h: h.sharedPkgs && yen.same h.system host.system) (tree.select allHosts));
   };
 }

@@ -414,7 +414,8 @@ let
           )
         )
     )
-      (c.compose ([ (scopeKindMiddleware decl scope) ] ++ wraps));
+      # kind `intercept` errors are reported once, by `validateKind`; `wrap` errors land on `errors` here
+      (c.compose ([ ((scopeKindMiddleware decl scope) // { errors = [ ]; }) ] ++ wraps));
 
   # Convert a declarative aspect + its `cycle` functions into unified sink/error/read emissions at `scope`.
   evalAspectAtScope =

@@ -14,6 +14,58 @@ let
   docMatch = line: b.match "[[:space:]]*#:[[:space:]]+(yen\\..*)" line;
   docLines = b.concatMap (line: (m: if m != null then [ (b.head m) ] else [ ]) (docMatch line)) lines;
 
+  # Every documented symbol is exercised: a test, an example, std, agent, or a template uses `yen.<symbol>`.
+  nixFiles =
+    dir:
+    b.concatLists (
+      b.attrValues (
+        b.mapAttrs (
+          n: kind:
+          if kind == "directory" then
+            nixFiles (dir + "/${n}")
+          else if b.match ".*\\.nix" n != null then
+            [ (dir + "/${n}") ]
+          else
+            [ ]
+        ) (b.readDir dir)
+      )
+    );
+  corpus = b.concatStringsSep "\n" (
+    map b.readFile (
+      b.filter (p: b.match ".*/api-reference/.*" (toString p) == null) (
+        b.concatMap nixFiles (
+          map (d: rootDir + "/${d}") [
+            "tests"
+            "std"
+            "agent"
+            "templates"
+            "docs/examples"
+            "docs/modules"
+          ]
+        )
+      )
+    )
+  );
+  # `yen.at.where x` is a use of `at.where` and of `at`.
+  usedPaths = map (m: b.elemAt m 1) (
+    b.filter b.isList (b.split "(yen|yenPkg)\\.([A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)*)" corpus)
+  );
+  usedSet = b.listToAttrs (
+    b.concatMap (
+      u:
+      (
+        segs:
+        b.genList (i: {
+          name = b.concatStringsSep "." (b.genList (b.elemAt segs) (i + 1));
+          value = true;
+        }) (b.length segs)
+      )
+        (dots u)
+    ) usedPaths
+  );
+  docSymbol = d: b.head (b.match "yen\\.([A-Za-z0-9_.]+) .*" d);
+  unexercised = b.filter (s: !(usedSet ? ${s})) (map docSymbol docLines);
+
   # Where each documented symbol is defined: start at the code line under its `#:` comment and
   # follow re-exports. A line that binds the name (`name = ...`) is the definition. A name in an
   # `inherit (A)` list, where the file binds `A = self.<path>;`, continues at the attribute position
@@ -113,8 +165,8 @@ let
     )
   ) docLines;
 
-  # Verify every top-level symbol in `yenPkg.lib` has a `#: yen.<name> ` doc comment!
-  topNames = b.attrNames yenPkg.lib;
+  # Verify every top-level symbol in `yenPkg` has a `#: yen.<name> ` doc comment!
+  topNames = b.attrNames (b.removeAttrs yenPkg [ "loader" ]);
   missingTop = b.filter (
     name: !(b.any (d: b.match "yen\\.${name}[[:space:]].*" d != null) docLines)
   ) topNames;
@@ -123,7 +175,7 @@ let
   checkGroup =
     grp:
     b.filter (name: !(b.any (d: b.match "yen\\.${grp}\\.${name}[[:space:]].*" d != null) docLines)) (
-      b.attrNames yenPkg.lib.${grp}
+      b.attrNames yenPkg.${grp}
     );
 
   missingNested = b.concatMap checkGroup [
@@ -201,9 +253,10 @@ in
       all-nested-symbols-documented = missingNested == [ ];
       has-substantial-api-docs = b.length docLines >= 70;
       every-symbol-links-to-its-definition = defLinesOk;
+      every-symbol-exercised = unexercised == [ ];
     };
     body = ''
-      Every row below is extracted mechanically from `#:` comments in `lib/api.nix` and verified against `yen.lib`. Each symbol links to the line on GitHub where it is defined:
+      Every row below is extracted mechanically from `#:` comments in `lib/api.nix` and verified against `yen`. Each symbol links to the line on GitHub where it is defined:
 
       ${renderedTable}
     '';

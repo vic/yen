@@ -1,6 +1,5 @@
 {
   yen,
-  at,
   ...
 }:
 {
@@ -30,7 +29,7 @@
 
   # Shared user feature runs in BOTH embedded HM and standalone `home-manager switch`.
   yen.aspects.editor = {
-    at = at.anyOf [
+    at = yen.at.anyOf [
       yen.kinds.user
       yen.kinds.home
     ];

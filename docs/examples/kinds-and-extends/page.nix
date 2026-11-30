@@ -63,14 +63,14 @@ in
       Any domain object (a `cluster`, a `service`, a `router`, or a `team`) can be a kind with its own fields and inheritance:
 
       ${d.nix ''
-        yen.kinds.cluster.fields.region = types.str;
+        yen.kinds.cluster.fields.region = yen.types.str;
         yen.kinds.gpuHost = {
           extends = yen.kinds.host;
-          fields.vramGb = types.int;
+          fields.vramGb = yen.types.int;
         };
       ''}
 
-      - **Compare references with `yen.lib.same a b`**, never raw string equality.
+      - **Compare references with `yen.same a b`**, never raw string equality.
       - **Zero string tags**: use data-only kinds for environments, GPUs, form factors, and architectures so every typo fails closed.
 
       Next, validate every field and redact secrets automatically in [Validation, Defaults & Redacted Secrets](/model/types-and-defaults/).

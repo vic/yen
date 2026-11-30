@@ -1,15 +1,15 @@
 # Kit `monitoring`: generic Prometheus server scraping node-exporter agents (opt-in firewall).
-{ types, ... }:
+{ yen, ... }:
 {
   yen.kits.monitoring.roles = {
     server = {
       min = 1;
       max = 1;
       settings = {
-        port = types.opt types.port 9090;
-        stateDir = types.maybe types.str;
-        openFirewall = types.opt types.bool false;
-        persist = types.opt types.bool true;
+        port = yen.types.opt yen.types.port 9090;
+        stateDir = yen.types.maybe yen.types.str;
+        openFirewall = yen.types.opt yen.types.bool false;
+        persist = yen.types.opt yen.types.bool true;
       };
       persist =
         { settings, ... }:
@@ -53,10 +53,10 @@
     agent = {
       min = 1;
       settings = {
-        port = types.opt types.port 9100;
-        openFirewall = types.opt types.bool false;
+        port = yen.types.opt yen.types.port 9100;
+        openFirewall = yen.types.opt yen.types.bool false;
       };
-      exports.target = types.str;
+      exports.target = yen.types.str;
       errors =
         { machine, ... }:
         if machine.addr == null then

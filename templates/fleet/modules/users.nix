@@ -2,7 +2,6 @@
 {
   yen,
   std,
-  types,
   ...
 }:
 {
@@ -15,8 +14,8 @@
   };
 
   yen.kinds.user.fields = {
-    team = types.opt yen.kinds.team yen.team.dev;
-    tester = types.opt types.bool false;
+    team = yen.types.opt yen.kinds.team yen.team.dev;
+    tester = yen.types.opt yen.types.bool false;
   };
 
   yen.user = {

@@ -10,10 +10,10 @@ let
   b = builtins;
   d = yen.helpers.docs;
   splitLines = s: b.filter b.isString (b.split "\n" s);
-  # A kit file evaluated for its declarations only: `types` is real, other arguments stay unforced.
+  # A kit file evaluated for its declarations only: `yen` holds the real API, other arguments stay unforced.
   kitFile =
     path:
-    (f: f (b.mapAttrs (_: _: null) (b.functionArgs f) // { inherit (yenPkg) types; })) (
+    (f: f (b.mapAttrs (_: _: null) (b.functionArgs f) // { yen = yenPkg; })) (
       yenPkg.loader.self._meta.importFile path
     );
   kitDecl = name: (kitFile std.kits.${name}).yen.kits.${name};

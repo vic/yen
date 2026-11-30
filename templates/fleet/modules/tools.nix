@@ -1,7 +1,6 @@
 # OS and Home Manager features targeted via plain selectors and `access.nix` relations.
 {
   yen,
-  at,
   ...
 }:
 {
@@ -39,7 +38,7 @@
   };
 
   yen.aspects.dev-tools = {
-    at = at.all [
+    at = yen.at.all [
       yen.relations.hostUser
       (yen.kinds.user.where { team = yen.team.dev; })
     ];

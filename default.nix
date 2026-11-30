@@ -71,16 +71,8 @@ let
   };
   self = unite baseMeta libLeaves self;
 in
-{
-  lib = self.api;
-  inherit (self.api)
-    eval
-    mkFlake
-    at
-    types
-    reduce
-    cycle
-    ;
+self.api
+// {
   loader = {
     inherit
       self

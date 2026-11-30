@@ -19,17 +19,14 @@ let
   reactiveFleet = yen.eval (
     {
       yen,
-      types,
-      reduce,
-      cycle,
       ...
     }:
     {
       yen.kinds.env = {
-        spawns.host = yen.lib.pointing yen.kinds.host.fields.env yen.host;
+        spawns.host = yen.pointing yen.kinds.host.fields.env yen.host;
         # Cycle.js Tree Driver interceptor on `env`: scopes ANY `{ instances = host; }` query to THIS env!
         intercept = [
-          (cycle.interceptTree {
+          (yen.cycle.interceptTree {
             onResponse =
               req: ans:
               if b.isAttrs req && req ? instances && b.isList ans then
@@ -41,35 +38,35 @@ let
       };
 
       yen.kinds.host = {
-        fields.env = types.maybe yen.kinds.env;
+        fields.env = yen.types.maybe yen.kinds.env;
         spawns = {
-          guest = yen.lib.pointing yen.kinds.guest.fields.on yen.guest;
-          home = yen.lib.pointing yen.kinds.home.fields.on yen.home;
+          guest = yen.pointing yen.kinds.guest.fields.on yen.guest;
+          home = yen.pointing yen.kinds.home.fields.on yen.home;
         };
         sinks = {
           bridges = {
-            reduce = reduce.list;
+            reduce = yen.reduce.list;
             into.out = { host, bridges, ... }: { bridges.${host.name} = bridges; };
           };
           ports = {
-            reduce = reduce.set;
+            reduce = yen.reduce.set;
             into.out = { host, ports, ... }: { ports.${host.name} = ports; };
           };
           overlays = {
             raw = true;
-            reduce = reduce.list;
+            reduce = yen.reduce.list;
             into.out = { host, overlays, ... }: { overlayCount.${host.name} = b.length overlays; };
           };
           vmConfigs = {
-            reduce = reduce.list;
+            reduce = yen.reduce.list;
             into.out = { host, vmConfigs, ... }: { vmConfigs.${host.name} = vmConfigs; };
           };
           constantCount = {
-            reduce = reduce.list;
+            reduce = yen.reduce.list;
             into.out = { host, constantCount, ... }: { consts.${host.name} = constantCount; };
           };
           nixos = {
-            reduce = reduce.modules;
+            reduce = yen.reduce.modules;
             into.out = { host, nixos, ... }: { nixosMods.${host.name} = nixos; };
           };
         };
@@ -79,7 +76,7 @@ let
       yen.kinds.guest = {
         fields.on = yen.kinds.host;
         intercept = [
-          (cycle.redirect yen.kinds.host.sinks.nixos yen.kinds.host.sinks.vmConfigs (
+          (yen.cycle.redirect yen.kinds.host.sinks.nixos yen.kinds.host.sinks.vmConfigs (
             ctx: val: {
               vm = ctx.scope.name;
               cfg = val;
@@ -94,7 +91,7 @@ let
         wall = true;
         passUp = [ yen.kinds.root.sinks.out ];
         sinks.homeCfg = {
-          reduce = reduce.list;
+          reduce = yen.reduce.list;
           into.out = { home, homeCfg, ... }: { homes.${home.name} = homeCfg; };
         };
       };
@@ -132,7 +129,7 @@ let
               { children = yen.kinds.guest; }
               { instances = yen.kinds.host; }
             ];
-            bridges = yen.lib.many (map (g: "br-${g.name}") (tree.select { children = yen.kinds.guest; }));
+            bridges = yen.many (map (g: "br-${g.name}") (tree.select { children = yen.kinds.guest; }));
             out.prodVisible = map (h: h.name) (tree.select { instances = yen.kinds.host; });
           };
       };
@@ -157,7 +154,7 @@ let
         at = yen.host.web;
         ports = 80;
         wrap = [
-          (cycle.isolateSink yen.kinds.host.sinks.ports (_: p: p + 8000))
+          (yen.cycle.isolateSink yen.kinds.host.sinks.ports (_: p: p + 8000))
         ];
       };
 
@@ -195,19 +192,19 @@ let
     }
   );
 
-  # Regression: ONE aspect emitting to TWO `reduce.modules` sinks forwarded into one target
+  # Regression: ONE aspect emitting to TWO `yen.reduce.modules` sinks forwarded into one target
   # must produce DISTINCT `key`s so NixOS/HM module dedup keeps BOTH modules!
   multiSinkMod = yen.eval (
-    { yen, reduce, ... }:
+    { yen, ... }:
     {
       yen.kinds.root.spawns.user = _: yen.user;
       yen.kinds.user.sinks = {
         homeManager = {
-          reduce = reduce.modules;
+          reduce = yen.reduce.modules;
           into.out = { user, homeManager, ... }: { mods.${user.name} = homeManager; };
         };
         homeLinux = {
-          reduce = reduce.modules;
+          reduce = yen.reduce.modules;
           into.homeManager = { homeLinux, ... }: { imports = homeLinux; };
         };
       };
@@ -231,21 +228,21 @@ let
   multiSinkKeys = collectKeys multiSinkMod.out.mods.vic;
 
   # Regression: TWO child scopes (`user:alice`, `user:bob`) forwarding via `intoParent` into a
-  # `reduce.modules` sink on the same parent host must produce DISTINCT module `key`s so
+  # `yen.reduce.modules` sink on the same parent host must produce DISTINCT module `key`s so
   # `nixpkgs.lib.evalModules` keeps BOTH users instead of deduplicating the second user away!
   multiChildIntoParent = yen.eval (
-    { yen, reduce, ... }:
+    { yen, ... }:
     {
       yen.kinds.root.spawns.host = _: yen.host;
       yen.kinds.host = {
         spawns.user = _: yen.user;
         sinks.os = {
-          reduce = reduce.modules;
+          reduce = yen.reduce.modules;
           into.out = { host, os, ... }: { osMods.${host.name} = os; };
         };
       };
       yen.kinds.user.sinks.hm = {
-        reduce = reduce.modules;
+        reduce = yen.reduce.modules;
         intoParent.os = { user, hm, ... }: { users.${user.name} = hm; };
       };
       yen.host.h1 = { };
@@ -260,25 +257,23 @@ let
 
   multiChildOsKeys = map (m: m.key) multiChildIntoParent.out.osMods.h1;
 
-  # `isolateSource` names a sink by its ref; a string names nothing and leaves the sources unchanged.
+  # `isolateSource` names a sink by its ref; a string fails with `not-a-sink-ref` on the `errors` sink.
   isolateSourceFleet = yen.eval (
     {
       yen,
-      cycle,
-      reduce,
       ...
     }:
     {
-      yen.kinds.box.sinks.ports.reduce = reduce.list;
+      yen.kinds.box.sinks.ports.reduce = yen.reduce.list;
       yen.queries.isolate.answer =
         _:
         (seen: src: {
-          byRef = seen (cycle.isolateSource yen.kinds.box.sinks.ports (ps: ps ++ [ 2 ])) src;
-          byString = seen (cycle.isolateSource "ports" (ps: ps ++ [ 2 ])) src;
+          byRef = seen (yen.cycle.isolateSource yen.kinds.box.sinks.ports (ps: ps ++ [ 2 ])) src;
+          byString = seen (yen.cycle.isolateSource "ports" (ps: ps ++ [ 2 ])) src;
         })
           (
             mw:
-            cycle.apply mw (s: {
+            yen.cycle.apply mw (s: {
               inherit (s) ports;
             })
           )
@@ -290,7 +285,7 @@ let
   );
 
   # Regression: `targets.<k>.<n>.module` with empty `darwin` + populated `nixos` + `hm`,
-  # `types.record` (validation + secret redaction), nested `settings`, and `{ active = true; }`.
+  # `yen.types.record` (validation + secret redaction), nested `settings`, and `{ active = true; }`.
   myActive = {
     active = true;
   };
@@ -298,22 +293,20 @@ let
   coreFeaturesRes = yen.eval (
     {
       yen,
-      types,
-      reduce,
       ...
     }:
     {
       yen.kinds.host = {
-        fields.endpoints = types.opt (types.listOf (
-          types.record {
-            inherit (types) port;
-            token = types.secret types.str;
+        fields.endpoints = yen.types.opt (yen.types.listOf (
+          yen.types.record {
+            inherit (yen.types) port;
+            token = yen.types.secret yen.types.str;
           }
         )) [ ];
         sinks = {
-          nixos.reduce = reduce.modules;
-          darwin.reduce = reduce.modules;
-          hm.reduce = reduce.modules;
+          nixos.reduce = yen.reduce.modules;
+          darwin.reduce = yen.reduce.modules;
+          hm.reduce = yen.reduce.modules;
         };
       };
       yen.kinds.root.spawns.host = _: yen.host;
@@ -325,7 +318,7 @@ let
       ];
       yen.aspects.web-tls = {
         at = yen.host.box;
-        settings.tls.port = types.opt types.port 8443;
+        settings.tls.port = yen.types.opt yen.types.port 8443;
         nixos = { settings, ... }: { port = settings.tls.port; };
       };
       yen.aspects.tagger = {
@@ -344,12 +337,11 @@ let
   badRecordRes = yen.eval (
     {
       yen,
-      types,
       ...
     }:
     {
-      yen.kinds.host.fields.cfg = types.record {
-        inherit (types) port;
+      yen.kinds.host.fields.cfg = yen.types.record {
+        inherit (yen.types) port;
       };
       yen.kinds.root.spawns.host = _: yen.host;
       yen.host.bad.cfg = {
@@ -416,13 +408,27 @@ in
     && hasCode badRecordRes "unknown-field"
     && hasCode badRecordRes "missing-field"
   );
-  isolate-source-by-ref-only = eq (isolateSourceFleet.ask.isolate { }) {
-    byRef.ports = [
-      1
-      2
-    ];
-    byString.ports = [ 1 ];
-  };
+  isolate-source-by-ref-only =
+    (
+      r:
+      eq
+        [
+          r.byRef
+          r.byString.ports
+          (map (e: e.code) r.byString.errors)
+        ]
+        [
+          {
+            ports = [
+              1
+              2
+            ];
+          }
+          [ 1 ]
+          [ "not-a-sink-ref" ]
+        ]
+    )
+      (isolateSourceFleet.ask.isolate { });
   tree-active-query-returns-scope-aspects = yes (
     b.elem "web-tls" coreFeaturesRes.out.activeOnBox && b.elem "tagger" coreFeaturesRes.out.activeOnBox
   );

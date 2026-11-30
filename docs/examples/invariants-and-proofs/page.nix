@@ -116,7 +116,7 @@ in
       - `result.check.whyNot` explains why a row was *not* derived.
       - `result.check.judge` compares two rows: `supported`, `refuted`, `both`, `unknown`, or `neither`.
 
-      `yen.datalog` asks the same questions of a program solved outside the fleet, and `datalog.verifyCertificate` re-checks its certificate in pure Nix.
+      `yen.datalog` asks the same questions of a program solved outside the fleet, and `yen.datalog.verifyCertificate` re-checks its certificate in pure Nix.
       A stored query (`yen.queries`) has the refs, so it is the place to ask:
 
       ${d.file ./_files/_debug.nix "modules/debug.nix"}

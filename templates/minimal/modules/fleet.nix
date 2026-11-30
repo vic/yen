@@ -1,7 +1,6 @@
 {
   inputs,
   yen,
-  at,
   ...
 }:
 let
@@ -64,7 +63,7 @@ in
 
   yen.aspects.hm-module = {
     at = yen.kinds.host.where {
-      users = at.nonEmpty;
+      users = yen.at.nonEmpty;
     };
     nixos = inputs.home-manager.nixosModules.home-manager;
   };

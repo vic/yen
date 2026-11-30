@@ -33,7 +33,7 @@ in
     body = ''
       A few small habits make a huge difference once a fleet grows past five hosts:
 
-      1. **Refs over strings**: declare empty enum kinds (`yen.kinds.env = {}; yen.env.prod = {};`) instead of string tags, and compare references with `yen.lib.same`.
+      1. **Refs over strings**: declare empty enum kinds (`yen.kinds.env = {}; yen.env.prod = {};`) instead of string tags, and compare references with `yen.same`.
       2. **Split reusable features from personal hosts**: put generic aspects, kits, and shared sinks in a reusable folder (or flake), and keep personal hostnames, users, and overrides in `./modules`.
       3. **Lift `tree.select` queries to the top `let`**: defining `allHosts = { instances = yen.kinds.host; };` once at the top lets Yen reuse the same query result across every host instead of re-running it per machine.
       4. **One `let` per file, zero `with` or `rec`**: qualify `b = builtins;` at the top and avoid `with pkgs;` so every identifier is obvious to read and refactor.

@@ -1,5 +1,5 @@
 # Kit `borg`: generic BorgBackup server/client wiring (zero forced sshd, zero surprise paths or encryption).
-{ types, ... }:
+{ yen, ... }:
 let
   b = builtins;
 in
@@ -9,14 +9,14 @@ in
       min = 1;
       max = 1;
       settings = {
-        user = types.opt types.str "borg";
-        baseDir = types.opt types.str "/srv/borg";
-        authorizedKeys = types.opt (types.listOf types.str) [ ];
-        persist = types.opt types.bool true;
+        user = yen.types.opt yen.types.str "borg";
+        baseDir = yen.types.opt yen.types.str "/srv/borg";
+        authorizedKeys = yen.types.opt (yen.types.listOf yen.types.str) [ ];
+        persist = yen.types.opt yen.types.bool true;
       };
       exports = {
-        repo = types.str;
-        addr = types.str;
+        repo = yen.types.str;
+        addr = yen.types.str;
       };
       errors =
         { machine, ... }:
@@ -54,10 +54,10 @@ in
     };
     client = {
       settings = {
-        paths = types.opt (types.listOf types.str) [ ];
-        startAt = types.maybe types.str;
-        compression = types.maybe types.str;
-        encryption = types.maybe types.attrs;
+        paths = yen.types.opt (yen.types.listOf yen.types.str) [ ];
+        startAt = yen.types.maybe yen.types.str;
+        compression = yen.types.maybe yen.types.str;
+        encryption = yen.types.maybe yen.types.attrs;
       };
       nixos =
         {

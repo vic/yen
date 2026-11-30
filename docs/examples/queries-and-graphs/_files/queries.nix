@@ -6,7 +6,7 @@ in
   # Stored query runnable via: nix eval --json .#yen.ask.deployWaves --apply 'f: f {}'
   yen.queries.deployWaves.answer =
     { result }:
-    (edges: yen.lib.graphs.waves (yen.lib.graphs.fromEdges edges)) (
+    (edges: yen.graphs.waves (yen.graphs.fromEdges edges)) (
       b.concatMap (
         name:
         map (dep: {
@@ -19,8 +19,8 @@ in
   # Check for circular host dependencies before CI ever runs.
   yen.queries.dependencyCycles.answer =
     { result }:
-    yen.lib.graphs.cycles (
-      yen.lib.graphs.fromEdges (
+    yen.graphs.cycles (
+      yen.graphs.fromEdges (
         b.concatMap (
           name:
           map (dep: {

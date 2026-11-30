@@ -13,21 +13,19 @@ let
   secretFleet = yen.eval (
     {
       yen,
-      types,
-      reduce,
       ...
     }:
     {
       yen.kinds.root.spawns.host = _: yen.host;
       yen.kinds.host = {
         fields = {
-          token = types.secret types.str;
-          keys = types.listOf (types.secret types.str);
-          maybePw = types.maybe (types.secret types.str);
-          mapSec = types.attrsOf (types.secret types.str);
+          token = yen.types.secret yen.types.str;
+          keys = yen.types.listOf (yen.types.secret yen.types.str);
+          maybePw = yen.types.maybe (yen.types.secret yen.types.str);
+          mapSec = yen.types.attrsOf (yen.types.secret yen.types.str);
         };
-        kinds.svc.fields.apiKey = types.secret types.str;
-        sinks.unused.reduce = reduce.list;
+        kinds.svc.fields.apiKey = yen.types.secret yen.types.str;
+        sinks.unused.reduce = yen.reduce.list;
       };
       yen.host.web = {
         token = "SUPER-SECRET-1";
@@ -63,10 +61,10 @@ let
 
   # Opaque field queried by an invariant MUST fail closed (`opaque` non-empty, `invalid-flake-errors`!)
   opaqueFleet = yen.eval (
-    { yen, types, ... }:
+    { yen, ... }:
     {
       yen.kinds.root.spawns.host = _: yen.host;
-      yen.kinds.host.fields.blob = types.attrs;
+      yen.kinds.host.fields.blob = yen.types.attrs;
       yen.host.h1.blob = {
         nested = 1;
       };
@@ -79,10 +77,10 @@ let
 
   # Opaque field NOT queried by any invariant MUST pass cleanly!
   opaqueUnused = yen.eval (
-    { yen, types, ... }:
+    { yen, ... }:
     {
       yen.kinds.root.spawns.host = _: yen.host;
-      yen.kinds.host.fields.legacyPackages = types.attrs;
+      yen.kinds.host.fields.legacyPackages = yen.types.attrs;
       yen.host.h1.legacyPackages = {
         hello = "pkg";
       };

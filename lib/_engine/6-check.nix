@@ -150,6 +150,19 @@ let
         )
       );
 
+  # Check questions take literals built from refs; an instance stands for its one scope.
+  questions =
+    solved: facts: invs:
+    (resolve: {
+      why = l: dr.ask resolve "check.why" l (d.why solved.rules solved.model);
+      whyNot = l: dr.ask resolve "check.whyNot" l (d.whyNot solved.rules solved.model);
+      proof = l: dr.ask resolve "check.proof" l (d.proof solved.rules solved.model solved.certificate);
+      judge =
+        p: n: dr.ask resolve "check.judge" p (pa: dr.ask resolve "check.judge" n (d.judge solved.model pa));
+      bad = badLiterals invs;
+    })
+      (scopeResolver facts);
+
   # `result.check.bad.<invariant> scope` is the violation row as a literal (an instance joins to its scope).
   badLiterals =
     invs:
@@ -267,11 +280,14 @@ let
           opaque = [ ];
           certified = true;
         };
-        why = _: [ ];
-        whyNot = _: [ ];
-        proof = _: null;
-        judge = _: _: "neither";
-        bad = { };
+      }
+      // questions (d.solveProgram { } [ ] (allFactsOf decl tree act routed allErrors)) (allFactsOf decl
+        tree
+        act
+        routed
+        allErrors
+      ) { }
+      // {
         invErrors = [ ];
       }
     else
@@ -291,44 +307,35 @@ let
                     solved:
                     (
                       violations: incomplete: certified:
-                      (verdictOk: {
-                        ok = verdictOk;
-                        inherit
-                          violations
-                          incomplete
-                          certified
-                          ;
-                        opaque = opaqueHits;
-                        inherit (solved) certificate;
-                        lean = d.leanVerdict { } invRules allFacts;
-                        seal = {
-                          binding = {
-                            engine = self._meta.engineHash;
-                            modules = loaded.modulesHash;
-                          };
-                          ok = verdictOk && allErrors == [ ] && act.undefined == [ ];
+                      (
+                        verdictOk:
+                        questions solved allFacts decl.invariants
+                        // {
+                          ok = verdictOk;
                           inherit
                             violations
                             incomplete
                             certified
                             ;
                           opaque = opaqueHits;
-                        };
-                        why = l: dr.ask (scopeResolver allFacts) "check.why" l (d.why solved.rules solved.model);
-                        whyNot = l: dr.ask (scopeResolver allFacts) "check.whyNot" l (d.whyNot solved.rules solved.model);
-                        proof =
-                          l:
-                          dr.ask (scopeResolver allFacts) "check.proof" l (
-                            d.proof solved.rules solved.model solved.certificate
-                          );
-                        judge =
-                          p: n:
-                          dr.ask (scopeResolver allFacts) "check.judge" p (
-                            pa: dr.ask (scopeResolver allFacts) "check.judge" n (d.judge solved.model pa)
-                          );
-                        bad = badLiterals decl.invariants;
-                        invErrors = shapeErrs ++ solved.errors;
-                      })
+                          inherit (solved) certificate;
+                          lean = d.leanVerdict { } invRules allFacts;
+                          seal = {
+                            binding = {
+                              engine = self._meta.engineHash;
+                              modules = loaded.modulesHash;
+                            };
+                            ok = verdictOk && allErrors == [ ] && act.undefined == [ ];
+                            inherit
+                              violations
+                              incomplete
+                              certified
+                              ;
+                            opaque = opaqueHits;
+                          };
+                          invErrors = shapeErrs ++ solved.errors;
+                        }
+                      )
                         (
                           violations == [ ]
                           && incomplete == [ ]

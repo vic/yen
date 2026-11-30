@@ -1,6 +1,5 @@
 {
   yen,
-  at,
   ...
 }:
 {
@@ -30,7 +29,7 @@
 
   # 3. Shared profile runs on BOTH embedded `user` and standalone `home`, reading `osConfig`.
   yen.aspects.shell-env = {
-    at = at.anyOf [
+    at = yen.at.anyOf [
       yen.kinds.user
       yen.kinds.home
     ];

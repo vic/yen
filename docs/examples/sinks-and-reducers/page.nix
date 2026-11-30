@@ -52,12 +52,12 @@ in
     };
     body = ''
       Every output bucket in Yen — called a **sink** — declares an explicit combine rule (`reduce`).
-      `reduce.modules` deduplicates diamond imports cleanly via provenance keys, `reduce.keyed` catches duplicate names immediately, and ${d.std.modules.all} ships ${d.std.sinks.machine.nixos}, ${d.std.sinks.machine.darwin}, ${d.std.sinks.user.hm}, ${d.std.sinks.machine.firewall}, ${d.std.sinks.place.unfree}, ${d.std.sinks.machine.persist}, ${d.std.sinks.machine.secrets}, and ${d.std.sinks.machine.services} ready to use.
+      `yen.reduce.modules` deduplicates diamond imports cleanly via provenance keys, `yen.reduce.keyed` catches duplicate names immediately, and ${d.std.modules.all} ships ${d.std.sinks.machine.nixos}, ${d.std.sinks.machine.darwin}, ${d.std.sinks.user.hm}, ${d.std.sinks.machine.firewall}, ${d.std.sinks.place.unfree}, ${d.std.sinks.machine.persist}, ${d.std.sinks.machine.secrets}, and ${d.std.sinks.machine.services} ready to use.
 
       ${d.file ./_files/fleet.nix "modules/sinks.nix"}
 
       Here `api` and `metrics` both register distinct `endpoints` and both pull in `shared-search` (a diamond dependency).
-      `reduce.modules` tags each module with its provenance `key` so `evalModules` only includes `corp.internal` once, and `raw = true` keeps the overlay function untouched.
+      `yen.reduce.modules` tags each module with its provenance `key` so `evalModules` only includes `corp.internal` once, and `raw = true` keeps the overlay function untouched.
 
       ${d.file ./_files/aspects.nix "modules/features.nix"}
 
@@ -65,7 +65,7 @@ in
 
       ${d.output "nix eval .#endpoints + .#nixos + .#overlayCount" res.out}
 
-      If a second aspect also tries to register `endpoints.api`, `reduce.keyed` refuses the fleet immediately with `key-conflict`:
+      If a second aspect also tries to register `endpoints.api`, `yen.reduce.keyed` refuses the fleet immediately with `key-conflict`:
 
       ${d.output "nix eval --json .#yen.errors (on duplicate endpoint)" (
         map (e: {
@@ -79,37 +79,37 @@ in
         [ "Reducer" "Behavior" "Great for" ]
         [
           [
-            "`reduce.modules`"
+            "`yen.reduce.modules`"
             "Wraps each module with a provenance `key` so diamond imports deduplicate cleanly"
             "`nixos`, `darwin`, `hm`"
           ]
           [
-            "`reduce.keyed keyFn`"
+            "`yen.reduce.keyed keyFn`"
             "Merges entries by key; errors (`key-conflict`) on collisions"
             "Services, secrets, ports, CI runners"
           ]
           [
-            "`reduce.layers`"
+            "`yen.reduce.layers`"
             "Merges `{ rank; set; }` records; higher rank wins, equal rank errors"
             "Explicit layered defaults and overrides"
           ]
           [
-            "`reduce.merge`"
+            "`yen.reduce.merge`"
             "Deep-merges attrsets; errors (`merge-conflict`) on leaf clashes"
             "Structured JSON/YAML outputs"
           ]
           [
-            "`reduce.set` / `reduce.list` / `reduce.flat`"
+            "`yen.reduce.set` / `yen.reduce.list` / `yen.reduce.flat`"
             "Deduplicated list, ordered list, or concatenated lists"
             "Firewall ports, `unfree` names, paths"
           ]
           [
-            "`reduce.one` / `reduce.maybe` / `reduce.last`"
+            "`yen.reduce.one` / `yen.reduce.maybe` / `yen.reduce.last`"
             "Exactly 1 item, 0..1 items, or last item in deterministic order"
             "Single owner, `osConfig`, primary value"
           ]
           [
-            "`reduce.elements`"
+            "`yen.reduce.elements`"
             "Preserves full `{ from; aspect; origin; value; }` provenance records"
             "Audit tables and generated docs"
           ]
@@ -120,7 +120,7 @@ in
 
       - **`into.<target>`**: turns a reduced sink into another sink on the same machine or on `root` (`out`). For example, ${d.std.modules.machines} forwards ${d.std.sinks.machine.os} into both ${d.std.sinks.machine.nixos} and ${d.std.sinks.machine.darwin}.
       - **`intoParent.<target>`**: forwards a child's sink up to its parent host (for example, embedding a user's ${d.std.sinks.user.hm} sink into the host's `home-manager.users.<name>`).
-      - **`yen.lib.many [ a b ]`**: emit multiple items from one aspect; **`yen.lib.lit fn`**: emit a raw function without Yen pre-filling its arguments.
+      - **`yen.many [ a b ]`**: emit multiple items from one aspect; **`yen.lit fn`**: emit a raw function without Yen pre-filling its arguments.
 
       Next, see how users request host services upward while standalone homes stay isolated in [Host ↔ User Wiring & Walled Homes](/behavior/bidirectional-composition/).
     '';

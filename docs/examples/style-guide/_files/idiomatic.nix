@@ -1,8 +1,6 @@
 {
   yen,
   std,
-  at,
-  types,
   ...
 }:
 let
@@ -23,7 +21,7 @@ in
     dev = { };
   };
 
-  yen.kinds.host.fields.env = types.opt yen.kinds.env yen.env.dev;
+  yen.kinds.host.fields.env = yen.types.opt yen.kinds.env yen.env.dev;
 
   yen.host.web = {
     env = yen.env.prod;
@@ -36,23 +34,21 @@ in
 
   # 2. Expressive `at` selector using checked refs.
   yen.aspects.prod-ssh = {
-    at = at.all [
+    at = yen.at.all [
       yen.kinds.host
       (yen.kinds.host.where { env = yen.env.prod; })
     ];
     nixos.services.openssh.enable = true;
   };
 
-  # 3. Compare refs with `yen.lib.same`, never raw string equality.
+  # 3. Compare refs with `yen.same`, never raw string equality.
   yen.aspects.peers = {
     at = yen.kinds.host;
     cycle =
       { host, tree, ... }:
       {
         tree = [ allHosts ];
-        out.peers.${host.name} = map (h: h.name) (
-          b.filter (h: !(yen.lib.same h host)) (tree.select allHosts)
-        );
+        out.peers.${host.name} = map (h: h.name) (b.filter (h: !(yen.same h host)) (tree.select allHosts));
       };
   };
 }
