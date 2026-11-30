@@ -6,16 +6,9 @@
     let
       yen = import ./.;
     in
-    {
-      inherit (yen)
-        lib
-        eval
-        mkFlake
-        at
-        types
-        reduce
-        cycle
-        ;
+    # The flake exports the same API object as `import ./.` and the `yen` module argument.
+    builtins.removeAttrs yen [ "loader" ]
+    // {
       tests = import ./tests.nix;
       templates = {
         default = {
