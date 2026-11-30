@@ -7,8 +7,16 @@
   yen.aspects.base-os = {
     at = yen.kinds.host;
     nixos =
-      { host, ... }:
+      { host, lib, ... }:
       {
+        # Replace with your generated hardware file (or use `std.kits.host-files`).
+        # These defaults (the ones `nixos-generate-config` writes) keep the host evaluable;
+        # `nodev` installs no bootloader to any disk.
+        fileSystems."/" = lib.mkDefault {
+          device = "/dev/disk/by-label/nixos";
+          fsType = "ext4";
+        };
+        boot.loader.grub.devices = lib.mkDefault [ "nodev" ];
         networking.hostName = host.name;
         system.stateVersion = "25.05";
       };
@@ -32,7 +40,7 @@
         home.stateVersion = "25.05";
         programs.git = {
           enable = true;
-          userEmail = user.email;
+          settings.user.email = user.email;
         };
       };
   };
