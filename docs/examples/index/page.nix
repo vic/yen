@@ -52,6 +52,15 @@ let
       d.stdOut
     ];
   };
+  sqlRes = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ../sql/_files
+      d.stdOut
+    ];
+  };
   sinksRes = yenPkg.eval {
     args = {
       inherit std;
@@ -156,6 +165,14 @@ in
         relRes.ok
         && relRes.out.nixos.qa-box.users.users.alice.extraGroups == [ "docker" ]
         && !(relRes.out.nixos.qa-box.users.users ? bob);
+      hero-sql =
+        sqlRes.ok
+        &&
+          b.filter (n: sqlRes.out.nixos.${n}.environment.variables ? SQL_VAULT) (b.attrNames sqlRes.out.nixos)
+          == [
+            "bastion"
+            "laptop"
+          ];
       hero-shared-sinks =
         sinksRes.ok
         &&

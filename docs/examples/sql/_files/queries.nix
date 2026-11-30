@@ -54,13 +54,6 @@
     )
   ];
 
-  yen.relations.routesToVault =
-    { S }:
-    yen.sql {
-      select = yen.relations.routesToVault S;
-      from = [ (yen.relations.route S yen.host.vault) ];
-    };
-
   yen.relations.reachesVault =
     { S }:
     {
@@ -86,7 +79,14 @@
     };
 
   # Each aspect marks the hosts its selector picks, so the page can compare SQL and Datalog.
-  yen.aspects.sql-vault.at = yen.relations.routesToVault;
+  # SQL right in `at`: every host with a route to `vault`, however many hops.
+  yen.aspects.sql-vault.at = yen.at.rule (
+    { S }:
+    yen.sql {
+      select = S;
+      from = [ (yen.relations.route S yen.host.vault) ];
+    }
+  );
   yen.aspects.sql-vault.nixos.environment.variables.SQL_VAULT = "1";
   yen.aspects.datalog-vault.at = yen.relations.reachesVault;
   yen.aspects.datalog-vault.nixos.environment.variables.DATALOG_VAULT = "1";

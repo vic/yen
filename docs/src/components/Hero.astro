@@ -1,7 +1,7 @@
 ---
 // Stigi-inspired split hero: claim and actions on the left,
-// interactive 13-tab editor window on the right showcasing minimalistic examples
-// of NixOS+HM, Datalog relations on `at`, reverse-ref joins, fleet invariants,
+// interactive 14-tab editor window on the right showcasing minimalistic examples
+// of NixOS+HM, Datalog relations and SQL queries on `at`, reverse-ref joins, fleet invariants,
 // shared sinks, reactive `cycle` middleware, kits/assemblies, reusable libraries,
 // stored rollout waves, k8s+tf, MCP agent staging, Lean 4 proof certificates,
 // and the starter templates (with "Try it" buttons that open the in-browser drawer).
@@ -42,9 +42,10 @@ const glyphs: Record<string, GlyphName> = {
 		}
 	</div>
 
-	<figure class="window" aria-label="Yen examples: NixOS and Home Manager, Datalog relations, fleet wiring, verification, shared sinks, reactive cycle middleware, kits, reusable libraries, rollout waves, Kubernetes and Terraform, MCP agent staging, Lean 4 certificate checking, and starter templates">
+	<figure class="window" aria-label="Yen examples: NixOS and Home Manager, Datalog relations, SQL queries, fleet wiring, verification, shared sinks, reactive cycle middleware, kits, reusable libraries, rollout waves, Kubernetes and Terraform, MCP agent staging, Lean 4 certificate checking, and starter templates">
 		<input type="radio" name="hero-tab" id="hero-tab-nixos" class="tab-input" checked />
 		<input type="radio" name="hero-tab" id="hero-tab-relations" class="tab-input" />
+<input type="radio" name="hero-tab" id="hero-tab-sql" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-fleet" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-verify" class="tab-input" />
 		<input type="radio" name="hero-tab" id="hero-tab-sinks" class="tab-input" />
@@ -60,6 +61,7 @@ const glyphs: Record<string, GlyphName> = {
 			<span class="dots"><i></i><i></i><i></i></span>
 			<label for="hero-tab-nixos" class="tab tab-nixos">nixos+hm</label>
 			<label for="hero-tab-relations" class="tab tab-relations">relations</label>
+			<label for="hero-tab-sql" class="tab tab-sql">sql</label>
 			<label for="hero-tab-fleet" class="tab tab-fleet">fleet</label>
 			<label for="hero-tab-verify" class="tab tab-verify">verify</label>
 			<label for="hero-tab-sinks" class="tab tab-sinks">sinks</label>
@@ -119,6 +121,35 @@ const glyphs: Record<string, GlyphName> = {
 					<div class="reply-foot">
 						<span class="hint">pure-Nix Datalog relations · zero string queries</span>
 						<a class="learn-more" href="/start/getting-started/">
+							Learn more <Glyph name="arrow" class="arrow" size="0.9rem" />
+						</a>
+					</div>
+				</div>
+			</div>
+
+			<div class="panel panel-sql">
+				<pre class="code"><code><span class="cm"># SQL words, same Datalog engine: JOIN on a shared variable</span>
+<span class="kw">yen.relations.route</span> = [
+  (&#123; X, Y &#125;: <span class="fn">yen.sql</span> &#123;
+    select = <span class="fn">yen.relations.route</span> X Y;
+    from = [ (<span class="fn">yen.facts.host.jumpVia</span> X Y) ];
+  &#125;)
+  (&#123; X, Y, Z &#125;: <span class="fn">yen.sql</span> &#123;
+    select = <span class="fn">yen.relations.route</span> X Z;
+    from = [ (<span class="fn">yen.relations.route</span> X Y) (<span class="fn">yen.facts.host.jumpVia</span> Y Z) ];
+  &#125;)
+];
+<span class="kw">yen.aspects.sql-vault.at</span> = <span class="fn">yen.at.rule</span> (&#123; S &#125;: <span class="fn">yen.sql</span> &#123;
+  select = S;
+  from = [ (<span class="fn">yen.relations.route</span> S <span class="ty">yen.host.vault</span>) ];
+&#125;);</code></pre>
+				<div class="reply">
+					<pre><code><span class="prompt">$</span> nix eval .#nixos --apply builtins.attrNames
+<span class="ok">ok</span>  bastion (1 hop) · laptop (2 hops) -&gt; sql-vault
+<span class="ok">ok</span>  skipped: isolated (no route) · vault</code></pre>
+					<div class="reply-foot">
+						<span class="hint">select · from · where · notExists · refs, never strings</span>
+						<a class="learn-more" href="/datalog/sql/">
 							Learn more <Glyph name="arrow" class="arrow" size="0.9rem" />
 						</a>
 					</div>
@@ -520,6 +551,7 @@ const glyphs: Record<string, GlyphName> = {
 
 	#hero-tab-nixos:checked ~ .bar .tab-nixos,
 	#hero-tab-relations:checked ~ .bar .tab-relations,
+	#hero-tab-sql:checked ~ .bar .tab-sql,
 	#hero-tab-fleet:checked ~ .bar .tab-fleet,
 	#hero-tab-verify:checked ~ .bar .tab-verify,
 	#hero-tab-sinks:checked ~ .bar .tab-sinks,
@@ -537,6 +569,7 @@ const glyphs: Record<string, GlyphName> = {
 
 	#hero-tab-nixos:focus-visible ~ .bar .tab-nixos,
 	#hero-tab-relations:focus-visible ~ .bar .tab-relations,
+	#hero-tab-sql:focus-visible ~ .bar .tab-sql,
 	#hero-tab-fleet:focus-visible ~ .bar .tab-fleet,
 	#hero-tab-verify:focus-visible ~ .bar .tab-verify,
 	#hero-tab-sinks:focus-visible ~ .bar .tab-sinks,
@@ -566,6 +599,7 @@ const glyphs: Record<string, GlyphName> = {
 
 	#hero-tab-nixos:checked ~ .panels .panel-nixos,
 	#hero-tab-relations:checked ~ .panels .panel-relations,
+	#hero-tab-sql:checked ~ .panels .panel-sql,
 	#hero-tab-fleet:checked ~ .panels .panel-fleet,
 	#hero-tab-verify:checked ~ .panels .panel-verify,
 	#hero-tab-sinks:checked ~ .panels .panel-sinks,
