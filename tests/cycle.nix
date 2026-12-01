@@ -349,8 +349,91 @@ let
       };
     }
   );
+
+  # Kind boundaries see each element of `yen.many`, never the `many` wrapper.
+  manyAtBoundary = yen.eval (
+    { yen, ... }:
+    {
+      yen.kinds.host = {
+        spawns.t = yen.pointing yen.kinds.t.fields.on yen.t;
+        sinks = {
+          rules = {
+            reduce = yen.reduce.list;
+            into.out = { rules, ... }: { inherit rules; };
+          };
+          moved = {
+            reduce = yen.reduce.list;
+            into.out = { moved, ... }: { inherit moved; };
+          };
+          src.reduce = yen.reduce.list;
+        };
+      };
+      yen.kinds.t = {
+        fields.on = yen.kinds.host;
+        intercept = [
+          (yen.cycle.onBoundary (
+            _: e:
+            if b.isAttrs e.value then
+              e
+              // {
+                value = e.value // {
+                  stamped = true;
+                };
+              }
+            else
+              e
+          ))
+          (yen.cycle.redirect yen.kinds.host.sinks.src yen.kinds.host.sinks.moved (_: v: v.n))
+        ];
+      };
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.host.h = { };
+      yen.t.a.on = yen.host.h;
+      yen.aspects.emits = {
+        at = yen.kinds.t;
+        rules = yen.many [
+          { n = 1; }
+          { n = 2; }
+        ];
+        src = yen.many [
+          { n = 3; }
+          { n = 4; }
+        ];
+      };
+      yen.kits.k.roles.r.rules = yen.many [
+        { n = 5; }
+        { n = 6; }
+      ];
+      yen.assemblies.kk = yen.kits.k { r.at = yen.t.a; };
+    }
+  );
 in
 {
+  # aspect (n 1, 2) and kit role (n 5, 6) emissions, each stamped at the `t` boundary
+  boundary-sees-each-many-element =
+    eq
+      {
+        rules = b.sort (x: y: x.n < y.n) manyAtBoundary.out.rules;
+        inherit (manyAtBoundary.out) moved;
+      }
+      {
+        rules =
+          map
+            (n: {
+              inherit n;
+              stamped = true;
+            })
+            [
+              1
+              2
+              5
+              6
+            ];
+        moved = [
+          3
+          4
+        ];
+      };
   reactive-ok = yes reactiveFleet.ok;
   tree-children-bridges = eq reactiveFleet.out.bridges.web [
     "br-g1"

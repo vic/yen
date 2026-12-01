@@ -453,18 +453,16 @@ let
                           } ev
                         ) (h.toList sinkOut.emit)
                       else
-                        [
-                          {
-                            sink = sk;
-                            from = scope;
-                            aspect = aKey;
-                            aspectRef = asp.ref;
-                            origin = "aspect:${aKey}";
-                            fileIdx = ri;
-                            multiIdx = 0;
-                            value = sinkOut.${sk};
-                          }
-                        ]
+                        # Unpack `yen.many` before routing, so kind boundaries see each element.
+                        unpackEmission {
+                          sink = sk;
+                          from = scope;
+                          aspect = aKey;
+                          aspectRef = asp.ref;
+                          origin = "aspect:${aKey}";
+                          fileIdx = ri;
+                          multiIdx = 0;
+                        } sinkOut.${sk}
                     ) (h.names sinkOut)
                   )
                     (if b.isAttrs run.sinks then run.sinks else { })
@@ -578,18 +576,15 @@ let
                                 } ev
                               ) (h.toList rn.sinks.emit)
                             else
-                              [
-                                {
-                                  sink = sk;
-                                  from = m;
-                                  aspect = "arole:${m.assemblyName}:${m.roleName}";
-                                  aspectRef = m.asmRoleRef;
-                                  origin = "assembly:${m.assemblyName}.${m.roleName}";
-                                  fileIdx = ri;
-                                  multiIdx = 0;
-                                  value = rn.sinks.${sk};
-                                }
-                              ]
+                              unpackEmission {
+                                sink = sk;
+                                from = m;
+                                aspect = "arole:${m.assemblyName}:${m.roleName}";
+                                aspectRef = m.asmRoleRef;
+                                origin = "assembly:${m.assemblyName}.${m.roleName}";
+                                fileIdx = ri;
+                                multiIdx = 0;
+                              } rn.sinks.${sk}
                           ) (h.names (if b.isAttrs rn.sinks then rn.sinks else { }))
                         )
                           (b.elemAt allRuns ri)
