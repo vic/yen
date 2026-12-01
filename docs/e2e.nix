@@ -105,6 +105,12 @@ let
               { config, ... }:
               {
                 system.stateVersion = "25.05";
+                # Without a root filesystem and a boot loader the toplevel throws its assertions.
+                fileSystems."/" = {
+                  device = "/dev/disk/by-label/nixos";
+                  fsType = "ext4";
+                };
+                boot.loader.grub.devices = [ "nodev" ];
                 environment.variables.YEN_HOST_MIRROR = config.networking.hostName;
               };
           };
@@ -145,7 +151,26 @@ let
   workCfg = richRes.out.nixosConfigurations.work.config;
   standaloneHmCfg = richRes.out.homeConfigurations."vic@work".config;
 
+  # Forces `drvPath` of every NixOS toplevel and Home Manager activation package an eval produced.
+  # An empty set fails, so a page that stops producing configurations cannot pass silently.
+  drvOk = p: (b.tryEval (b.isString p.drvPath)).value;
+  nixosDrvs =
+    res:
+    res.out.nixosConfigurations != { }
+    && b.all (n: drvOk res.out.nixosConfigurations.${n}.config.system.build.toplevel) (
+      b.attrNames res.out.nixosConfigurations
+    );
+  homeDrvs =
+    res:
+    b.all (n: drvOk res.out.homeConfigurations.${n}.activationPackage) (
+      b.attrNames (res.out.homeConfigurations or { })
+    );
+
   assertions = {
+    all-minimal-nixos-drvpaths = nixosDrvs minimalRes;
+    all-fleet-template-nixos-drvpaths = nixosDrvs fleetTemplateRes;
+    all-rich-nixos-drvpaths = nixosDrvs richRes;
+    all-rich-home-drvpaths = homeDrvs richRes;
     minimal-fleet-ok = minimalRes.ok;
     minimal-nixos-hostname = laptopCfg.networking.hostName == "laptop";
     minimal-nixos-state-version = laptopCfg.system.stateVersion == "25.05";
