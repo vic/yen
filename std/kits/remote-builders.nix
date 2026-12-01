@@ -56,7 +56,7 @@
     };
     client = {
       settings = {
-        protocol = yen.types.opt yen.types.str "ssh-ng";
+        protocol = yen.types.maybe yen.types.str;
         sshKey = yen.types.maybe yen.types.str;
       };
       # Emits to `os` so both NixOS hosts AND macOS (`nix-darwin`) machines can use remote builders.
@@ -80,7 +80,6 @@
                   speedFactor
                   sshUser
                   ;
-                inherit (settings) protocol;
               }
               // (
                 if bItem.exports.supportedFeatures != [ ] then
@@ -88,6 +87,7 @@
                 else
                   { }
               )
+              // (if settings.protocol != null then { inherit (settings) protocol; } else { })
               // (if settings.sshKey != null then { inherit (settings) sshKey; } else { })
             ) peers.builder.all;
           };

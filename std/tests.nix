@@ -68,17 +68,19 @@ let
           ];
           settings = {
             openFirewall = true;
-            peers = {
-              nas = {
+            peers = [
+              {
+                machine = yen.host.nas;
                 tunnelIp = "10.99.0.1/32";
                 publicKey = "nas-pub-key";
                 listenPort = 51820;
-              };
-              web = {
+              }
+              {
+                machine = yen.host.web;
                 tunnelIp = "10.99.0.2/32";
                 publicKey = "web-pub-key";
-              };
-            };
+              }
+            ];
           };
         };
       };
@@ -225,6 +227,9 @@ let
       builderUserOnNas.users.nixbuild.group == "nixbuild"
       && builderUserOnNas.groups ? nixbuild
       && b.any (m: m ? nix && m.nix ? buildMachines) homelabFleet.out.darwinMods.book;
+    remoteBuilderLeavesProtocolToNixos = b.all (
+      m: !(m ? nix && m.nix ? buildMachines) || b.all (bm: !(bm ? protocol)) m.nix.buildMachines
+    ) webMods;
     hmLinuxGuardedAgainstMac = b.length nasUserHm == 1 && bookUserHm == [ ];
     userUnfreeBubbledToHost =
       b.elem "vscode" homelabFleet.out.unfree.nas && b.elem "nvidia-x11" homelabFleet.out.unfree.nas;
