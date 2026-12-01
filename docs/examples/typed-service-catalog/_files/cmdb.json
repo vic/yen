@@ -1,0 +1,4 @@
+[
+  { "name": "search", "cpu": 2, "version": "1.0.0" },
+  { "name": "legacy-billing", "cpu": "two", "version": "0.9" }
+]
