@@ -189,6 +189,31 @@ let
     kd:
     c.compose ((h.optional (kd.wall or false) (c.wall (kd.passUp or [ ]))) ++ (kd.intercept or [ ]));
 
+  # One boundary crossing. The whole element decides routing (dropped or not, which sink), so
+  # routing never forces a value: values may depend on the fixpoint being routed. The value of a
+  # `yen.many` stays lazy and gets the boundary per element, dropping elements it maps to null.
+  boundaryStep =
+    boundary: ctx: elem:
+    (
+      next:
+      if next == null then
+        null
+      else
+        next
+        // {
+          value =
+            if b.isAttrs elem.value && elem.value ? __yenMany then
+              h.many (
+                b.concatMap (
+                  v: (r: if r == null then [ ] else [ r.value ]) (boundary ctx (elem // { value = v; }))
+                ) elem.value.__yenMany
+              )
+            else
+              next.value;
+        }
+    )
+      (boundary ctx elem);
+
   # Walk upward along `rup`, applying kind boundary interceptors when leaving a scope!
   routeUpward =
     decl: tree: act: rup: elem:
@@ -229,7 +254,7 @@ let
               )
                 (
                   if kd != null && mw.boundary != null then
-                    mw.boundary { scope = tree.scopeView.${cur.id} or (t3.mkScopeView cur); } elem
+                    boundaryStep mw.boundary { scope = tree.scopeView.${cur.id} or (t3.mkScopeView cur); } elem
                   else
                     elem
                 )
@@ -453,16 +478,18 @@ let
                           } ev
                         ) (h.toList sinkOut.emit)
                       else
-                        # Unpack `yen.many` before routing, so kind boundaries see each element.
-                        unpackEmission {
-                          sink = sk;
-                          from = scope;
-                          aspect = aKey;
-                          aspectRef = asp.ref;
-                          origin = "aspect:${aKey}";
-                          fileIdx = ri;
-                          multiIdx = 0;
-                        } sinkOut.${sk}
+                        [
+                          {
+                            sink = sk;
+                            from = scope;
+                            aspect = aKey;
+                            aspectRef = asp.ref;
+                            origin = "aspect:${aKey}";
+                            fileIdx = ri;
+                            multiIdx = 0;
+                            value = sinkOut.${sk};
+                          }
+                        ]
                     ) (h.names sinkOut)
                   )
                     (if b.isAttrs run.sinks then run.sinks else { })
@@ -576,15 +603,18 @@ let
                                 } ev
                               ) (h.toList rn.sinks.emit)
                             else
-                              unpackEmission {
-                                sink = sk;
-                                from = m;
-                                aspect = "arole:${m.assemblyName}:${m.roleName}";
-                                aspectRef = m.asmRoleRef;
-                                origin = "assembly:${m.assemblyName}.${m.roleName}";
-                                fileIdx = ri;
-                                multiIdx = 0;
-                              } rn.sinks.${sk}
+                              [
+                                {
+                                  sink = sk;
+                                  from = m;
+                                  aspect = "arole:${m.assemblyName}:${m.roleName}";
+                                  aspectRef = m.asmRoleRef;
+                                  origin = "assembly:${m.assemblyName}.${m.roleName}";
+                                  fileIdx = ri;
+                                  multiIdx = 0;
+                                  value = rn.sinks.${sk};
+                                }
+                              ]
                           ) (h.names (if b.isAttrs rn.sinks then rn.sinks else { }))
                         )
                           (b.elemAt allRuns ri)

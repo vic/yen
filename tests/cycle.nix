@@ -389,6 +389,15 @@ let
       yen.kinds.root.spawns.host = _: yen.host;
       yen.host.h = { };
       yen.t.a.on = yen.host.h;
+      # Read by nobody and crossing no boundary: routing must not force it (a missing flake input).
+      yen.kinds.host.sinks.unread = {
+        reduce = yen.reduce.list;
+        allowOrphan = true;
+      };
+      yen.aspects.lazy-input = {
+        at = yen.kinds.host;
+        unread = { }.missing-flake-input;
+      };
       yen.aspects.emits = {
         at = yen.kinds.t;
         rules = yen.many [
