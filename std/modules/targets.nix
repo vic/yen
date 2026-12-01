@@ -184,11 +184,11 @@ let
       }) configurations;
     };
 
-  #: Make one colmena node per scope from the `from` sink, with `meta.nixpkgs` set.
+  # Each scope writes only its own node: a fleet-wide `meta` written per host would conflict.
+  #: Make one colmena node per scope from the `from` sink; set `colmena.meta` once, at the root.
   colmena =
     {
       from,
-      nixpkgs,
       nodeSpecialArgs ? { },
     }:
     {
@@ -197,13 +197,10 @@ let
       ...
     }:
     {
-      colmena = {
-        meta.nixpkgs = nixpkgs;
-        ${scope.name} = {
-          imports = readSink from sinks;
-        }
-        // nodeSpecialArgs;
-      };
+      colmena.${scope.name} = {
+        imports = readSink from sinks;
+      }
+      // nodeSpecialArgs;
     };
 
   #: Map a list of systems (refs or names) to an attrset keyed by system name: `perSystem systems (name: sys: ...)`.

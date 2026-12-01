@@ -166,6 +166,27 @@ let
     }
   );
 
+  # `colmena` writes one node per host; the hive's `meta` is set once, by the fleet.
+  colmenaFleet = yen.eval (
+    { yen, ... }:
+    {
+      imports = [ std.modules.all ];
+      yen.host.a = { };
+      yen.host.b = { };
+      yen.aspects.sshd = {
+        at = yen.kinds.host;
+        nixos.services.openssh.enable = true;
+      };
+      yen.kinds.host.sinks.nixos.into.out = t.colmena { from = yen.kinds.host.sinks.nixos; };
+      yen.aspects.hive-meta = {
+        at = yen.root;
+        out.colmena.meta.nixpkgs = {
+          lib.nixosSystem = args: args;
+        };
+      };
+    }
+  );
+
   nasMods = map (m: evalMod (b.head m.imports)) (homelabFleet.reduced.nixos."host:nas" or [ ]);
   webMods = map (m: evalMod (b.head m.imports)) (homelabFleet.reduced.nixos."host:web" or [ ]);
   bookUserHm = homelabFleet.reduced.hm."mac:book/user:vic" or [ ];
@@ -249,6 +270,14 @@ let
       && standaloneOnGlobalHost.nixpkgs.config.permittedInsecurePackages == [ "openssl-1.1" ]
       && standaloneOnGlobalHost.nixpkgs.config.allowUnfreePredicate { pname = "vscode"; };
     rawOverlayPreserved = homelabFleet.out.overlayCount.nas == 1;
+    colmenaNodesWithOneMeta =
+      colmenaFleet.ok
+      &&
+        b.attrNames colmenaFleet.out.colmena == [
+          "a"
+          "b"
+          "meta"
+        ];
     targetsBuilderUniform =
       (t.nixos
         {
