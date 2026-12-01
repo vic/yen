@@ -145,7 +145,23 @@ let
   workCfg = richRes.out.nixosConfigurations.work.config;
   standaloneHmCfg = richRes.out.homeConfigurations."vic@work".config;
 
+  # Forces `drvPath` of every NixOS toplevel and Home Manager activation package an eval produced.
+  # An empty set fails, so a page that stops producing configurations cannot pass silently.
+  allBuild =
+    res:
+    let
+      nixos = res.out.nixosConfigurations or { };
+      homes = res.out.homeConfigurations or { };
+      ok = p: (b.tryEval (b.isString p.drvPath)).value;
+    in
+    nixos != { }
+    && b.all (n: ok nixos.${n}.config.system.build.toplevel) (b.attrNames nixos)
+    && b.all (n: ok homes.${n}.activationPackage) (b.attrNames homes);
+
   assertions = {
+    all-minimal-drvpaths = allBuild minimalRes;
+    all-fleet-template-drvpaths = allBuild fleetTemplateRes;
+    all-rich-drvpaths = allBuild richRes;
     minimal-fleet-ok = minimalRes.ok;
     minimal-nixos-hostname = laptopCfg.networking.hostName == "laptop";
     minimal-nixos-state-version = laptopCfg.system.stateVersion == "25.05";
