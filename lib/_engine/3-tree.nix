@@ -300,7 +300,24 @@ let
     else
       { };
 
+  # The top-level pass (`topRes.errors`) already reports the errors of each declared instance.
+  # A spawned copy keeps only the errors its own override adds, so each error is reported once.
   resolveSpawnedEntry =
+    decl: topInsts: childKindKey: childName: rawEntry:
+    (
+      res: known:
+      res
+      // {
+        errors = b.filter (e: !(b.elem e known)) res.errors;
+      }
+    )
+      (resolveSpawnedRaw decl topInsts childKindKey childName rawEntry)
+      (
+        topInsts.${childKindKey}.${if h.isInstRef rawEntry then rawEntry.__inst.name else childName}.errors
+          or [ ]
+      );
+
+  resolveSpawnedRaw =
     decl: topInsts: childKindKey: childName: rawEntry:
     (
       base:

@@ -99,7 +99,7 @@ in
           ]
           [
             "`yen.types.record { field = T; }`"
-            "Structured typed records with field validation, defaults, and secret redaction (composable inside `listOf` / `attrsOf`)"
+            "Typed records: each field is checked and `secret` fields are redacted, also inside `listOf` / `attrsOf`. `opt` and `maybe` make a field optional but do not fill it, so read it with `r.port or 443`"
           ]
           [
             "`yen.types.secret T`"

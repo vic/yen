@@ -198,6 +198,29 @@ let
       };
     }
   );
+
+  # A bad field of a declared instance is one error, however many parents spawn the instance.
+  spawnedBadField = yen.eval (
+    { yen, ... }:
+    {
+      yen.kinds.svc.fields = {
+        port = yen.types.int;
+        tags = yen.types.combine yen.reduce.flat (yen.types.opt (yen.types.listOf yen.types.str) [ ]);
+      };
+      yen.kinds.site.spawns.svc = _: {
+        api.tags = [ "edge" ];
+        web.port = "eighty";
+      };
+      yen.kinds.root.spawns = {
+        svc = _: yen.svc;
+        site = _: yen.site;
+      };
+      yen.site.eu = { };
+      yen.svc.api.port = "http";
+      yen.svc.web.port = 80;
+    }
+  );
+  errorsAt = r: from: b.length (b.filter (e: e.from == from) r.errors);
 in
 {
   fleet-ok = yes fleet.ok;
@@ -215,6 +238,16 @@ in
   extends-cycle-caught = yes (hasCode badExtends "extends-cycle");
   extends-sink-deep-merge-and-parent-view = eq realWorldRegressions.out.items.web [ "prod-web:42" ];
   opaque-any-blob-never-forced = yes realWorldRegressions.ok;
+  spawned-instance-errors-reported-once =
+    eq
+      {
+        api = errorsAt spawnedBadField "svc:api";
+        web = errorsAt spawnedBadField "svc:web";
+      }
+      {
+        api = 1;
+        web = 1;
+      };
   spawn-instref-override-preserves-scope-field = yes (
     spawnInstRefOverride.ok
     && spawnInstRefOverride.out.shells.x86_64-linux.rustenv == "rust:linux-pkgs"
