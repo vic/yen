@@ -1,8 +1,8 @@
 // "Try it": boot Linux in this tab, mount one docs page or starter template, and open it in Neovim next to a `nix repl` over its evaluation
 // Engine: unkernel (Linux as WebAssembly). Programs: nix and neovim closures from cache.nixos.org,
 // fetched lazily and verified. Yen sources, pages and templates come from this site (/try/*.json).
-import { createKernel, MemoryFs, checkSupport } from "https://cdn.jsdelivr.net/npm/unkernel@0.2.0-261128-df6d726/dist/web.mjs";
-import { decompress } from "https://cdn.jsdelivr.net/npm/fzstd@0.1.1/+esm";
+import { createKernel, MemoryFs, checkSupport } from "https://cdn.jsdelivr.net/npm/unkernel/dist/web.mjs";
+import { decompress } from "https://cdn.jsdelivr.net/npm/fzstd/+esm";
 import { closure } from "./closure.mjs";
 import { importKeys } from "./nar.mjs";
 import { lazyStore } from "./store.mjs";
