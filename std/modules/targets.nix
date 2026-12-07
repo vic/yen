@@ -218,7 +218,7 @@ let
     );
 
   # Collect `firewall` resource sink into real NixOS `networking.firewall` module!
-  #: Collect `{ tcp; udp; }` rules from the `from` sink into `networking.firewall` ports.
+  #: Collect `{ tcp; udp; trustedInterfaces?; }` rules from the `from` sink into `networking.firewall`.
   firewallModule =
     {
       from,
@@ -227,12 +227,17 @@ let
       sinks,
       ...
     }:
-    (rules: {
-      networking.firewall = {
-        allowedTCPPorts = b.concatMap (r: r.tcp or [ ]) rules;
-        allowedUDPPorts = b.concatMap (r: r.udp or [ ]) rules;
-      };
-    })
+    (
+      rules:
+      (trusted: {
+        networking.firewall = {
+          allowedTCPPorts = b.concatMap (r: r.tcp or [ ]) rules;
+          allowedUDPPorts = b.concatMap (r: r.udp or [ ]) rules;
+        }
+        // (if trusted != [ ] then { trustedInterfaces = trusted; } else { });
+      })
+        (b.concatMap (r: r.trustedInterfaces or [ ]) rules)
+    )
       (readSink from sinks);
 
   # Collect `persist` resource sink (plain path strings or `{ directories?; files?; }`) into `environment.persistence`!
@@ -360,6 +365,97 @@ let
         modules = readSink from sinks;
       };
     };
+
+  #: Resolve a peer address with loopback locality (`localAddr` when co-located on `machine`, else `peer.exports.host`, `peer.scope.addr`, or `peer.scope.name`).
+  peerHost =
+    {
+      machine,
+      peer,
+      localAddr ? "127.0.0.1",
+    }:
+    if yen.same machine peer.scope then
+      localAddr
+    else if (peer.exports.host or null) != null then
+      peer.exports.host
+    else if (peer.scope.addr or null) != null then
+      peer.scope.addr
+    else
+      peer.scope.name;
+
+  #: Build locality-aware `host:port` upstream addresses for a list of peers, optionally expanding `replicas` ports.
+  peerUpstreams =
+    {
+      machine,
+      peers,
+      port ? null,
+      expandReplicas ? false,
+      localAddr ? "127.0.0.1",
+    }:
+    b.concatMap (
+      peer:
+      (
+        hostAddr:
+        (
+          base:
+          (count: if base == null then [ ] else b.genList (i: "${hostAddr}:${toString (base + i)}") count) (
+            if expandReplicas then peer.exports.replicas or 1 else 1
+          )
+        )
+          (if port != null then port else peer.exports.basePort or peer.exports.port or null)
+      )
+        (peerHost {
+          inherit machine peer localAddr;
+        })
+    ) peers;
+
+  #: Generate an `nftables` kernel L4 round-robin `redirect` table across `basePort .. basePort + replicas - 1`.
+  nftablesLb =
+    {
+      name,
+      basePort,
+      replicas,
+      protocol ? "tcp",
+      interface ? null,
+      tablePrefix ? "yen_lb_",
+    }:
+    if replicas <= 1 then
+      { }
+    else
+      (
+        entries:
+        (
+          rule:
+          (preroutingFilter: {
+            networking.nftables = {
+              enable = true;
+              tables."${tablePrefix}${name}" = {
+                family = "ip";
+                content = ''
+                  chain prerouting {
+                    type nat hook prerouting priority dstnat; policy accept;
+                    ${preroutingFilter}${rule}
+                  }
+
+                  chain output {
+                    type nat hook output priority dstnat; policy accept;
+                    ${rule}
+                  }
+                '';
+              };
+            };
+          })
+            (if interface != null then "iifname \"${interface}\" " else "")
+        )
+          "${protocol} dport ${toString basePort} redirect to :numgen inc mod ${toString replicas} map { ${entries} }"
+      )
+        (b.concatStringsSep ", " (b.genList (i: "${toString i} : ${toString (basePort + i)}") replicas));
+
+  #: Hash existing secret files on disk (`sha256`) for systemd `restartTriggers`.
+  secretHashes =
+    {
+      files,
+    }:
+    map (f: b.hashFile "sha256" f) (b.filter b.pathExists files);
 in
 {
   inherit
@@ -381,5 +477,9 @@ in
     cachesModule
     flakeFile
     devshell
+    peerHost
+    peerUpstreams
+    nftablesLb
+    secretHashes
     ;
 }

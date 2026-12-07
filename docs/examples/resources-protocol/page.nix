@@ -32,6 +32,29 @@ let
       }
     )
   ];
+  clash = yenPkg.eval [
+    std.modules.all
+    ./_files/fleet.nix
+    (
+      { yen, ... }:
+      {
+        yen.aspects.claim-a = {
+          at = yen.host.box;
+          ports = {
+            port = 8080;
+            owner = "api";
+          };
+        };
+        yen.aspects.claim-b = {
+          at = yen.host.box;
+          ports = {
+            port = 8080;
+            owner = "web";
+          };
+        };
+      }
+    )
+  ];
 in
 {
   yen.page.resources-protocol = {
@@ -48,6 +71,7 @@ in
       service-and-secret-registered =
         res.out.services.box.app.port == 8080
         && res.out.secrets.box."app-key".path == "/run/secrets/app-key";
+      port-conflict-detected = !clash.ok && b.any (e: (e.code or "") == "port-conflict") clash.errors;
     };
     body = ''
       ${d.std.modules.resources} (included in ${d.std.modules.all}) puts shared resource sinks directly onto every machine, user, and place.
@@ -92,7 +116,12 @@ in
           [
             "`firewall`"
             "`yen.reduce.list`"
-            "`{ tcp = [...]; udp = [...]; }` rules fed to ${d.std.lib.firewallModule}"
+            "`{ tcp = [...]; udp = [...]; trustedInterfaces = [...]; }` rules fed to ${d.std.lib.firewallModule}"
+          ]
+          [
+            "`ports`"
+            "Pairwise bind/proto/port checker"
+            "Host port claims (`{ port; proto?; bind?; owner?; }`) rejecting overlaps with `port-conflict`"
           ]
           [
             "`persist`, `cache`"

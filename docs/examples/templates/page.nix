@@ -1,4 +1,4 @@
-# Start: Six verified starter templates including `minimal` and the semantic multi-file `fleet` template.
+# Start: Seven verified starter templates including `minimal`, `fleet`, and `deploy-fleet`.
 {
   yen,
   yenPkg,
@@ -27,6 +27,14 @@ let
     modules = rootDir + "/templates/kits-homelab/modules";
   };
 
+  deployFleetRes = yenPkg.eval {
+    args = {
+      inherit std;
+      inputs.yen-std = std;
+    };
+    modules = rootDir + "/templates/deploy-fleet/modules";
+  };
+
   nonNixosRes = yenPkg.eval {
     args.inputs = { };
     modules = rootDir + "/templates/non-nixos/modules";
@@ -43,12 +51,16 @@ in
     section = yen.section.start;
     target = "docs/templates.md";
     order = 50;
-    summary = "Six ready-to-run starter templates tested continuously in CI.";
+    summary = "Seven ready-to-run starter templates tested continuously in CI.";
     checks = {
       noflake-ok = noflakeRes.ok && noflakeRes.out.ports.box == [ 22 ];
       homelab-ok =
         homelabRes.ok
         && b.any (p: b.elem "/var/lib/postgresql" (p.directories or [ ])) homelabRes.out.persist.nas;
+      deploy-fleet-ok =
+        deployFleetRes.ok
+        && deployFleetRes.out.agenixPendingHosts == [ "edge" ]
+        && deployFleetRes.out.agenixRecipients ? "postgres-creds.age";
       non-nixos-ok =
         nonNixosRes.ok
         && nonNixosRes.out.manifests.api.env.STRICT_TLS == "1"
@@ -100,6 +112,12 @@ in
             "Multi-host ${d.std.kits.homelab} and ${d.std.kits.postgres} kits with separated `rules.nix` invariant"
             "`nix eval --json .#firewall`"
             (runButton "kits-homelab")
+          ]
+          [
+            (tplLink "deploy-fleet")
+            "Multi-host deployment fleet with ${d.std.kits.tailscale}, ${d.std.kits.caddy}, ${d.std.kits.replicated}, ${d.std.kits.agenix}, ${d.std.kits.disko}, and ${d.std.lib.deployRs}"
+            "`nix eval --json .#agenixRecipients`"
+            (runButton "deploy-fleet")
           ]
           [
             (tplLink "non-nixos")

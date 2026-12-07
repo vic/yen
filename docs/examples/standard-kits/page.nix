@@ -1,4 +1,4 @@
-# Std: Catalog of all 11 generic, unopinionated kits shipped in `std/kits/`.
+# Std: Catalog of all 17 generic, unopinionated kits shipped in `std/kits/`.
 {
   yen,
   yenPkg,
@@ -43,7 +43,7 @@ in
     section = yen.section.std;
     target = "docs/standard-kits.md";
     order = 50;
-    summary = "Compose 11 generic, zero-dependency kits from std without opinionated settings that conflict with your NixOS configuration.";
+    summary = "Compose 17 generic, zero-dependency kits from std without opinionated settings that conflict with your NixOS configuration.";
     checks = {
       eval-ok = res.ok;
       nas-scrapes-both-hosts =
@@ -55,7 +55,7 @@ in
       firewall-stayed-opt-in-for-prometheus = !(b.elem 9090 res.out.ports.nas);
     };
     body = ''
-      The `std/` sub-flake ships **11 generic, zero-dependency kits**.
+      The `std/` sub-flake ships **17 generic, zero-dependency kits**.
       Every kit follows strict user-safety rules: defaults use `lib.mkDefault`, firewall ports stay closed until you set `openFirewall = true`, and disk/key kits never hardcode device paths or synthesize placeholder keys.
 
       ${d.table
@@ -80,6 +80,36 @@ in
             "${d.std.kits.wireguard}"
             "`peer`"
             "Valid non-overlapping WireGuard peer mesh from typed per-peer `tunnelIp` and `publicKey` records (NAT-safe)"
+          ]
+          [
+            "${d.std.kits.tailscale}"
+            "`peer`"
+            "Tailscale/Headscale mesh wiring with opt-in UDP firewall, trusted interface, and MagicDNS exports"
+          ]
+          [
+            "${d.std.kits.caddy}"
+            "`edge`, `backend`"
+            "Caddy TLS reverse proxy with locality-aware routing, port claims, and opt-in HTTP/HTTPS firewall"
+          ]
+          [
+            "${d.std.kits.replicated}"
+            "`worker`"
+            "Replicated systemd or OCI container workloads with contiguous port claims and kernel `nftables` balancing"
+          ]
+          [
+            "${d.std.kits.agenix}"
+            "`host`, `vault`"
+            "Topology-scoped Agenix wiring deriving per-secret recipients from consumer machines"
+          ]
+          [
+            "${d.std.kits.deploy-user}"
+            "`target`"
+            "Dedicated non-`wheel` deploy SSH user with scoped passwordless `activate-rs` sudo"
+          ]
+          [
+            "${d.std.kits.hardening}"
+            "`machine`"
+            "Opt-in server hardening (IMDS blocking, encrypted-swap check, sysctl, zram, and `denyPublicTcp`)"
           ]
           [
             "${d.std.kits.monitoring}"
@@ -137,7 +167,7 @@ in
 
       Every role, setting, default, and export of these kits is listed in [Std Kits Reference](/reference/std-kits-reference/).
 
-      Next, see everyday NixOS fleet patterns in [Scaling Across Hardware & Form Factors](/recipes/nixos-hosts-and-roles/).
+      See [Mesh Deployment, Replicas & Scoped Secrets](/recipes/deploy-a-mesh-fleet/) for the deployment kits together, or everyday NixOS fleet patterns in [Scaling Across Hardware & Form Factors](/recipes/nixos-hosts-and-roles/).
     '';
   };
 }

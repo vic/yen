@@ -35,6 +35,10 @@
           path = ./templates/kits-homelab;
           description = "Composable homelab kits & assemblies with pure-Nix Datalog invariants";
         };
+        deploy-fleet = {
+          path = ./templates/deploy-fleet;
+          description = "Multi-host NixOS deployment fleet with Tailscale, Caddy, kernel-balanced replicas, scoped Agenix secrets, Disko, and deploy-rs";
+        };
         non-nixos = {
           path = ./templates/non-nixos;
           description = "Non-NixOS typed service manifest generation in pure Yen";
