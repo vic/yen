@@ -1,4 +1,4 @@
-# Fast pure-Nix verification suite for `yen/std` (`machines`, `resources`, `targets`, and all 11 generic kits).
+# Fast pure-Nix verification suite for `yen/std` (`machines`, `resources`, `targets`, and all 17 generic kits).
 {
   yen,
   std,
@@ -225,6 +225,430 @@ let
     .networking.wireguard.interfaces.wg0.peers;
   builderUserOnNas = (b.head (b.filter (m: m ? users && m.users ? groups) nasMods)).users;
 
+  # Exercise the 6 mesh-deployment kits, `ports` sink, and `std.lib` locality/LB/secret helpers.
+  meshFleet = yen.eval (
+    { yen, ... }:
+    {
+      imports = [
+        std.modules.all
+        std.kits.tailscale
+        std.kits.caddy
+        std.kits.replicated
+        std.kits.agenix
+        std.kits.deploy-user
+        std.kits.hardening
+      ];
+
+      yen.host.db = {
+        addr = "prod-db";
+        system = yen.system.x86_64-linux;
+      };
+      yen.host.app = {
+        addr = "prod-app";
+        system = yen.system.x86_64-linux;
+      };
+      yen.host.edge = {
+        addr = "prod-edge";
+        system = yen.system.x86_64-linux;
+      };
+
+      yen.assemblies.mesh = yen.kits.tailscale {
+        peer = {
+          at = yen.kinds.host;
+          settings = {
+            hostPrefix = "prod-";
+            openFirewall = true;
+            trustInterface = true;
+            loginServer = "https://headscale.example.org";
+            enableResolved = true;
+          };
+        };
+      };
+
+      yen.assemblies.deploy = yen.kits.deploy-user {
+        target = {
+          at = yen.kinds.host;
+          settings.authorizedKeys = [ "ssh-ed25519 AAAAC3Nza-op" ];
+        };
+      };
+
+      yen.assemblies.hardening-internal = yen.kits.hardening {
+        machine = {
+          at = [
+            yen.host.db
+            yen.host.app
+          ];
+          settings = {
+            blockImds = true;
+            encryptedSwapOnly = true;
+            kernelNetwork = true;
+            zramSwap = true;
+            denyPublicTcp = true;
+          };
+        };
+      };
+
+      yen.assemblies.hardening-edge = yen.kits.hardening {
+        machine = {
+          at = yen.host.edge;
+          settings = {
+            blockImds = true;
+            encryptedSwapOnly = true;
+            kernelNetwork = true;
+            zramSwap = true;
+            denyPublicTcp = false;
+          };
+        };
+      };
+
+      yen.assemblies.api = yen.kits.replicated {
+        worker = {
+          at = yen.host.app;
+          settings = {
+            basePort = 3000;
+            replicas = 3;
+            balanceInterface = "tailscale0";
+            harden = true;
+            secretFiles = [ ./default.nix ];
+            mkUnit =
+              { index, port, ... }:
+              {
+                description = "API replica ${toString index}";
+                serviceConfig.ExecStart = "/bin/api --port ${toString port}";
+              };
+          };
+        };
+      };
+
+      yen.assemblies.files = yen.kits.replicated {
+        worker = {
+          at = yen.host.app;
+          settings = {
+            basePort = 5000;
+            replicas = 2;
+            containerPort = 5000;
+            containerHostNetwork = false;
+            secretFiles = [ ./default.nix ];
+            mkContainer =
+              { port, ... }:
+              {
+                image = "ghcr.io/example/files:1";
+                environment.PORT = toString port;
+              };
+          };
+        };
+      };
+
+      yen.assemblies.web = yen.kits.replicated {
+        worker = {
+          at = yen.host.edge;
+          settings = {
+            basePort = 8080;
+            replicas = 1;
+            mkUnit =
+              { port, ... }:
+              {
+                serviceConfig.ExecStart = "/bin/web --port ${toString port}";
+              };
+          };
+        };
+      };
+
+      yen.assemblies.ingress = yen.kits.caddy {
+        edge = {
+          at = yen.host.edge;
+          settings = {
+            domain = "app.example.org";
+            email = "ops@example.org";
+            openFirewall = true;
+          };
+        };
+        backend = {
+          at = [
+            yen.host.app
+            yen.host.edge
+          ];
+          settings.routes = [
+            {
+              machine = yen.host.app;
+              port = 3000;
+              pathPrefix = "/api";
+              stripPrefix = true;
+            }
+            {
+              machine = yen.host.app;
+              port = 5000;
+              pathPrefix = "/files";
+            }
+            {
+              machine = yen.host.edge;
+              port = 8080;
+            }
+          ];
+        };
+      };
+
+      yen.aspects.app-secrets = {
+        at = [
+          yen.host.db
+          yen.host.app
+        ];
+        secrets = {
+          db-creds = {
+            file = ./default.nix;
+          };
+        };
+      };
+      yen.aspects.edge-secrets = {
+        at = [
+          yen.host.app
+          yen.host.edge
+        ];
+        secrets = {
+          jwt = {
+            file = ./default.nix;
+          };
+        };
+      };
+
+      yen.assemblies.secrets = yen.kits.agenix {
+        host = {
+          at = yen.kinds.host;
+          settings.hostKeys = [
+            {
+              machine = yen.host.db;
+              publicKey = "ssh-ed25519 db-key";
+            }
+            {
+              machine = yen.host.app;
+              publicKey = "ssh-ed25519 app-key";
+            }
+          ];
+        };
+        vault = {
+          at = yen.root;
+          settings.operators = [ "ssh-ed25519 op-key" ];
+        };
+      };
+
+      yen.aspects.mesh-out = {
+        at = yen.kinds.host;
+        out =
+          { scope, sinks, ... }:
+          {
+            fw.${scope.name} =
+              (t.firewallModule { from = yen.kinds.machine.sinks.firewall; } { inherit sinks; })
+              .networking.firewall;
+            ports.${scope.name} = sinks.ports;
+            services.${scope.name} = sinks.services;
+          };
+      };
+    }
+  );
+
+  appMeshMods = map (m: evalMod (b.head m.imports)) (meshFleet.reduced.nixos."host:app" or [ ]);
+  edgeMeshMods = map (m: evalMod (b.head m.imports)) (meshFleet.reduced.nixos."host:edge" or [ ]);
+  dbMeshMods = map (m: evalMod (b.head m.imports)) (meshFleet.reduced.nixos."host:db" or [ ]);
+
+  caddyExtra =
+    (b.head (b.filter (m: m ? services && m.services ? caddy) edgeMeshMods))
+    .services.caddy.virtualHosts."app.example.org".extraConfig;
+  appServices = b.foldl' (acc: m: acc // (m.systemd.services or { })) { } appMeshMods;
+  appContainers = b.foldl' (
+    acc: m: acc // (m.virtualisation.oci-containers.containers or { })
+  ) { } appMeshMods;
+  appNftTables = b.foldl' (acc: m: acc // (m.networking.nftables.tables or { })) { } appMeshMods;
+
+  portConflictFleet = yen.eval (
+    { yen, ... }:
+    {
+      imports = [
+        std.modules.all
+        std.kits.replicated
+      ];
+      yen.host.app = { };
+      yen.assemblies.a = yen.kits.replicated {
+        worker = {
+          at = yen.host.app;
+          settings = {
+            basePort = 3000;
+            replicas = 2;
+          };
+        };
+      };
+      yen.assemblies.b = yen.kits.replicated {
+        worker = {
+          at = yen.host.app;
+          settings = {
+            basePort = 3001;
+            replicas = 1;
+          };
+        };
+      };
+    }
+  );
+
+  publicPortLeakFleet = yen.eval (
+    { yen, ... }:
+    {
+      imports = [
+        std.modules.all
+        std.kits.hardening
+        std.kits.caddy
+      ];
+      yen.host.app.addr = "10.0.0.2";
+      yen.assemblies.hard = yen.kits.hardening {
+        machine = {
+          at = yen.host.app;
+          settings.denyPublicTcp = true;
+        };
+      };
+      yen.assemblies.web = yen.kits.caddy {
+        edge = {
+          at = yen.host.app;
+          settings = {
+            domain = "x.example.org";
+            openFirewall = true;
+          };
+        };
+      };
+    }
+  );
+
+  missingAgenixKeyFleet = yen.eval (
+    { yen, ... }:
+    {
+      imports = [
+        std.modules.all
+        std.kits.agenix
+      ];
+      yen.host.app = { };
+      yen.aspects.s = {
+        at = yen.host.app;
+        secrets.db.file = ./default.nix;
+      };
+      yen.assemblies.secrets = yen.kits.agenix {
+        host = {
+          at = yen.host.app;
+          settings.requireKey = true;
+        };
+      };
+    }
+  );
+
+  badReplicatedFleet = yen.eval (
+    { yen, ... }:
+    {
+      imports = [
+        std.modules.all
+        std.kits.replicated
+      ];
+      yen.host.app = { };
+      yen.assemblies.bad = yen.kits.replicated {
+        worker = {
+          at = yen.host.app;
+          settings = {
+            basePort = 8000;
+            replicas = -1;
+            mkUnit = { port, ... }: { };
+            mkContainer = { port, ... }: { };
+          };
+        };
+      };
+    }
+  );
+
+  badCaddyBackendFleet = yen.eval (
+    { yen, ... }:
+    {
+      imports = [
+        std.modules.all
+        std.kits.caddy
+      ];
+      yen.host.edge.addr = "10.0.0.1";
+      yen.host.app.addr = "10.0.0.2";
+      yen.assemblies.web = yen.kits.caddy {
+        edge = {
+          at = yen.host.edge;
+          settings.domain = "x.example.org";
+        };
+        backend = {
+          at = yen.host.app;
+          settings.routes = [
+            {
+              machine = yen.host.edge;
+              port = 8080;
+            }
+          ];
+        };
+      };
+    }
+  );
+
+  peerLocalityCheck =
+    (
+      m1: m2:
+      t.peerHost {
+        machine = m1;
+        peer = {
+          scope = m1;
+          exports.host = "prod-app";
+        };
+      } == "127.0.0.1"
+      &&
+        t.peerHost {
+          machine = m1;
+          peer = {
+            scope = m2;
+            exports.host = "prod-db";
+          };
+        } == "prod-db"
+      &&
+        t.peerUpstreams {
+          machine = m1;
+          peers = [
+            {
+              scope = m1;
+              exports = {
+                basePort = 3000;
+                replicas = 2;
+              };
+            }
+            {
+              scope = m2;
+              exports = {
+                host = "prod-app";
+                basePort = 4000;
+                replicas = 2;
+              };
+            }
+          ];
+          expandReplicas = true;
+        } == [
+          "127.0.0.1:3000"
+          "127.0.0.1:3001"
+          "prod-app:4000"
+          "prod-app:4001"
+        ]
+    )
+      meshFleet.inventory.host.app
+      meshFleet.inventory.host.db;
+
+  nftablesLbCheck =
+    (t.nftablesLb {
+      name = "api";
+      basePort = 3000;
+      replicas = 3;
+      interface = "tailscale0";
+    }).networking.nftables.tables.yen_lb_api.content;
+
+  secretHashesCheck = t.secretHashes {
+    files = [
+      ./default.nix
+      ./nonexistent-secret-file.age
+    ];
+  };
+
   assertions = {
     fleetOk = homelabFleet.ok;
     nasHasSshdAndBorgAndPrometheusAndPostgresAndDisko =
@@ -294,6 +718,78 @@ let
           sinks.nixos = [ { a = 1; } ];
         }
       ).nixosConfigurations.nas.system == "x86_64-linux";
+    meshFleetOk = meshFleet.ok;
+    tailscaleTrustedAndUdpCollected =
+      meshFleet.out.fw.app.allowedUDPPorts == [ 41641 ]
+      && meshFleet.out.fw.app.trustedInterfaces == [ "tailscale0" ]
+      && meshFleet.out.fw.app.allowedTCPPorts == [ ]
+      && b.any (
+        m:
+        m ? services
+        && m.services ? tailscale
+        && m.services.tailscale.enable
+        && m.services ? resolved
+        && m.services.resolved.enable
+      ) appMeshMods
+      &&
+        b.sort b.lessThan meshFleet.out.fw.edge.allowedTCPPorts == [
+          80
+          443
+        ];
+    caddyLocalityAndOrder =
+      b.match ".*reverse_proxy http://prod-app:3000.*" caddyExtra != null
+      && b.match ".*reverse_proxy http://127\\.0\\.0\\.1:8080.*" caddyExtra != null
+      && b.match ".*uri strip_prefix /api.*" caddyExtra != null;
+    replicatedSystemdContainerAndNftables =
+      appServices ? api-1
+      && appServices ? api-2
+      && appServices ? api-3
+      && appServices.api-1.serviceConfig.DynamicUser
+      && b.length appServices.api-1.restartTriggers == 1
+      && appContainers ? files-1
+      && appContainers ? files-2
+      && appContainers.files-1.ports == [ "5000:5000" ]
+      && appServices ? "podman-files-1"
+      && appNftTables ? yen_lb_api
+      && appNftTables ? yen_lb_files
+      && appNftTables ? yen_imds_block;
+    agenixTopologyScopedAndPending =
+      meshFleet.out.agenixRecipients."db-creds.age".publicKeys == [
+        "ssh-ed25519 op-key"
+        "ssh-ed25519 app-key"
+        "ssh-ed25519 db-key"
+      ]
+      &&
+        meshFleet.out.agenixRecipients."jwt.age".publicKeys == [
+          "ssh-ed25519 op-key"
+          "ssh-ed25519 app-key"
+        ]
+      && meshFleet.out.agenixPendingHosts == [ "edge" ]
+      && b.any (m: m ? age && m.age.secrets ? db-creds) dbMeshMods
+      && !(b.any (m: m ? age && m.age.secrets ? jwt) dbMeshMods);
+    deployUserScopedSudoWithoutWheel = b.any (
+      m:
+      m ? users
+      && m.users.users ? deploy
+      && !(b.elem "wheel" m.users.users.deploy.extraGroups)
+      && m ? security
+      && b.length m.security.sudo.extraRules == 1
+    ) appMeshMods;
+    portConflictDetected =
+      !portConflictFleet.ok
+      && b.any (e: (e.code or "") == "port-conflict" && (e.port or 0) == 3001) portConflictFleet.errors;
+    hardeningDeniesPublicTcp =
+      !publicPortLeakFleet.ok
+      && b.any (e: b.match ".*denyPublicTcp.*" e.error != null) publicPortLeakFleet.errors;
+    agenixRequireKeyEnforced =
+      !missingAgenixKeyFleet.ok
+      && b.any (e: b.match ".*hostKeys.*" e.error != null) missingAgenixKeyFleet.errors;
+    replicatedRejectsNegativeAndDualMode = !badReplicatedFleet.ok;
+    caddyRejectsMissingBackendRoute = !badCaddyBackendFleet.ok;
+    stdLibLocalityLbAndSecretHashes =
+      peerLocalityCheck
+      && b.match ".*numgen inc mod 3 map.*" nftablesLbCheck != null
+      && b.length secretHashesCheck == 1;
   };
 
   failed = b.filter (k: !assertions.${k}) (b.attrNames assertions);

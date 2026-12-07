@@ -62,6 +62,13 @@ let
       args.inputs.yen-std = std;
       nixpkgs = false;
     };
+    deploy-fleet = {
+      args = {
+        inherit std;
+        inputs.yen-std = std;
+      };
+      nixpkgs = true;
+    };
     non-nixos = {
       args.inputs = { };
       nixpkgs = false;

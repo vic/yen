@@ -18,6 +18,12 @@ let
     borg = ./kits/borg.nix;
     postgres = ./kits/postgres.nix;
     wireguard = ./kits/wireguard.nix;
+    tailscale = ./kits/tailscale.nix;
+    caddy = ./kits/caddy.nix;
+    replicated = ./kits/replicated.nix;
+    agenix = ./kits/agenix.nix;
+    deploy-user = ./kits/deploy-user.nix;
+    hardening = ./kits/hardening.nix;
     monitoring = ./kits/monitoring.nix;
     remote-builders = ./kits/remote-builders.nix;
     disko = ./kits/disko.nix;

@@ -63,7 +63,7 @@ in
       - **Typed `exports` and `peers`**: roles publish facts (`exports`), and peer roles read `peers.<role>.one`, `peers.<role>.maybe`, or `peers.<role>.all`.
       - **Composable `parts`**: higher-level stack kits (`homelab`, `managed-backup`) wire smaller kits together declaratively.
 
-      Next, explore all 9 ready-to-use kits shipped in `std` in [Built-In Kits Catalog](/std/standard-kits/).
+      Next, explore all 17 ready-to-use kits shipped in `std` in [Built-In Kits Catalog](/std/standard-kits/).
     '';
   };
 }

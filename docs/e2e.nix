@@ -151,6 +151,158 @@ let
   workCfg = richRes.out.nixosConfigurations.work.config;
   standaloneHmCfg = richRes.out.homeConfigurations."vic@work".config;
 
+  # 3. Real NixOS e2e for the 6 mesh-deployment kits (`tailscale`, `caddy`, `replicated`, `deploy-user`, `hardening`, `sshd`).
+  meshE2eRes = yen.eval {
+    args = {
+      inputs = {
+        inherit nixpkgs;
+        yen-std = std;
+      };
+    };
+    modules = [
+      std.modules.all
+      std.kits.tailscale
+      std.kits.caddy
+      std.kits.replicated
+      std.kits.deploy-user
+      std.kits.hardening
+      std.kits.sshd
+      (
+        { yen, ... }:
+        {
+          yen.host.node = {
+            system = yen.system.x86_64-linux;
+            addr = "prod-node";
+          };
+
+          yen.assemblies.mesh = yen.kits.tailscale {
+            peer = {
+              at = yen.host.node;
+              settings = {
+                hostPrefix = "prod-";
+                openFirewall = true;
+                trustInterface = true;
+                enableResolved = true;
+              };
+            };
+          };
+
+          yen.assemblies.ssh = yen.kits.sshd {
+            server = {
+              at = yen.host.node;
+              settings.settings = {
+                PasswordAuthentication = false;
+                PermitRootLogin = "no";
+              };
+            };
+          };
+
+          yen.assemblies.deploy = yen.kits.deploy-user {
+            target = {
+              at = yen.host.node;
+              settings.authorizedKeys = [ "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" ];
+            };
+          };
+
+          yen.assemblies.hard = yen.kits.hardening {
+            machine = {
+              at = yen.host.node;
+              settings = {
+                blockImds = true;
+                encryptedSwapOnly = true;
+                kernelNetwork = true;
+                zramSwap = true;
+                denyPublicTcp = false;
+              };
+            };
+          };
+
+          yen.assemblies.api = yen.kits.replicated {
+            worker = {
+              at = yen.host.node;
+              settings = {
+                basePort = 3000;
+                replicas = 2;
+                balanceInterface = "tailscale0";
+                harden = true;
+                mkUnit =
+                  { port, ... }:
+                  {
+                    description = "API on ${toString port}";
+                    wantedBy = [ "multi-user.target" ];
+                    serviceConfig.ExecStart = "/bin/true";
+                  };
+              };
+            };
+          };
+
+          yen.assemblies.oci = yen.kits.replicated {
+            worker = {
+              at = yen.host.node;
+              settings = {
+                basePort = 5000;
+                replicas = 2;
+                containerPort = 5000;
+                containerHostNetwork = false;
+                mkContainer =
+                  { port, ... }:
+                  {
+                    image = "ghcr.io/example/worker:1";
+                    environment.PORT = toString port;
+                  };
+              };
+            };
+          };
+
+          yen.assemblies.edge = yen.kits.caddy {
+            edge = {
+              at = yen.host.node;
+              settings = {
+                domain = "edge.example.org";
+                openFirewall = true;
+              };
+            };
+            backend = {
+              at = yen.host.node;
+              settings.routes = [
+                {
+                  machine = yen.host.node;
+                  port = 3000;
+                  pathPrefix = "/api";
+                  stripPrefix = true;
+                }
+              ];
+            };
+          };
+
+          yen.aspects.node-base = {
+            at = yen.host.node;
+            nixos = {
+              system.stateVersion = "25.05";
+              fileSystems."/" = {
+                device = "/dev/disk/by-label/nixos";
+                fsType = "ext4";
+              };
+              boot.loader.grub.devices = [ "nodev" ];
+              virtualisation.podman.enable = true;
+            };
+          };
+
+          yen.kinds.host.sinks.firewall.into.nixos = std.lib.firewallModule {
+            from = yen.kinds.machine.sinks.firewall;
+          };
+
+          yen.kinds.host.sinks.nixos.into.out = std.lib.nixos {
+            from = yen.kinds.host.sinks.nixos;
+            builder = nixpkgs.lib.nixosSystem;
+          };
+        }
+      )
+    ];
+  };
+
+  meshNodeCfg = meshE2eRes.out.nixosConfigurations.node.config;
+
   # Forces `drvPath` of every NixOS toplevel and Home Manager activation package an eval produced.
   # An empty set fails, so a page that stops producing configurations cannot pass silently.
   drvOk = p: (b.tryEval (b.isString p.drvPath)).value;
@@ -194,6 +346,26 @@ let
       (workCfg.services.openssh.settings.PermitRootLogin or "no") != "yes";
     standalone-hm-evaluated =
       standaloneHmCfg.home.username == "vic" && standaloneHmCfg.programs.git.enable;
+    all-mesh-e2e-nixos-drvpaths = nixosDrvs meshE2eRes;
+    mesh-e2e-ok =
+      meshE2eRes.ok
+      && meshNodeCfg.networking.hostName == "prod-node"
+      && meshNodeCfg.services.tailscale.enable
+      && b.elem "tailscale0" meshNodeCfg.networking.firewall.trustedInterfaces
+      && b.elem 41641 meshNodeCfg.networking.firewall.allowedUDPPorts
+      && b.elem 80 meshNodeCfg.networking.firewall.allowedTCPPorts
+      && b.elem 443 meshNodeCfg.networking.firewall.allowedTCPPorts
+      && meshNodeCfg.services.caddy.enable
+      && meshNodeCfg.networking.nftables.enable
+      && meshNodeCfg.networking.nftables.tables ? yen_lb_api
+      && meshNodeCfg.networking.nftables.tables ? yen_lb_oci
+      && meshNodeCfg.networking.nftables.tables ? yen_imds_block
+      && meshNodeCfg.systemd.services ? api-1
+      && meshNodeCfg.systemd.services ? api-2
+      && meshNodeCfg.virtualisation.oci-containers.containers ? oci-1
+      && meshNodeCfg.virtualisation.oci-containers.containers ? oci-2
+      && meshNodeCfg.users.users.deploy.isNormalUser
+      && meshNodeCfg.zramSwap.enable;
   };
 
   failed = b.filter (k: !assertions.${k}) (b.attrNames assertions);
