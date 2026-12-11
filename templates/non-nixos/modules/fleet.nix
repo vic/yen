@@ -1,4 +1,4 @@
-# Pure non-NixOS configuration: emit typed JSON manifests for services and reverse proxies.
+# Pure non-NixOS configuration: typed service catalog with `types.record` defaults and JSON manifests.
 {
   yen,
   ...
@@ -14,6 +14,12 @@
       inherit (yen.types) port;
       replicas = yen.types.opt yen.types.int 1;
       domain = yen.types.str;
+      # `types.record` automatically fills nested `opt` and `maybe` defaults.
+      http = yen.types.opt (yen.types.record {
+        path = yen.types.opt yen.types.str "/";
+        stripPrefix = yen.types.opt yen.types.bool false;
+        tls = yen.types.opt yen.types.bool true;
+      }) { };
     };
     sinks = {
       routes = {
@@ -25,7 +31,7 @@
           };
       };
       envVars = {
-        reduce = yen.reduce.merge;
+        reduce = yen.reduce.deepMerge;
         into.out =
           { service, envVars, ... }:
           {
@@ -42,6 +48,10 @@
     port = 8080;
     replicas = 3;
     domain = "api.example.org";
+    http = {
+      path = "/v1";
+      stripPrefix = true;
+    };
   };
 
   yen.service.preview = {
@@ -56,6 +66,7 @@
       { service, ... }:
       {
         host = service.domain;
+        inherit (service.http) path stripPrefix tls;
         upstream = "127.0.0.1:${toString service.port}";
       };
     envVars.LOG_FORMAT = "json";
@@ -74,6 +85,7 @@
     { S, R }:
     {
       bad = S;
+      message = "production services must run at least 2 replicas";
       pos = [
         (yen.facts.service.env S yen.env.prod)
         (yen.facts.service.replicas S R)

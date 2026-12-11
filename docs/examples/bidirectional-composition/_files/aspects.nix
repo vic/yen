@@ -40,7 +40,7 @@
       };
   };
 
-  # 4. Standalone `home` is walled (`wall = true`): any `nixos` emission is dropped at the boundary.
+  # 4. Standalone `home` uses `yen.cycle.block`: any `nixos` emission is dropped at the boundary.
   yen.aspects.standalone-profile = {
     at = yen.kinds.home;
     nixos.services.openssh.settings.PermitRootLogin = "yes";

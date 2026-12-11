@@ -33,4 +33,10 @@
         environment.variables.DATABASE_HOST = host.db.addr;
       };
   };
+
+  # Nested aspect namespace (`net.firewall`): immune to sink names like `firewall`.
+  yen.aspects.net.firewall = {
+    at = yen.host.db1;
+    firewall.tcp = [ 5432 ];
+  };
 }

@@ -5,11 +5,6 @@
 }:
 let
   b = builtins;
-
-  # Lift `tree.select` queries to top-level `let` so Yen memoizes them cleanly across hosts.
-  allHosts = {
-    instances = yen.kinds.host;
-  };
 in
 {
   imports = [ std.modules.all ];
@@ -41,14 +36,25 @@ in
     nixos.services.openssh.enable = true;
   };
 
-  # 3. Compare refs with `yen.same`, never raw string equality.
+  # 3. Compare refs with `yen.same`, never raw string equality; query `tree.instances` directly.
   yen.aspects.peers = {
     at = yen.kinds.host;
     cycle =
       { host, tree, ... }:
       {
-        tree = [ allHosts ];
-        out.peers.${host.name} = map (h: h.name) (b.filter (h: !(yen.same h host)) (tree.select allHosts));
+        out.peers.${host.name} = map (h: h.name) (
+          b.filter (h: !(yen.same h host)) (tree.instances yen.kinds.host)
+        );
       };
+  };
+
+  # 4. Nested aspects: group under namespaces (`net.firewall`) or nest child aspects (`aspects.<name>`).
+  yen.aspects.net.firewall = {
+    at = yen.kinds.host.where { env = yen.env.prod; };
+    firewall.tcp = [ 22 ];
+  };
+  yen.aspects.user.aspects.gui = {
+    at = yen.kinds.host.where { env = yen.env.prod; };
+    nixos.boot.kernel.sysctl."kernel.dmesg_restrict" = 1;
   };
 }

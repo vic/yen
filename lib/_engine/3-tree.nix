@@ -6,6 +6,7 @@ let
   h = self._core.helpers;
   t = self._core.types;
   s = self._core.select;
+  g = self._core.graphs;
   d2 = self._engine."2-declare";
 
   # Reserved instance meta keys (allowed alongside declared `fields` & nested child kinds)
@@ -38,7 +39,7 @@ let
             }
           else
             {
-              inherit (resolved) value;
+              value = t.applyDefaults ty resolved.value;
               errors = t.checkWith subtypes from path ty resolved.value;
             }
         )
@@ -131,8 +132,8 @@ let
     if t.isType schemaNode then
       (
         ty:
-        if ty.combine != null then
-          (ty.combine [
+        if ty.combine != null && baseVal != null then
+          ty.combine [
             {
               from = "base";
               aspect = "base";
@@ -145,19 +146,44 @@ let
               origin = "override";
               value = ovVal;
             }
-          ]).value
+          ]
         else
-          ovVal
+          {
+            value = ovVal;
+            errors = [ ];
+          }
       )
         (t.toType schemaNode)
     else if h.isPlainAttrs schemaNode && h.isPlainAttrs baseVal && h.isPlainAttrs ovVal then
-      baseVal
-      // b.mapAttrs (
-        k: v:
-        if baseVal ? ${k} && schemaNode ? ${k} then combineFieldRaw schemaNode.${k} baseVal.${k} v else v
-      ) ovVal
+      b.foldl'
+        (
+          acc: k:
+          if baseVal ? ${k} && schemaNode ? ${k} then
+            (sub: {
+              value = acc.value // {
+                ${k} = sub.value;
+              };
+              errors = acc.errors ++ sub.errors;
+            })
+              (combineFieldRaw schemaNode.${k} baseVal.${k} ovVal.${k})
+          else
+            acc
+            // {
+              value = acc.value // {
+                ${k} = ovVal.${k};
+              };
+            }
+        )
+        {
+          value = baseVal;
+          errors = [ ];
+        }
+        (h.names ovVal)
     else
-      ovVal;
+      {
+        value = ovVal;
+        errors = [ ];
+      };
 
   evalInstance =
     decl: kKey: instName: rawObj:
@@ -213,65 +239,314 @@ let
     )
       decl.kinds.${kKey};
 
+  normProviderSpec =
+    pv:
+    if b.isAttrs pv && pv ? value && !(h.isCallable pv) then
+      {
+        reads = map (r: b.head r.__field.path) (b.filter h.isFieldRef (pv.reads or [ ]));
+        fn = pv.value;
+      }
+    else
+      {
+        reads = [ ];
+        fn = pv;
+      };
+
+  callProvider =
+    arg: fn:
+    if !(h.isCallable fn) then
+      fn
+    else
+      (fa: if fa == { } then fn arg else fn (b.intersectAttrs fa arg)) (h.fnArgs fn);
+
+  isStaticAst =
+    ast:
+    if
+      b.elem ast.__sel [
+        "bool"
+        "kind"
+        "instance"
+        "where"
+        "pred"
+      ]
+    then
+      true
+    else if ast.__sel == "all" || ast.__sel == "any" then
+      b.all isStaticAst ast.items
+    else if ast.__sel == "not" || ast.__sel == "via" then
+      isStaticAst ast.item
+    else
+      false;
+
+  collectProviderRoles =
+    decl:
+    b.concatLists (
+      h.mapAttrsToList (
+        _: asm:
+        b.concatLists (
+          h.mapAttrsToList (
+            _: roleObj:
+            h.optional (
+              (roleObj.provides.fields or { }) != { }
+              && !(s.hasDownward roleObj.at)
+              && isStaticAst (s.toAst roleObj.at)
+              && roleObj.errors == [ ]
+            ) { inherit asm roleObj; }
+          ) asm.roles
+        )
+      ) decl.assemblies
+    );
+
+  applyFieldProviders =
+    decl: tk: instName: rawObj: matchingProviders:
+    (
+      writesByField:
+      (
+        providedFields:
+        (
+          edges:
+          (
+            depG:
+            (
+              selfLoops: cyclicSccs:
+              if selfLoops != [ ] || cyclicSccs != [ ] then
+                (cycleFields: {
+                  raw = rawObj;
+                  errors = [
+                    (h.errWith "${tk}:${instName}"
+                      "cyclic data provider dependency on `${tk}:${instName}`: ${b.concatStringsSep ", " cycleFields}"
+                      {
+                        code = "data-provider-cycle";
+                        kind = tk;
+                        instance = instName;
+                        fields = cycleFields;
+                        fix = "break the dependency cycle across `provides.fields`";
+                      }
+                    )
+                  ];
+                })
+                  (h.uniq (selfLoops ++ b.concatLists cyclicSccs))
+              else
+                (
+                  evalOrder:
+                  b.foldl'
+                    (
+                      acc: fName:
+                      (
+                        writes: fSchema:
+                        (
+                          ty: hasCombine: hasBase:
+                          if !hasBase && b.length writes == 1 then
+                            (
+                              w:
+                              (arg: {
+                                raw = acc.raw // {
+                                  ${fName} = callProvider arg w.fn;
+                                };
+                                inherit (acc) errors;
+                              })
+                                (
+                                  acc.raw
+                                  // {
+                                    inherit (w) settings slots;
+                                    name = instName;
+                                    inst = acc.raw;
+                                  }
+                                )
+                            )
+                              (b.head writes)
+                          else if hasCombine then
+                            (comb: {
+                              raw = acc.raw // {
+                                ${fName} = comb.value;
+                              };
+                              errors = acc.errors ++ comb.errors;
+                            })
+                              (
+                                ty.combine (
+                                  h.optional hasBase {
+                                    from = "instance";
+                                    aspect = "instance";
+                                    origin = "${tk}:${instName}";
+                                    value = acc.raw.${fName};
+                                  }
+                                  ++ map (w: {
+                                    from = w.origin;
+                                    aspect = w.origin;
+                                    inherit (w) origin;
+                                    value = callProvider (
+                                      acc.raw
+                                      // {
+                                        inherit (w) settings slots;
+                                        name = instName;
+                                        inst = acc.raw;
+                                      }
+                                    ) w.fn;
+                                  }) writes
+                                )
+                              )
+                          else
+                            {
+                              inherit (acc) raw;
+                              errors = acc.errors ++ [
+                                (h.errWith "${tk}:${instName}" "conflicting writes to field `${fName}` on `${tk}:${instName}`" {
+                                  code = "two-answers";
+                                  kind = tk;
+                                  instance = instName;
+                                  path = [ fName ];
+                                  fix = "remove duplicate `provides.fields.${fName}` or declare `yen.types.combine` on `${tk}.fields.${fName}`";
+                                })
+                              ];
+                            }
+                        )
+                          (if fSchema != null && t.isType fSchema then t.toType fSchema else null)
+                          (fSchema != null && t.isType fSchema && (t.toType fSchema).combine != null)
+                          (acc.raw ? ${fName})
+                      )
+                        writesByField.${fName}
+                        (decl.kinds.${tk}.fields.${fName} or null)
+                    )
+                    {
+                      raw = rawObj;
+                      errors = [ ];
+                    }
+                    evalOrder
+                )
+                  (b.filter (f: b.elem f providedFields) (h.reverse (g.topo depG)))
+            )
+              (b.filter (f: b.elem f (depG.${f} or [ ])) providedFields)
+              (b.filter (comp: b.length comp > 1) (g.sccs depG))
+          )
+            (h.genAttrs providedFields (_: [ ]) // g.fromEdges edges)
+        )
+          (
+            b.concatMap (
+              fName:
+              map (d: {
+                from = fName;
+                to = d;
+              }) (b.filter (d: b.elem d providedFields) (h.uniq (b.concatMap (w: w.deps) writesByField.${fName})))
+            ) providedFields
+          )
+      )
+        (h.names writesByField)
+    )
+      (
+        b.groupBy (w: w.field) (
+          b.concatMap (
+            pr:
+            map (
+              fName:
+              (
+                np:
+                (fnArgNames: {
+                  field = fName;
+                  origin = "assembly:${pr.asm.name}.${pr.roleObj.name}";
+                  settings = pr.roleObj.settings;
+                  slots = pr.asm.slots or { };
+                  inherit (np) fn;
+                  deps = h.uniq (fnArgNames ++ np.reads);
+                })
+                  (if h.isCallable np.fn then b.attrNames (h.fnArgs np.fn) else [ ])
+              )
+                (normProviderSpec pr.roleObj.provides.fields.${fName})
+            ) (h.names pr.roleObj.provides.fields)
+          ) matchingProviders
+        )
+      );
+
   evalTopInstances =
     decl:
-    b.foldl'
+    (
+      matByKind:
       (
-        acc: tk:
+        rawByKind:
         (
-          node:
-          if node == null then
-            acc
-            // {
-              byKind = acc.byKind // {
-                ${tk} = { };
-              };
-            }
-          else
-            (
-              mat:
+          providerRoles:
+          (
+            staticBase:
+            b.foldl'
               (
-                rawMap:
-                (evaled: {
-                  byKind = acc.byKind // {
-                    ${tk} = evaled;
-                  };
-                  errors = acc.errors ++ mat.errors ++ b.concatLists (h.mapAttrsToList (_: x: x.errors) evaled);
-                })
-                  (
-                    b.mapAttrs (
-                      n: rawVal:
-                      if h.isPlainAttrs rawVal then
-                        evalInstance decl tk n rawVal
-                      else
-                        {
-                          data = { };
-                          use = [ ];
-                          drop = [ ];
-                          set = [ ];
-                          order = null;
-                          nestedRaw = { };
-                          errors = [
-                            (h.errWith "${tk}:${n}" "instance `yen.${tk}.${n}` must be an attrset" {
-                              code = "bad-instance";
-                              fix = "write `yen.${tk}.${n} = { ... };`";
-                            })
-                          ];
-                        }
-                    ) rawMap
-                  )
+                acc: tk:
+                (
+                  rawMap: matErrors:
+                  (evaled: {
+                    byKind = acc.byKind // {
+                      ${tk} = evaled;
+                    };
+                    errors = acc.errors ++ matErrors ++ b.concatLists (h.mapAttrsToList (_: x: x.errors) evaled);
+                  })
+                    (
+                      b.mapAttrs (
+                        n: rawVal:
+                        if h.isPlainAttrs rawVal then
+                          (
+                            candRef:
+                            (
+                              matching:
+                              if matching == [ ] then
+                                evalInstance decl tk n rawVal
+                              else
+                                (
+                                  provRes: (ev: ev // { errors = provRes.errors ++ ev.errors; }) (evalInstance decl tk n provRes.raw)
+                                )
+                                  (applyFieldProviders decl tk n rawVal matching)
+                            )
+                              (b.filter (pr: s.evalStatic staticBase candRef pr.roleObj.at) providerRoles)
+                          )
+                            (d2.mkInstRef decl.kinds.${tk}.path n)
+                        else
+                          {
+                            data = { };
+                            use = [ ];
+                            drop = [ ];
+                            set = [ ];
+                            order = null;
+                            nestedRaw = { };
+                            errors = [
+                              (h.errWith "${tk}:${n}" "instance `yen.${tk}.${n}` must be an attrset" {
+                                code = "bad-instance";
+                                fix = "write `yen.${tk}.${n} = { ... };`";
+                              })
+                            ];
+                          }
+                      ) rawMap
+                    )
+                )
+                  rawByKind.${tk}
+                  matByKind.${tk}.errors
               )
-                (if b.isAttrs mat.value then mat.value else { })
-            )
-              (d2.matNode [ tk ] node)
+              {
+                byKind = { };
+                errors = [ ];
+              }
+              decl.topKindNames
+          )
+            {
+              instData = rawByKind;
+              inherit (decl) subtypes supertypes;
+            }
         )
-          (d2.trieAt [ tk ] decl.trie)
+          (collectProviderRoles decl)
       )
-      {
-        byKind = { };
-        errors = [ ];
-      }
-      decl.topKindNames;
+        (b.mapAttrs (_: m: if b.isAttrs m.value then m.value else { }) matByKind)
+    )
+      (
+        h.genAttrs decl.topKindNames (
+          tk:
+          (
+            node:
+            if node == null then
+              {
+                value = { };
+                errors = [ ];
+              }
+            else
+              d2.matNode [ tk ] node
+          )
+            (d2.trieAt [ tk ] decl.trie)
+        )
+      );
 
   # ── Stage 3b: Scope tree expansion (`spawns` + nested kinds + deterministic ordering) ──
   stripSpawnRaw =
@@ -317,6 +592,31 @@ let
           or [ ]
       );
 
+  combineSpawnedInstance =
+    decl: childKindKey: instName: baseInst: rawEntry:
+    (
+      comb:
+      (
+        ev:
+        ev
+        // {
+          errors = comb.errors ++ ev.errors;
+        }
+      )
+        (
+          evalInstance decl childKindKey instName (
+            comb.value
+            // {
+              use = baseInst.use ++ h.toList (rawEntry.use or [ ]);
+              drop = rawEntry.drop or baseInst.drop;
+              set = baseInst.set ++ h.toList (rawEntry.set or [ ]);
+              order = rawEntry.order or baseInst.order;
+            }
+          )
+        )
+    )
+      (combineFieldRaw decl.kinds.${childKindKey}.fields baseInst.data (stripSpawnRaw rawEntry));
+
   resolveSpawnedRaw =
     decl: topInsts: childKindKey: childName: rawEntry:
     (
@@ -327,43 +627,39 @@ let
           if instBase.errors != [ ] then
             instBase
           else
-            (evalInstance decl childKindKey rawEntry.__inst.name (
-              instBase.data
-              // stripSpawnRaw rawEntry
-              // {
-                use = instBase.use ++ h.toList (rawEntry.use or [ ]);
-                drop = rawEntry.drop or instBase.drop;
-                set = instBase.set ++ h.toList (rawEntry.set or [ ]);
-                order = rawEntry.order or instBase.order;
-              }
-            ))
+            (combineSpawnedInstance decl childKindKey rawEntry.__inst.name instBase rawEntry)
             // {
               inherit (instBase) nestedRaw;
             }
         )
           topInsts.${childKindKey}.${rawEntry.__inst.name}
       else if base != null && h.isPlainAttrs rawEntry then
-        evalInstance decl childKindKey childName (
-          combineFieldRaw decl.kinds.${childKindKey}.fields base.data (stripSpawnRaw rawEntry)
-          // {
-            use = base.use ++ h.toList (rawEntry.use or [ ]);
-            drop = rawEntry.drop or base.drop;
-            set = base.set ++ h.toList (rawEntry.set or [ ]);
-            order = rawEntry.order or base.order;
-          }
-        )
+        combineSpawnedInstance decl childKindKey childName base rawEntry
       else
         evalInstance decl childKindKey childName (stripSpawnRaw rawEntry)
     )
       (topInsts.${childKindKey}.${childName} or null);
 
-  mkScopeView =
-    scope:
+  viewVal =
+    instData: v:
+    if h.isInstRef v then
+      (viewVal instData (instData.${h.renderKind v.__inst.kind}.${v.__inst.name} or { })) // v
+    else if b.isList v then
+      map (viewVal instData) v
+    else if h.isOpaqueLeaf v then
+      v
+    else if h.isPlainAttrs v then
+      b.mapAttrs (_: viewVal instData) v
+    else
+      v;
+
+  mkScopeViewWith =
+    instData: scope:
     h.fix (
       selfView:
       (
         parentView:
-        scope.data
+        (viewVal instData scope.data)
         // {
           inherit (scope)
             __scope
@@ -380,49 +676,182 @@ let
           ref = scope.__instRef;
         }
       )
-        (if scope.parent == null then null else mkScopeView scope.parent)
+        (if scope.parent == null then null else mkScopeViewWith instData scope.parent)
     );
+
+  mkScopeView = mkScopeViewWith { };
+
+  instEntryData =
+    instDataByKind: entry:
+    if h.isInstRef entry then
+      (instDataByKind.${h.renderKind entry.__inst.kind}.${entry.__inst.name} or { })
+      // (stripSpawnRaw entry)
+    else if b.isAttrs entry then
+      entry
+    else
+      { };
 
   evalSpawnMatch =
     staticTreeBase: parentScope: spec:
-    b.foldl'
-      (
-        acc: cn:
-        (
-          sel:
-          if sel == null then
-            acc
-          else if s.hasDownward sel then
-            acc
-            // {
-              errors = acc.errors ++ [
-                (h.errWith parentScope.id
-                  "selector in `spawns` uses a downward axis (`child`/`has`/`sibling`), violating spawn stratification"
-                  {
-                    code = "spawn-stratification";
-                    instance = cn;
-                    fix = "use only data fields and upward axes (`parent`/`under`/`nearest`/`via`) in `spawns` selectors";
-                  }
-                )
-              ];
-            }
-          else if s.evalStatic staticTreeBase parentScope sel then
-            acc
-            // {
-              matched = acc.matched // {
-                ${cn} = spec.instances.${cn};
-              };
-            }
-          else
-            acc
-        )
-          (h.getAt spec.field.__field.path spec.instances.${cn})
-      )
+    if !(h.isFieldRef (spec.field or null)) then
       {
         matched = { };
-        errors = [ ];
+        errors = [
+          (h.errWith parentScope.id "`yen.matching` expects a field ref (`yen.kinds.<k>.fields.<f>`)" {
+            code = "bad-field-ref";
+            fix = "pass `yen.kinds.<kind>.fields.<field>` to `yen.matching`";
+          })
+        ];
       }
-      (h.names spec.instances);
+    else if !(b.isAttrs (spec.instances or null)) then
+      {
+        matched = { };
+        errors = [
+          (h.errWith parentScope.id "`yen.matching` expects an attrset of instances" {
+            code = "bad-spawns";
+            got = b.typeOf (spec.instances or null);
+            fix = "pass `yen.<kind>` or `{ <name> = <instance>; }` to `yen.matching`";
+          })
+        ];
+      }
+    else
+      b.foldl'
+        (
+          acc: cn:
+          (
+            sel:
+            if sel == null then
+              acc
+            else if s.hasDownward sel then
+              acc
+              // {
+                errors = acc.errors ++ [
+                  (h.errWith parentScope.id
+                    "selector in `spawns` uses a downward axis (`child`/`has`/`sibling`), violating spawn stratification"
+                    {
+                      code = "spawn-stratification";
+                      instance = cn;
+                      fix = "use only data fields and upward axes (`parent`/`under`/`nearest`/`via`) in `spawns` selectors";
+                    }
+                  )
+                ];
+              }
+            else if s.evalStatic staticTreeBase parentScope sel then
+              acc
+              // {
+                matched = acc.matched // {
+                  ${cn} = spec.instances.${cn};
+                };
+              }
+            else
+              acc
+          )
+            (h.getAt spec.field.__field.path (instEntryData staticTreeBase.instData spec.instances.${cn}))
+        )
+        {
+          matched = { };
+          errors = [ ];
+        }
+        (h.names spec.instances);
+
+  evalSpawnPoint =
+    staticTreeBase: parentScope: spec:
+    if !(h.isFieldRef (spec.field or null)) then
+      {
+        matched = { };
+        errors = [
+          (h.errWith parentScope.id "`yen.pointing` expects a field ref (`yen.kinds.<k>.fields.<f>`)" {
+            code = "bad-field-ref";
+            fix = "pass `yen.kinds.<kind>.fields.<field>` to `yen.pointing`";
+          })
+        ];
+      }
+    else if !(b.isAttrs (spec.instances or null)) then
+      {
+        matched = { };
+        errors = [
+          (h.errWith parentScope.id "`yen.pointing` expects an attrset of instances" {
+            code = "bad-spawns";
+            got = b.typeOf (spec.instances or null);
+            fix = "pass `yen.<kind>` or `{ <name> = <instance>; }` to `yen.pointing`";
+          })
+        ];
+      }
+    else
+      b.foldl'
+        (
+          acc: cn:
+          (
+            entry:
+            (
+              data:
+              if h.pointsToVal parentScope (h.getAt spec.field.__field.path data) then
+                acc
+                // {
+                  matched = acc.matched // {
+                    ${cn} = entry;
+                  };
+                }
+              else
+                acc
+            )
+              (instEntryData staticTreeBase.instData entry)
+          )
+            spec.instances.${cn}
+        )
+        {
+          matched = { };
+          errors = [ ];
+        }
+        (h.names spec.instances);
+
+  evalSpawnSelector =
+    staticTreeBase: parentScope: decl: topInsts: targetKindKey: spawnFn:
+    if s.hasDownward spawnFn then
+      {
+        matched = { };
+        errors = [
+          (h.errWith parentScope.__scope.id
+            "selector in `spawns` uses a downward axis (`child`/`has`/`sibling`), violating spawn stratification"
+            {
+              code = "spawn-stratification";
+              kind = targetKindKey;
+              fix = "use only data fields and upward axes (`parent`/`under`/`nearest`/`via`) in `spawns` selectors";
+            }
+          )
+        ];
+      }
+    else
+      {
+        matched = b.foldl' (
+          acc: n:
+          (
+            candBase:
+            (
+              candCtx:
+              if s.evalStatic staticTreeBase candCtx spawnFn then
+                acc
+                // {
+                  ${n} = candBase;
+                }
+              else
+                acc
+            )
+              (
+                h.fix (
+                  c:
+                  candBase
+                  // {
+                    parent = parentScope;
+                    rup = [ c ] ++ parentScope.rup;
+                  }
+                )
+              )
+          )
+            (d2.mkInstRef (decl.kinds.${targetKindKey}.path or [ targetKindKey ]) n)
+        ) { } (h.names (topInsts.${targetKindKey} or { }));
+        errors = [ ];
+      };
 
   expandChildren =
     decl: topInsts: staticTreeBase: parentScope:
@@ -517,7 +946,7 @@ let
                           )
                         ];
                       }
-                    else if b.isAttrs spawnFn && spawnFn ? __yenSpawnMatch then
+                    else if b.isAttrs spawnFn && (spawnFn ? __yenSpawnMatch || spawnFn ? __yenSpawnPoint) then
                       (
                         mRes:
                         b.foldl' (
@@ -533,7 +962,29 @@ let
                             )
                         ) (acc // { errors = acc.errors ++ mRes.errors; }) (h.names mRes.matched)
                       )
-                        (evalSpawnMatch staticTreeBase parentScope spawnFn.__yenSpawnMatch)
+                        (
+                          if spawnFn ? __yenSpawnMatch then
+                            evalSpawnMatch staticTreeBase parentScope spawnFn.__yenSpawnMatch
+                          else
+                            evalSpawnPoint staticTreeBase parentScope spawnFn.__yenSpawnPoint
+                        )
+                    else if s.isSelector spawnFn then
+                      (
+                        sRes:
+                        b.foldl' (
+                          a2: cn:
+                          (built: {
+                            items = a2.items ++ [ built ];
+                            inherit (a2) errors;
+                          })
+                            (
+                              buildScope decl topInsts staticTreeBase parentScope targetKindKey cn (
+                                resolveSpawnedEntry decl topInsts targetKindKey cn sRes.matched.${cn}
+                              )
+                            )
+                        ) (acc // { errors = acc.errors ++ sRes.errors; }) (h.names sRes.matched)
+                      )
+                        (evalSpawnSelector staticTreeBase parentScope decl topInsts targetKindKey spawnFn)
                     else
                       (
                         resMap:
@@ -580,7 +1031,7 @@ let
               (h.names kd.spawns)
           )
       )
-        (mkScopeView parentScope)
+        (mkScopeViewWith staticTreeBase.instData parentScope)
     )
       decl.kinds.${parentScope.kindKey};
 
@@ -1013,7 +1464,7 @@ let
                       scopeView = b.listToAttrs (
                         map (sc: {
                           name = sc.id;
-                          value = mkScopeView sc;
+                          value = mkScopeViewWith instData sc;
                         }) allScopes
                       );
                       byInst = byInstMap;
@@ -1067,6 +1518,7 @@ in
   inherit
     buildTree
     mkScopeView
+    mkScopeViewWith
     extractScopeFacts
     ;
 }

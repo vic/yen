@@ -61,7 +61,7 @@ let
       ## `${name}`
 
       ${d.std.kits.${name}}: ${summaryOf name}
-
+      ${if (decl.slots or { }) == { } then "" else "\n**Slots (`.bind`)**: ${fieldCell decl.slots}\n"}
       ${d.table [ "Role" "Count" "Settings" "Exports" ] (
         map (r: roleRow r decl.roles.${r}) (b.attrNames decl.roles)
       )}
@@ -80,7 +80,7 @@ in
     section = yen.section.reference;
     target = "docs/std-kits-reference.md";
     order = 32;
-    summary = "Every kit in `std/kits/` with its roles, settings, defaults, and exports, read from the kit files.";
+    summary = "Every kit in `std/kits/` with its roles, bindable slots, settings, defaults, and exports, read from the kit files.";
     checks = {
       every-kit-has-a-summary = b.all (n: headerOf n != null) kitNames;
       every-kit-has-roles = b.all (n: (kitDecl n).roles or { } != { }) kitNames;
@@ -90,11 +90,17 @@ in
           "monitoring"
           "sshd"
         ];
+      core-kits-expose-bindable-slots = b.all (n: ((kitDecl n).slots or { }) != { }) [
+        "caddy"
+        "postgres"
+        "sshd"
+        "tailscale"
+      ];
     };
     body = ''
       This page lists the ${toString (b.length kitNames)} kits that `std` ships.
-      The roles, settings, and exports come from the kit files, so this page cannot drift from the code.
-      A setting with a default shows it after `=`. Every kit name links to its source file.
+      The roles, bindable `slots`, settings, and exports come from the kit files, so this page cannot drift from the code.
+      A setting with a default shows it after `=`. Every kit name links to its source file, and kits with `slots` can be rebound with `std.kits.<name>.bind { ... }`.
       For a guided tour with a working example, see [Built-In Kits Catalog](/std/standard-kits/).
 
       ${b.concatStringsSep "\n" (map kitSection kitNames)}

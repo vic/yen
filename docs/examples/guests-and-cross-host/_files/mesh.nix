@@ -1,9 +1,6 @@
 { yen, ... }:
 let
   b = builtins;
-  allHosts = {
-    instances = yen.kinds.host;
-  };
 in
 {
   # Guest features look just like normal NixOS aspects.
@@ -23,10 +20,9 @@ in
     cycle =
       { host, tree, ... }:
       {
-        tree = [ allHosts ];
         nixos.networking.wireguard.interfaces.wg0.peers = map (p: {
           endpoint = "${p.addr}:51820";
-        }) (b.filter (h: !(yen.same h host)) (tree.select allHosts));
+        }) (b.filter (h: !(yen.same h host)) (tree.instances yen.kinds.host));
       };
   };
 }

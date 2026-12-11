@@ -98,6 +98,23 @@ let
       hasInfixStep needle hay (b.stringLength needle) (b.stringLength hay) 0;
   words = s: b.filter (x: b.isString x && x != "") (b.split "[[:space:]]+" s);
   isPlainAttrs = x: b.isAttrs x && !isRef x && (x.type or null) != "derivation" && !(x ? __functor);
+  isOpaqueLeaf =
+    v:
+    !b.isAttrs v
+    || isRef v
+    || (v.__yenType or false)
+    || (v ? __sel)
+    || (v.__yenMiddleware or false)
+    || (v.type or null) == "derivation"
+    || (v ? outPath)
+    || (v ? stdenv)
+    || (v ? legacyPackages)
+    || (v ? _type)
+    || (v ? __functor)
+    || (v ? __yenMany)
+    || (v ? __yenLit)
+    || (v ? __yenEmit)
+    || (v ? __yenBind);
   recursiveMerge =
     a: c:
     a
@@ -150,6 +167,7 @@ let
   isKitRoleRef = x: b.isAttrs x && x ? __kitRole;
   isAssemblyRef = x: b.isAttrs x && x ? __assembly;
   isAssemblyRoleRef = x: b.isAttrs x && x ? __assemblyRole;
+  isRelRef = x: b.isAttrs x && x ? __rel;
   isRef =
     x:
     isKindRef x
@@ -162,6 +180,39 @@ let
     || isKitRoleRef x
     || isAssemblyRef x
     || isAssemblyRoleRef x;
+
+  isCallable =
+    x:
+    b.isFunction x
+    || (b.isAttrs x && !(isRef x) && !(isRelRef x) && x ? __functor && isCallable x.__functor);
+
+  fnArgs =
+    x:
+    if b.isFunction x then
+      b.functionArgs x
+    else if isCallable x then
+      if x ? __functionArgs && b.isAttrs x.__functionArgs then
+        x.__functionArgs
+      else if b.isFunction x.__functor && b.functionArgs x.__functor == { } then
+        fnArgs (x.__functor x)
+      else
+        { }
+    else
+      { };
+
+  isForwardSpec =
+    raw:
+    b.isAttrs raw
+    && raw ? emit
+    && isPlainAttrs raw
+    && b.all (
+      k:
+      b.elem k [
+        "at"
+        "emit"
+        "wrap"
+      ]
+    ) (b.attrNames raw);
 
   scopeMatchesInst = sc: ir: sc.__scope.kind == ir.__inst.kind && sc.__scope.name == ir.__inst.name;
 
@@ -259,9 +310,14 @@ let
     else
       sameRefOrScope v parent;
 
-  pointing =
-    fieldRef: instances: parent:
-    filterAttrs (_: inst: pointsToVal parent (getAt fieldRef.__field.path inst)) instances;
+  pointing = fieldRef: instances: {
+    __yenSpawnPoint = {
+      field = fieldRef;
+      inherit instances;
+    };
+    __functor =
+      _: parent: filterAttrs (_: inst: pointsToVal parent (getAt fieldRef.__field.path inst)) instances;
+  };
 
   matching = fieldRef: instances: {
     __yenSpawnMatch = {
@@ -308,6 +364,7 @@ in
     hasInfix
     words
     isPlainAttrs
+    isOpaqueLeaf
     recursiveMerge
     fix
     renderKind
@@ -324,8 +381,12 @@ in
     isAssemblyRef
     isAssemblyRoleRef
     isRef
+    isCallable
+    fnArgs
+    isForwardSpec
     same
     sameRefOrScope
+    pointsToVal
     errWith
     err
     levenshtein

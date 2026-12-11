@@ -41,7 +41,16 @@ let
   };
 
   multiPlatRes = yenPkg.eval {
-    args.inputs.yen-std = std;
+    args.inputs = {
+      yen-std = std;
+      nixpkgs = {
+        lib.nixosSystem = args: { nixosSystem = args; };
+        legacyPackages.x86_64-linux = {
+          system = "x86_64-linux";
+        };
+      };
+      home-manager.lib.homeManagerConfiguration = args: { homeManager = args; };
+    };
     modules = rootDir + "/templates/multi-platform/modules";
   };
 in
@@ -67,9 +76,9 @@ in
         && !(nonNixosRes.out.manifests.preview.env ? STRICT_TLS);
       multi-platform-ok =
         multiPlatRes.ok
-        && b.length multiPlatRes.out.nixosModules.workstation >= 1
-        && b.length multiPlatRes.out.darwinModules.book >= 1
-        && b.length multiPlatRes.out.homeModules."alice@workstation" >= 1;
+        && multiPlatRes.out.nixosConfigurations.workstation.nixosSystem.system == "x86_64-linux"
+        && b.length multiPlatRes.out.homeConfigurations."alice@workstation".homeManager.modules >= 1
+        && b.length multiPlatRes.out.darwinModules.book >= 1;
     };
     body = ''
       Initialize any template directly from GitHub, check it, and switch or inspect its outputs:
@@ -130,7 +139,7 @@ in
 
       ## Inside the `minimal` template
 
-      Here is the complete `minimal` starter so you can see how concise a working NixOS and Home Manager flake stays:
+      Here is the complete `minimal` starter powered by ${d.std.modules.nixos} — notice `flake.nix` is a single `yen.mkFlake` line and `modules/fleet.nix` handles NixOS and embedded Home Manager together:
 
       ${d.file (rootDir + "/templates/minimal/flake.nix") "flake.nix"}
 

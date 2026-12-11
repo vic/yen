@@ -7,8 +7,6 @@ let
   instanceNameOf =
     svcName: replicas: i:
     if replicas == 1 then svcName else "${svcName}-${toString (i + 1)}";
-  callWith =
-    fn: ctx: (fa: if fa == { } then fn ctx else fn (b.intersectAttrs fa ctx)) (b.functionArgs fn);
   hasPrefix =
     pre: s: b.stringLength s >= b.stringLength pre && b.substring 0 (b.stringLength pre) s == pre;
   lbTable =
@@ -237,7 +235,7 @@ in
                                   (userContainer.extraOptions or [ ])
                               )
                                 (
-                                  callWith settings.mkContainer {
+                                  yen.reduce.evalWith {
                                     index = i + 1;
                                     name = unitName;
                                     inherit
@@ -248,7 +246,7 @@ in
                                       machine
                                       settings
                                       ;
-                                  }
+                                  } settings.mkContainer
                                 )
                             )
                               (settings.basePort + i)
@@ -296,7 +294,7 @@ in
                                 };
                             })
                               (
-                                callWith settings.mkUnit {
+                                yen.reduce.evalWith {
                                   index = i + 1;
                                   name = unitName;
                                   inherit
@@ -307,7 +305,7 @@ in
                                     machine
                                     settings
                                     ;
-                                }
+                                } settings.mkUnit
                               )
                           )
                             (settings.basePort + i)

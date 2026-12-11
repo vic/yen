@@ -49,6 +49,19 @@ in
       diamond-module-deduplicated = res.out.nixos.web.networking.search == [ "corp.internal" ];
       raw-overlay-preserved = res.out.overlayCount.web == 1;
       key-conflict-caught = !clash.ok && b.any (e: e.code == "key-conflict") clash.errors;
+      deep-merge-merged-attrs-and-lists =
+        res.out.deepConfig.web.tls == {
+          minVersion = "1.3";
+          alpn = [ "h2" ];
+        }
+        &&
+          res.out.deepConfig.web.corsOrigins == [
+            "https://app.example.org"
+            "https://metrics.example.org"
+          ];
+      contextual-into-filtered-workstations = !(res.out.deepConfig ? laptop);
+      eval-with-applied-callable = res.out.banner.web == "Welcome to web";
+      parent-read-and-forwarded-upward = res.out.endpoints.web."alice-on-web".port == 7070;
     };
     body = ''
       Every output bucket in Yen — called a **sink** — declares an explicit combine rule (`reduce`).
@@ -99,6 +112,16 @@ in
             "Structured JSON/YAML outputs"
           ]
           [
+            "`yen.reduce.deepMerge`"
+            "Recursively merges attrsets and concatenates lists (rightmost scalar wins)"
+            "Layered structured configs with list appending"
+          ]
+          [
+            "`yen.reduce.evalWith args val`"
+            "Applies or partially applies callable values with `args`; returns non-callables verbatim"
+            "Evaluating `raw = true` callbacks inside `into`"
+          ]
+          [
             "`yen.reduce.set` / `yen.reduce.list` / `yen.reduce.flat`"
             "Deduplicated list, ordered list, or concatenated lists"
             "Firewall ports, `unfree` names, paths"
@@ -116,10 +139,11 @@ in
         ]
       }
 
-      ## Forwarding sinks (`into` and `intoParent`)
+      ## Forwarding sinks (`into`, `intoParent`, contextual `{ at; emit; wrap?; }`, and `parent`)
 
       - **`into.<target>`**: turns a reduced sink into another sink on the same machine or on `root` (`out`). For example, ${d.std.modules.machines} forwards ${d.std.sinks.machine.os} into both ${d.std.sinks.machine.nixos} and ${d.std.sinks.machine.darwin}.
-      - **`intoParent.<target>`**: forwards a child's sink up to its parent host (for example, embedding a user's ${d.std.sinks.user.hm} sink into the host's `home-manager.users.<name>`).
+      - **Contextual `{ at; emit; wrap?; }`**: guard an `into` or `intoParent` rule with an `at` selector (and optional `wrap` middleware) so forwarding only runs on matching scopes — above, `deepConfig.into.out` forwards only for `workstation = false` hosts.
+      - **`intoParent.<target>` & `parent` in `sources`**: forwards a child's sink up to its parent scope (like embedding a user's ${d.std.sinks.user.hm} sink into `home-manager.users.<name>`), while child aspects and `intoParent` handlers can read `parent` directly from `sources`.
       - **`yen.many [ a b ]`**: emit multiple items from one aspect; **`yen.lit fn`**: emit a raw function without Yen pre-filling its arguments.
 
       Next, see how users request host services upward while standalone homes stay isolated in [Host ↔ User Wiring & Walled Homes](/behavior/bidirectional-composition/).

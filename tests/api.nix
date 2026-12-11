@@ -152,6 +152,37 @@ let
           # a fleet without invariants still answers check questions
           why = result.check.why (yen.relations.reaches yen.host.small yen.host.mid) != [ ];
           whyNot = result.check.whyNot (yen.relations.reaches yen.host.mid yen.host.small) != [ ];
+          deepMerge =
+            (yen.reduce.deepMerge [
+              {
+                from = "a";
+                aspect = "a";
+                origin = "a";
+                value = {
+                  xs = [ 1 ];
+                  k = 1;
+                };
+              }
+              {
+                from = "b";
+                aspect = "b";
+                origin = "b";
+                value = {
+                  xs = [ 2 ];
+                  k = 2;
+                };
+              }
+            ]).value;
+          evalWith = yen.reduce.evalWith { x = 10; } (
+            {
+              x,
+              y ? 5,
+            }:
+            x + y
+          );
+          recordWithDefaults = yen.types.recordWithDefaults (yen.types.record {
+            port = yen.types.opt yen.types.port 80;
+          }) { };
         })
           (
             yen.datalog.solveProgram
@@ -191,9 +222,34 @@ let
                 (yen.relations.size yen.host.mid 4)
               ]
           );
+
+      yen.queries.hostInfo = {
+        params = {
+          host = yen.kinds.host;
+          port = yen.types.opt yen.types.port 8080;
+        };
+        answer =
+          {
+            host,
+            port,
+            ...
+          }:
+          {
+            ok = true;
+            inherit (host) name;
+            isRef = yen.isRef host;
+            inherit port;
+          };
+      };
     }
   );
   q = fleet.ask.api { };
+  qCoerced = fleet.ask.hostInfo { host = "big"; };
+  qBadInst = fleet.ask.hostInfo { host = "bgi"; };
+  qBadParam = fleet.ask.hostInfo {
+    host = "big";
+    prot = 80;
+  };
   activeOn =
     aKey:
     b.sort b.lessThan (b.filter (s: fleet.active.${aKey}.${s}) (b.attrNames fleet.active.${aKey}));
@@ -206,8 +262,8 @@ let
       yen.kinds.host = {
         sinks.ports.reduce = yen.reduce.list;
         wall = true;
-        passUp = [ "ports" ];
         intercept = [
+          (yen.cycle.wall [ "ports" ])
           (yen.cycle.redirect "ports" yen.kinds.host.sinks.ports (_: v: v))
           42
         ];
@@ -350,6 +406,7 @@ in
     && hasCode badFleet "not-a-sink-ref"
     && hasCode badFleet "not-middleware"
     && hasCode badFleet "name-collision"
+    && hasCode badFleet "unknown-key"
   );
   wrong-argument-codes = eq (b.filter (c: c == "not-a-sink-ref" || c == "not-middleware") badCodes) [
     "not-a-sink-ref"
@@ -357,4 +414,34 @@ in
     "not-a-sink-ref"
     "not-middleware"
   ];
+  new-api-symbols-work =
+    eq
+      {
+        inherit (q) deepMerge evalWith recordWithDefaults;
+      }
+      {
+        deepMerge = {
+          xs = [
+            1
+            2
+          ];
+          k = 2;
+        };
+        evalWith = 15;
+        recordWithDefaults = {
+          port = 80;
+        };
+      };
+  query-params-coercion-and-validation = yes (
+    qCoerced == {
+      ok = true;
+      name = "big";
+      isRef = true;
+      port = 8080;
+    }
+    && !qBadInst.ok
+    && b.any (e: e.code == "unknown-instance" && b.elem "big" e.near) qBadInst.errors
+    && !qBadParam.ok
+    && b.any (e: e.code == "unknown-field" && b.elem "port" e.near) qBadParam.errors
+  );
 }

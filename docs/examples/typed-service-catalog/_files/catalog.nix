@@ -23,7 +23,7 @@ in
       };
       startCommand = yen.types.functionTo yen.types.str;
       overlay = yen.types.maybe yen.types.rawFunction;
-      vendorData = yen.types.opt yen.types.any null;
+      vendorData = yen.types.maybe yen.types.any;
     };
     # Each service gets its members. A member's `roles` here add to the roles it has everywhere.
     spawns.member = _: { ana.roles = [ "on-call" ]; };
@@ -63,10 +63,8 @@ in
       {
         inherit (service) version cpu env;
         command = service.startCommand service.name;
-        # `record` checks fields but fills no defaults: read optional ones with `or`.
-        probe = "${service.healthcheck.path} every ${
-          toString (service.healthcheck.intervalSeconds or 10)
-        }s";
+        # `record` checks fields and fills `opt`/`maybe` defaults automatically.
+        probe = "${service.healthcheck.path} every ${toString service.healthcheck.intervalSeconds}s";
         config = baseNameOf service.configFile;
         hasOverlay = service.overlay != null;
       };

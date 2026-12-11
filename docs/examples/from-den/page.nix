@@ -71,7 +71,7 @@ in
           ]
           [
             "Standalone home isolation"
-            "`wall = true` + `passUp` on `yen.kinds.home` (built into `std`)"
+            "`yen.cycle.block [ ... ]` on `yen.kinds.home.intercept` (built into `std`)"
           ]
           [
             "`import-tree`"

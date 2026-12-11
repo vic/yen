@@ -18,6 +18,17 @@
   yen.aspects.debug-port = {
     at = yen.kinds.host.where { debug = true; };
     firewall.tcp = [ 9229 ];
+    # Inline aspect invariant with custom `message`: travels right alongside the feature!
+    invariant =
+      { H }:
+      {
+        bad = H;
+        message = "debug-port must never run on production hosts";
+        pos = [
+          (yen.facts.has yen.aspects.debug-port H)
+          (yen.facts.host.env H yen.env.prod)
+        ];
+      };
   };
 
   # Rule 1: Production hosts may never enable debug mode.
@@ -25,6 +36,7 @@
     { H }:
     {
       bad = H;
+      message = "production hosts cannot enable debug mode";
       pos = [
         (yen.facts.host.env H yen.env.prod)
         (yen.facts.host.debug H true)

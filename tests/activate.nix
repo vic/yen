@@ -264,6 +264,206 @@ let
       };
     }
   );
+
+  # Multi-file nested settings merge + self.set (rank 150) vs aspect.set (rank 100)
+  # + `ty.combine` on settings + `isAspectLeaf` typo catch!
+  settingsEnhancements = yen.eval [
+    ({ yen, ... }: {
+      yen.kinds.root = {
+        spawns.host = _: yen.host;
+        set = [ (yen.aspects.svc { tags = [ "root" ]; }) ];
+      };
+      yen.kinds.host.sinks.outCfg = {
+        reduce = yen.reduce.merge;
+        into.out = { host, outCfg, ... }: { ${host.name} = outCfg; };
+      };
+      yen.host.h1 = {
+        set = [
+          (yen.aspects.svc {
+            net.port = 8443;
+            tags = [ "host-set" ];
+          })
+        ];
+        use = [ (yen.aspects.svc { tags = [ "host-use" ]; }) ];
+      };
+      yen.aspects.svc = {
+        at = yen.kinds.host;
+        settings = {
+          net.port = yen.types.opt yen.types.port 80;
+          tags = yen.types.combine yen.reduce.flat (yen.types.opt (yen.types.listOf yen.types.str) [ ]);
+        };
+        outCfg = { settings, ... }: settings;
+      };
+      yen.aspects.aspSet = {
+        at = yen.kinds.host;
+        set = [ (yen.aspects.svc { net.port = 9000; }) ];
+      };
+    })
+    ({ yen, ... }: {
+      yen.aspects.svc.settings.net.host = yen.types.opt yen.types.str "0.0.0.0";
+    })
+  ];
+
+  settingsCombineClash = yen.eval (
+    { yen, ... }:
+    {
+      yen.kinds.root = {
+        spawns.host = _: yen.host;
+        set = [ (yen.aspects.svc { meta.k = 1; }) ];
+      };
+      yen.kinds.host = { };
+      yen.host.h1 = {
+        use = [ (yen.aspects.svc { meta.k = 2; }) ];
+      };
+      yen.aspects.svc = {
+        at = yen.kinds.host;
+        settings.meta = yen.types.combine yen.reduce.merge (
+          yen.types.opt (yen.types.attrsOf yen.types.int) { }
+        );
+      };
+    }
+  );
+
+  aspectTypoNested = yen.eval (
+    { yen, ... }:
+    {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.host.sinks.ports.reduce = yen.reduce.list;
+      yen.host.h1 = { };
+      yen.aspects.tag = { };
+      yen.aspects.bad.portss.enable = true;
+    }
+  );
+
+  aspectTypoScalar = yen.eval (
+    { yen, ... }:
+    {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.host.sinks.ports.reduce = yen.reduce.list;
+      yen.host.h1 = { };
+      yen.aspects.foo.portss = 80;
+    }
+  );
+
+  # Full First-Class Nested Aspects (Style A + Style B + sink/meta collision immunity + cross-file merge)
+  nestedAspectsFleet = yen.eval [
+    (
+      { yen, ... }:
+      {
+        yen.kinds.root.spawns.host = _: yen.host;
+        yen.kinds.host = {
+          fields.tier = yen.types.opt yen.types.str "prod";
+          sinks = {
+            tags = {
+              reduce = yen.reduce.list;
+              into.out = { host, tags, ... }: { tags.${host.name} = tags; };
+            };
+            firewall = {
+              reduce = yen.reduce.list;
+              into.out = { host, firewall, ... }: { firewall.${host.name} = firewall; };
+            };
+          };
+        };
+        yen.host.web = {
+          tier = "prod";
+          use = [
+            yen.aspects.opt-in-fw
+            (yen.aspects.ai.claude { model = "sonnet"; })
+          ];
+        };
+        yen.host.db.tier = "staging";
+
+        # Style A: active aspect `ai` with child `aspects.claude`, PLUS selector method `.where` on both!
+        yen.aspects.ai = {
+          at = yen.kinds.host.where { tier = "prod"; };
+          tags = "ai";
+          aspects.claude = {
+            settings.model = yen.types.opt yen.types.str "opus";
+            tags = { settings, ... }: "claude:${settings.model}";
+          };
+        };
+        # Selector `.where` on `ai` and `facts.has` on `ai.claude`!
+        yen.aspects.ai-parent-sel = {
+          at = yen.aspects.ai.where { tier = "prod"; };
+          tags = "ai-sel";
+        };
+        yen.invariants.claude-only-on-prod =
+          { H, T }:
+          {
+            bad = H;
+            pos = [
+              (yen.facts.has yen.aspects.ai.claude H)
+              (yen.facts.host.tier H T)
+            ];
+            when = [ (T.neq "prod") ];
+          };
+
+        # Opt-in aspect emitting directly to `firewall` sink (without `at`) still works!
+        yen.aspects.opt-in-fw = {
+          firewall.udp = [ 53 ];
+        };
+
+        # Style B: namespace `net` with sub-aspect `firewall` (same name as sink!) and `set` (same name as meta!)
+        yen.aspects.net.firewall = {
+          at = yen.host.web;
+          firewall.tcp = [ 80 ];
+        };
+        yen.aspects.net.set = {
+          at = yen.host.web;
+          tags = "net-set";
+        };
+        yen.aspects.has-net-fw = {
+          at = yen.aspects.net.firewall.where { tier = "prod"; };
+          tags = "net-fw-ref";
+        };
+
+        # Cross-file Style A (`user.aspects.gui`) + Style B (`user.gui`)!
+        yen.aspects.user = {
+          at = yen.host.web;
+          tags = "user";
+          aspects.gui = {
+            at = yen.host.web;
+            tags = "user-gui-a";
+          };
+        };
+      }
+    )
+    (
+      { yen, ... }:
+      {
+        yen.aspects.user.gui = {
+          tags = "user-gui-b";
+        };
+      }
+    )
+  ];
+
+  nestedAspectReservedStyleA = yen.eval (
+    { yen, ... }:
+    {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.host = { };
+      yen.host.h1 = { };
+      yen.aspects.ai = {
+        at = yen.kinds.host;
+        aspects.where = {
+          at = yen.kinds.host;
+        };
+      };
+    }
+  );
+
+  nestedAspectReservedStyleB = yen.eval (
+    { yen, ... }:
+    {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.host = { };
+      yen.host.h1 = { };
+      yen.aspects.net.path = {
+        at = yen.kinds.host;
+      };
+    }
+  );
 in
 {
   fleet-ok = yes fleet.ok;
@@ -309,5 +509,49 @@ in
         "extra"
       ]
     && stratifiedNot.out.tags.b == [ "fallback" ]
+  );
+  nested-settings-merge-and-self-set-rank-and-combine = yes (
+    settingsEnhancements.ok
+    &&
+      settingsEnhancements.out.h1 == {
+        net = {
+          port = 8443;
+          host = "0.0.0.0";
+        };
+        tags = [
+          "root"
+          "host-set"
+          "host-use"
+        ];
+      }
+  );
+  settings-combine-error-reported = yes (
+    !settingsCombineClash.ok && hasCode settingsCombineClash "merge-conflict"
+  );
+  aspect-leaf-typo-caught = yes (
+    !aspectTypoNested.ok
+    && hasCode aspectTypoNested "unknown-sink"
+    && !aspectTypoScalar.ok
+    && hasCode aspectTypoScalar "unknown-sink"
+  );
+  nested-aspects-style-a-and-b-and-cross-file = yes (
+    nestedAspectsFleet.ok
+    && b.elem "ai" nestedAspectsFleet.out.tags.web
+    && b.elem "claude:sonnet" nestedAspectsFleet.out.tags.web
+    && b.elem "ai-sel" nestedAspectsFleet.out.tags.web
+    && b.elem "net-set" nestedAspectsFleet.out.tags.web
+    && b.elem "net-fw-ref" nestedAspectsFleet.out.tags.web
+    && b.elem "user" nestedAspectsFleet.out.tags.web
+    && b.elem "user-gui-a" nestedAspectsFleet.out.tags.web
+    && b.elem "user-gui-b" nestedAspectsFleet.out.tags.web
+    && b.elem { tcp = [ 80 ]; } nestedAspectsFleet.out.firewall.web
+    && b.elem { udp = [ 53 ]; } nestedAspectsFleet.out.firewall.web
+    && !(nestedAspectsFleet.out.tags ? db)
+  );
+  nested-aspect-reserved-subname-caught = yes (
+    !nestedAspectReservedStyleA.ok
+    && hasCode nestedAspectReservedStyleA "name-collision"
+    && !nestedAspectReservedStyleB.ok
+    && hasCode nestedAspectReservedStyleB "name-collision"
   );
 }

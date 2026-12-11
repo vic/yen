@@ -61,14 +61,15 @@ in
 
       ## 1. NixOS, macOS, and standalone Home Manager (${d.std.modules.all})
 
-      ${d.std.modules.machines} gives you `host` (Linux), `mac` (macOS), `guest` (MicroVM/container), `user`, and walled standalone `home`.
+      ${d.std.modules.machines} gives you `host` (Linux), `mac` (macOS), `guest` (MicroVM/container), `user`, and standalone `home` (isolated via `home.intercept` with `yen.cycle.block` so OS sinks never leak upward).
       Shared settings emitted to `os` forward automatically to both `nixos` and `darwin`:
 
       ${d.file ./_files/machines.nix "modules/machines.nix"}
 
       ${d.output "nix eval .#nixos + .#darwin + .#home" res.out}
 
-      Wire those sinks to real flake outputs with ${d.std.lib.nixos}, ${d.std.lib.darwin}, and ${d.std.lib.homeManager}, then activate with standard commands:
+      For batteries-included NixOS, Home Manager, and Darwin flake outputs (`nixosConfigurations`, `homeConfigurations`, `darwinConfigurations`) plus automatic `firewall`, `persist`, `caches`, `unfree`, `insecure`, and `overlays` bridging, import ${d.std.modules.nixos}.
+      Or wire sinks explicitly with ${d.std.lib.nixos}, ${d.std.lib.darwin}, and ${d.std.lib.homeManager}, then activate with standard commands:
 
       ${d.sh ''
         sudo nixos-rebuild switch --flake .#workstation

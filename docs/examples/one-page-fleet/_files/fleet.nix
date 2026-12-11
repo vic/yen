@@ -4,7 +4,7 @@
   ...
 }:
 {
-  imports = [ std.modules.all ];
+  imports = [ std.modules.nixos ];
 
   # Checked environment refs (zero string typos).
   yen.kinds.env = { };

@@ -1,4 +1,4 @@
-# Behavior: Bidirectional host <-> user wiring and `wall = true` isolation for standalone Home Manager.
+# Behavior: Bidirectional host <-> user wiring and `yen.cycle.block` / `yen.cycle.wall` boundaries for standalone Home Manager.
 {
   yen,
   yenPkg,
@@ -19,15 +19,15 @@ let
 in
 {
   yen.page.bidirectional-composition = {
-    title = "Host ↔ User Wiring & Walled Homes";
+    title = "Host ↔ User Wiring & Boundary Isolation";
     section = yen.section.behavior;
     target = "docs/bidirectional-composition.md";
     order = 30;
-    summary = "Let embedded users request NixOS services upward and read host state downward, while keeping standalone Home Manager walled off.";
+    summary = "Let embedded users request NixOS services upward and read host state downward, while isolating standalone Home Manager with `yen.cycle.block` and `yen.cycle.wall`.";
     checks = {
       eval-ok = res.ok;
       embedded-user-enabled-docker = res.out.nixos.laptop.virtualisation.docker.enable;
-      wall-blocked-standalone-os-leak = !(res.out.nixos.laptop ? services);
+      block-stopped-standalone-os-leak = !(res.out.nixos.laptop ? services);
       embedded-user-got-alias-and-osconfig =
         res.out.hm.laptop.alice.programs.zsh.shellAliases.d == "docker"
         && res.out.hm.laptop.alice.home.sessionVariables.HOST_NAME == "laptop";
@@ -49,7 +49,7 @@ in
       1. `publish-host-info` exposes host facts via `osConfig` so any child user or standalone home can read them.
       2. `user-docker` lives on `yen.user.alice`, yet enables `virtualisation.docker` upward on `laptop` and sets Alice's `d` alias in Home Manager together.
       3. `shell-env` runs on both embedded `user` and standalone `home` (`alice@laptop`), reading `osConfig.hostName` downward in both places.
-      4. `standalone-profile` tries to emit `PermitRootLogin = "yes"` onto ${d.std.sinks.machine.nixos}. Because ${d.std.modules.machines} sets `wall = true` on `home`, Yen blocks that OS leak cleanly at the boundary.
+      4. `standalone-profile` tries to emit `PermitRootLogin = "yes"` onto ${d.std.sinks.machine.nixos}. Because ${d.std.modules.machines} attaches `yen.cycle.block` to `home.intercept`, Yen stops that OS leak cleanly at the boundary while still letting root sinks (`out`, `unfree`) stay open-world.
 
       ${d.file ./_files/aspects.nix "modules/aspects.nix"}
 
@@ -57,16 +57,26 @@ in
 
       ${d.output "nix eval .#nixos + .#hm + .#home" res.out}
 
-      ## How walls work (`wall = true` + `passUp`)
+      ## Kind boundaries: `yen.cycle.block` vs `yen.cycle.wall`
 
-      When you define a custom kind that should never modify its parent host, set `wall = true` and list the only sinks allowed past the wall in `passUp`:
+      Attach a boundary interceptor directly on `yen.kinds.<k>.intercept` using checked `SinkRef`s:
+      - **`yen.cycle.block [ sinkRefs ]`** (blocklist): stops listed sinks (and any sub-kind inheriting them, e.g. `machine.sinks.os`) from leaking upward while keeping root sinks (`out`, `unfree`) open-world. Used by ${d.std.modules.machines} on `yen.kinds.home`.
+      - **`yen.cycle.wall [ sinkRefs ]`** (closed allowlist sandbox): blocks every upward sink *except* the explicitly allowed `SinkRef`s.
 
       ${d.nix ''
-        yen.kinds.home = {
-          extends = yen.kinds.place;
-          wall = true;
-          passUp = [ yen.kinds.root.sinks.out ];
-        };
+        # Open-world blocklist (used by std on `home`): blocks OS sinks, allows `out` and custom root sinks
+        yen.kinds.home.intercept = [
+          (yen.cycle.block [
+            yen.kinds.machine.sinks.os
+            yen.kinds.machine.sinks.nixos
+            yen.kinds.machine.sinks.darwin
+          ])
+        ];
+
+        # Closed allowlist sandbox: only `out` may cross upward
+        yen.kinds.sandbox.intercept = [
+          (yen.cycle.wall [ yen.kinds.root.sinks.out ])
+        ];
       ''}
 
       Next, see how shared sinks let you declare capabilities once and target multiple tools with zero coupling in [Write Once, Target Multiple Tools](/behavior/shared-sinks/).

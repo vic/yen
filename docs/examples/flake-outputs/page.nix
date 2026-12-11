@@ -78,7 +78,8 @@ in
     };
     body = ''
       A flake exposes more than NixOS machines: phones, dev shells, formatters.
-      In Yen each of them is a sink, and one ${d.std.lib.mkSystem}-style call turns the sink into the flake output.
+      For standard NixOS, Darwin, and Home Manager fleets, importing ${d.std.modules.nixos} in your modules directory wires `nixosConfigurations`, `homeConfigurations`, `darwinConfigurations`, and `yen.helpers.pkgsFor` automatically.
+      For custom targets or explicit wiring, each output is a sink, and one ${d.std.lib.mkSystem}-style call turns the sink into the flake output.
       The builder function always comes from your inputs, so `std` pins no nixpkgs, nix-on-droid, or devenv version.
 
       ${d.file ./_files/outputs.nix "modules/outputs.nix"}

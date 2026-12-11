@@ -42,7 +42,7 @@ let
     inherit (t) sink;
     #: yen.types.aspect :: Type -- a declared aspect reference
     inherit (t) aspect;
-    #: yen.types.kit :: Type -- a declared kit reference
+    #: yen.types.kit :: Type -- a declared kit reference (call with `.bind { ... }` to bind typed `slots`)
     inherit (t) kit;
     #: yen.types.role :: Type -- a kit role or assembly role reference
     inherit (t) role;
@@ -60,6 +60,8 @@ let
     inherit (t) attrsOf;
     #: yen.types.record :: Attrs -> Type -- typed record: checks each field and redacts secrets, also inside listOf/attrsOf; fills no defaults
     inherit (t) record;
+    #: yen.types.recordWithDefaults :: Type -> a -> a -- recursively fill opt and maybe defaults inside record, listOf, and attrsOf schemas
+    inherit (t) recordWithDefaults;
     #: yen.types.derive :: Type -> (inst -> a) -> Type -- field with derived default from instance
     inherit (t) derive;
     #: yen.types.combine :: Reducer -> Type -> Type -- field override combine strategy for per-parent overrides
@@ -87,6 +89,8 @@ let
     inherit (r) last;
     #: yen.reduce.merge :: [ Element ] -> { value; errors; } -- deep merge attrsets; error on leaf conflict
     inherit (r) merge;
+    #: yen.reduce.deepMerge :: [ Element ] -> { value; errors; } -- recursively merge attrsets and concatenate lists; rightmost scalar wins
+    inherit (r) deepMerge;
     #: yen.reduce.keyed :: (a -> str) -> [ Element ] -> { value; errors; } -- merge keyed entries; error on key clash
     inherit (r) keyed;
     #: yen.reduce.layers :: [ Element ] -> { value; errors; } -- ranked `{ rank; set; }` merge; error on equal-rank conflict
@@ -95,6 +99,8 @@ let
     inherit (r) elements;
     #: yen.reduce.modules :: [ Element ] -> { value; errors; } -- wrap each module with deterministic provenance `key` for diamond-safe evalModules
     inherit (r) modules;
+    #: yen.reduce.evalWith :: Attrs -> Value -> Value -- apply or partially apply callable values with extraArgs; return non-callables verbatim
+    inherit (r) evalWith;
   };
 
   atPublic = {
@@ -177,6 +183,8 @@ let
     inherit (c) filterSink;
     #: yen.cycle.wall :: [ SinkRef ] -> Middleware -- kind-boundary interceptor allowing only listed sinks upward
     inherit (c) wall;
+    #: yen.cycle.block :: [ SinkRef ] -> Middleware -- kind-boundary interceptor blocking listed sinks from crossing upward
+    inherit (c) block;
     #: yen.cycle.onBoundary :: (ctx -> elem -> elem | null) -> Middleware -- custom upward sink boundary interceptor
     inherit (c) onBoundary;
   };

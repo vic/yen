@@ -19,7 +19,7 @@ in
         [
           [
             "**Kind**"
-            "A typed record schema (`yen.kinds.host`, `yen.kinds.service`) declaring fields, sinks, and children. ${d.std.modules.all} already defines `host`, `mac`, `guest`, `user`, and `home`. See [Typed Inventory & Ref Enums](/model/kinds-and-extends/)."
+            "A typed record schema (`yen.kinds.host`, `yen.kinds.service`) declaring fields, sinks, and children. ${d.std.modules.all} defines `host`, `mac`, `guest`, `user`, and `home`, and ${d.std.modules.nixos} adds batteries-included NixOS/HM/Darwin flake wiring. See [Typed Inventory & Ref Enums](/model/kinds-and-extends/)."
           ]
           [
             "**Data kind (ref enum)**"
@@ -47,7 +47,7 @@ in
           ]
           [
             "**Aspect**"
-            "A self-contained feature module (`yen.aspects.<name>`) that declares where it applies (`at = ...`) and emits into sinks. An aspect without `at` is opt-in via `use`. See [Targeting Features Without `mkIf`](/behavior/aspects-and-selectors/)."
+            "A self-contained feature module (`yen.aspects.<name>`, or nested `yen.aspects.net.firewall` / `yen.aspects.user.aspects.gui`) that declares where it applies (`at = ...`) and emits into sinks. An aspect without `at` is opt-in via `use`. See [Targeting Features Without `mkIf`](/behavior/aspects-and-selectors/)."
           ]
           [
             "**Sink & reducer**"
@@ -62,16 +62,16 @@ in
             "A reactive aspect (`cycle = { tree, ... }: ...`) modeled on ${d.cyclejs} that reads fleet data or sinks, plus `yen.cycle.*` wrappers (`redirect`, `isolateSink`) to transform upstream modules without editing them. See [Reactive Fleet Patterns & Middleware (`cycle`)](/behavior/cycle-reactivity/)."
           ]
           [
-            "**Wall (`wall = true`)**"
-            "A boundary on a kind (like standalone `home`) that stops OS-level sinks (`nixos`) from leaking upward to a parent host, allowing only sinks listed in `passUp`. See [Host ↔ User Wiring & Walled Homes](/behavior/bidirectional-composition/)."
+            "**Boundary (`yen.cycle.wall` / `yen.cycle.block`)**"
+            "A kind-level `intercept` boundary (like standalone `home`) that stops OS-level sinks (`nixos`, `os`) from leaking upward to a parent host. `yen.cycle.block` blocks listed sinks while keeping root sinks open-world; `yen.cycle.wall` allows only listed sinks upward. See [Host ↔ User Wiring & Boundary Isolation](/behavior/bidirectional-composition/)."
           ]
           [
             "**Relation & Invariant**"
-            "Pure-Nix Datalog rules inspired by ${d.tupu}: `yen.relations` derives multi-hop topology (like SSH jump reachability), and `yen.invariants` blocks broken fleets before deployment. See [Whole-Fleet Rules & Lean 4 Proofs](/datalog/invariants-and-proofs/)."
+            "Pure-Nix Datalog rules inspired by ${d.tupu}: `yen.relations` derives multi-hop topology (like SSH jump reachability), `yen.facts.has` tests role/aspect membership directly on matched scopes, and `yen.invariants` (or inline `invariant` on an aspect/role) blocks broken fleets before deployment. See [Whole-Fleet Rules & Lean 4 Proofs](/datalog/invariants-and-proofs/)."
           ]
           [
             "**Kit & Assembly**"
-            "A reusable multi-role service blueprint (`yen.kits`) stamped onto concrete hosts (`yen.assemblies`), composable into larger stacks via `parts`. See [Building Composable Kits & Assemblies](/std/kits-and-assemblies/)."
+            "A self-contained, reusable multi-role service blueprint (`yen.kits`) with typed `slots` (bound via `.bind { ... }`), pure `provides.fields`, and inline invariants, stamped onto concrete machines via `yen.assemblies` and composable via `parts`. See [Building Composable Kits & Assemblies](/std/kits-and-assemblies/)."
           ]
           [
             "**Stored query**"

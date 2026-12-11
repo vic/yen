@@ -55,6 +55,16 @@
 
   yen.aspects.qa-tools = {
     at = yen.relations.devTester;
+    invariant =
+      { U }:
+      {
+        bad = U;
+        message = "qa-tools requires tester = true";
+        pos = [
+          (yen.facts.has yen.aspects.qa-tools U)
+          (yen.facts.user.tester U false)
+        ];
+      };
     nixos =
       { user, ... }:
       {

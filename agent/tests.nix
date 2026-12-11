@@ -73,6 +73,45 @@ let
     change = [ sneakyLawEdit ];
   };
 
+  sneakyInlineInvariantEdit =
+    { yen, ... }:
+    {
+      yen.aspects.ssh.invariant = { H }: {
+        bad = H;
+        pos = [ (yen.facts.host.port H 99999) ];
+      };
+    };
+
+  stagedInlineLaw = agent.stage.stage {
+    args.lib = fakeLib;
+    base = [ baseMod ];
+    change = [ sneakyInlineInvariantEdit ];
+  };
+
+  kitBaseMod =
+    { yen, ... }:
+    {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.host = { };
+      yen.host.web = { };
+      yen.kits.svc.roles.server = { };
+      yen.assemblies.main = yen.kits.svc { server.at = yen.host.web; };
+    };
+
+  sneakyKitInvariantEdit =
+    { yen, ... }:
+    {
+      yen.kits.svc.invariants.backdoor = { H }: {
+        bad = H;
+        pos = [ (yen.facts.instance H yen.host.web) ];
+      };
+    };
+
+  stagedKitLaw = agent.stage.stage {
+    base = [ kitBaseMod ];
+    change = [ sneakyKitInvariantEdit ];
+  };
+
   # Allowed change under ref-typed grant!
   goodChange =
     { yen, ... }:
@@ -180,6 +219,14 @@ let
 
   assertions = {
     lawChangeWithLibArgRefused = !stagedLaw.ok && b.elem "law-change" stagedLaw.reasons;
+    inlineAspectInvariantLawChangeRefused =
+      !stagedInlineLaw.ok
+      && b.elem "law-change" stagedInlineLaw.reasons
+      && b.elem "aspects.ssh.invariant" stagedInlineLaw.lawChanged;
+    kitInvariantLawChangeRefused =
+      !stagedKitLaw.ok
+      && b.elem "law-change" stagedKitLaw.reasons
+      && b.elem "kits.svc.invariants.backdoor" stagedKitLaw.lawChanged;
     allowedGrantPasses = stagedAllowed.ok && b.elem 8443 stagedAllowed.after.out.ports.web;
     deniedGrantRefused = !stagedDenied.ok && b.elem "grant-denied" stagedDenied.reasons;
     narrowGrantEmpty = narrowed.scopes == [ ];

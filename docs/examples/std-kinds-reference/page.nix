@@ -77,7 +77,8 @@ in
     };
     body = ''
       This page lists the ${toString (b.length kindNames)} kinds and the sinks that ${d.std.modules.all} and the std kits declare.
-      Fields and inheritance come from the evaluated schema. Each name links to the line that declares it.
+      ${d.std.modules.machines} also exposes `yen.helpers.pkgsFor` to resolve `place.channel.nixpkgs.legacyPackages.<system>`, and ${d.std.modules.nixos} layers automatic NixOS/HM/Darwin flake output and resource bridging on top.
+      Fields (including nested `yen.types.record` fields with automatic `opt`/`maybe` defaults via `yen.types.recordWithDefaults`) and inheritance come from the evaluated schema. Each name links to the line that declares it.
       An inherited sink links to the kind that declares it.
       For how sinks flow and reduce, see [Sinks & Reducers](/behavior/sinks-and-reducers/).
 

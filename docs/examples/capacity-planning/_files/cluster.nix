@@ -177,12 +177,12 @@ in
 
   # Stop order and blast radius, from the `after` graph.
   # `topo` lists a workload before the ones it waits for, which is the order to stop them.
-  yen.queries.stopOrder.answer = { result }: yen.graphs.topo (dependencyGraph result.data);
+  yen.queries.stopOrder.answer = { result }: yen.graphs.topo (dependencyGraph result.inventory);
   yen.queries.affectedBy.answer =
     { result, workload }:
-    yen.graphs.reachFrom (yen.graphs.reverseGraph (dependencyGraph result.data)) workload;
-  yen.queries.workloads.answer = { result }: yen.graphs.nodesOf (dependencyGraph result.data);
-  yen.queries.restartGroups.answer = { result }: yen.graphs.sccs (dependencyGraph result.data);
+    yen.graphs.reachFrom (yen.graphs.reverseGraph (dependencyGraph result.inventory)) workload;
+  yen.queries.workloads.answer = { result }: yen.graphs.nodesOf (dependencyGraph result.inventory);
+  yen.queries.restartGroups.answer = { result }: yen.graphs.sccs (dependencyGraph result.inventory);
 
   # An ad hoc closure over `after`, with a derivation budget so a mistake cannot run away.
   yen.relations.waits = [ ];
@@ -223,8 +223,8 @@ in
               w:
               map (
                 dep: yen.relations.waits yen.workload.${w} yen.workload.${dep.name}
-              ) result.data.workload.${w}.after
-            ) (b.attrNames result.data.workload)
+              ) result.inventory.workload.${w}.after
+            ) (b.attrNames result.inventory.workload)
           )
       );
 }

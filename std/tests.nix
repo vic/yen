@@ -55,6 +55,8 @@ let
         user = yen.user.vic;
         on = yen.mac.book;
       };
+      # Hostless standalone home spawned under `root` (`on = null`)
+      yen.home."vic@cloud".user = yen.user.vic;
 
       yen.assemblies.lab = yen.kits.homelab {
         hub.at = yen.host.nas;
@@ -126,8 +128,9 @@ let
       yen.aspects.home-wall-probe = {
         at = yen.kinds.home;
         hm.programs.git.enable = true;
-        # This OS emission from inside a standalone home MUST be stopped by `home.wall`!
+        # This OS emission from inside a standalone home MUST be stopped by `home.intercept` (`block`)!
         nixos.services.evilLeak = true;
+        out = { home, ... }: { homesSeen.${home.name} = true; };
       };
 
       yen.aspects.overlays-and-fw = {
@@ -649,6 +652,181 @@ let
     ];
   };
 
+  nixosModuleFleet = yen.eval (
+    { yen, ... }:
+    {
+      imports = [
+        std.modules.nixos
+        std.kits.sshd
+      ];
+      yen.channel.main.nixpkgs = {
+        lib.nixosSystem = args: args;
+        legacyPackages.x86_64-linux = {
+          marker = "shared-pkgs";
+        };
+      };
+      yen.user.vic = { };
+      yen.host.h1 = {
+        channel = yen.channel.main;
+        sharedPkgs = true;
+        users = [ yen.user.vic ];
+      };
+      yen.host.h2 = {
+        channel = yen.channel.main;
+        sharedPkgs = false;
+      };
+      yen.assemblies.ssh = yen.kits.sshd {
+        server.at = yen.kinds.host;
+      };
+      yen.aspects.res = {
+        at = yen.host.h1;
+        firewall.tcp = [ 80 ];
+        persist.directories = [ "/srv/data" ];
+        caches = {
+          url = "https://cache.test";
+          publicKey = "cache.test:AAAA";
+        };
+        unfree = [ "hello" ];
+      };
+      yen.aspects.user-hm = {
+        at = yen.kinds.user;
+        hm.programs.git.enable = true;
+      };
+      yen.aspects.pkgs-helper-probe = {
+        at = yen.host.h1;
+        out = { host, ... }: { h1PkgsMarker = (yen.helpers.pkgsFor host).marker or null; };
+      };
+    }
+  );
+
+  reboundSshdFleet = yen.eval (
+    { yen, ... }:
+    {
+      imports = [ std.kits.sshd ];
+      yen.kinds.root.spawns.box = _: yen.box;
+      yen.kinds.box.sinks = {
+        myNixos = {
+          reduce = yen.reduce.modules;
+          into.out = { box, myNixos, ... }: {
+            nixos.${box.name} = map evalMod (map (m: b.head m.imports) myNixos);
+          };
+        };
+        myFw = {
+          reduce = yen.reduce.list;
+          into.out = { box, myFw, ... }: { fw.${box.name} = myFw; };
+        };
+      };
+      yen.box.b1 = { };
+      yen.assemblies.ssh =
+        yen.kits.sshd.bind
+          {
+            nixos = yen.kinds.box.sinks.myNixos;
+            firewall = yen.kinds.box.sinks.myFw;
+          }
+          {
+            server = {
+              at = yen.box.b1;
+              settings = {
+                port = 2222;
+                openFirewall = true;
+              };
+            };
+          };
+    }
+  );
+
+  h1NixosMods = map evalMod (
+    b.concatMap (m: m.imports or [ m ]) nixosModuleFleet.out.nixosConfigurations.h1.modules
+  );
+
+  stubNixpkgs = {
+    lib.nixosSystem = args: args;
+    legacyPackages = {
+      x86_64-linux.marker = "x86_64-pkgs";
+      aarch64-darwin.marker = "aarch64-darwin-pkgs";
+    };
+  };
+
+  stubHomeManager = {
+    nixosModules.home-manager = {
+      marker = "hm-base-module";
+    };
+    lib.homeManagerConfiguration = args: args;
+  };
+
+  stubDarwin = {
+    lib.darwinSystem = args: args;
+  };
+
+  nixosFallbackFleet = yen.eval {
+    args = {
+      nixpkgs = stubNixpkgs;
+      home-manager = stubHomeManager;
+      nix-darwin = stubDarwin;
+    };
+    modules = [
+      std.modules.nixos
+      (
+        { yen, ... }:
+        {
+          yen.user.vic = { };
+          yen.user.bob = { };
+          yen.user.eve.homeMode = yen.homeMode.standalone;
+
+          yen.host.multi.users = [
+            yen.user.vic
+            yen.user.bob
+          ];
+          yen.host.bare.users = [ yen.user.eve ];
+          yen.home."vic@cloud".user = yen.user.vic;
+          yen.mac.book.system = yen.system.aarch64-darwin;
+
+          yen.aspects.user-hm = {
+            at = yen.kinds.user;
+            hm.programs.git.enable = true;
+          };
+          yen.aspects.home-hm = {
+            at = yen.kinds.home;
+            hm.programs.tmux.enable = true;
+          };
+          yen.aspects.mac-cfg = {
+            at = yen.kinds.mac;
+            darwin.system.defaults.dock.autohide = true;
+          };
+        }
+      )
+    ];
+  };
+
+  nixosPureNoInputsFleet = yen.eval [
+    std.modules.nixos
+    (
+      { yen, ... }:
+      {
+        yen.user.vic = { };
+        yen.host.h1.users = [ yen.user.vic ];
+        yen.home."vic@cloud".user = yen.user.vic;
+        yen.mac.book = { };
+      }
+    )
+  ];
+
+  multiNixosMods = map evalMod (
+    b.concatMap (m: m.imports or [ m ]) (
+      (nixosFallbackFleet.out.nixosConfigurations.multi or { }).modules or [ ]
+    )
+  );
+  bareNixosMods = map evalMod (
+    b.concatMap (m: m.imports or [ m ]) (
+      (nixosFallbackFleet.out.nixosConfigurations.bare or { }).modules or [ ]
+    )
+  );
+  countHmBase =
+    mods:
+    b.length (
+      b.filter (m: b.any (imp: (imp.marker or null) == "hm-base-module") (m.imports or [ ])) mods
+    );
+
   assertions = {
     fleetOk = homelabFleet.ok;
     nasHasSshdAndBorgAndPrometheusAndPostgresAndDisko =
@@ -680,7 +858,10 @@ let
       b.elem "vscode" homelabFleet.out.unfree.nas && b.elem "nvidia-x11" homelabFleet.out.unfree.nas;
     cachesModuleCollected =
       homelabFleet.out.caches.nas.extra-substituters == [ "https://cache.example.org" ];
-    homeWallBlocksNixosLeak = !(b.any (m: m ? services && m.services ? evilLeak) nasMods);
+    homeWallBlocksNixosLeak =
+      !(b.any (m: m ? services && m.services ? evilLeak) nasMods)
+      && (homelabFleet.out.homesSeen."vic@cloud" or false)
+      && b.length (homelabFleet.reduced.hm."home:vic@cloud" or [ ]) > 0;
     firewallOptInCollectedOnlyRequestedPorts =
       b.elem 5432 homelabFleet.out.fwPorts.nas.allowedTCPPorts
       && !(b.elem 9090 homelabFleet.out.fwPorts.nas.allowedTCPPorts)
@@ -790,6 +971,56 @@ let
       peerLocalityCheck
       && b.match ".*numgen inc mod 3 map.*" nftablesLbCheck != null
       && b.length secretHashesCheck == 1;
+    stdModulesNixosAndSharedPkgs =
+      nixosModuleFleet.ok
+      && nixosModuleFleet.out.nixosConfigurations.h1.system == "x86_64-linux"
+      && nixosModuleFleet.out.nixosConfigurations.h1.pkgs.marker == "shared-pkgs"
+      && !(nixosModuleFleet.out.nixosConfigurations.h2 ? pkgs)
+      && nixosModuleFleet.out.h1PkgsMarker == "shared-pkgs"
+      && b.any (m: m ? networking && m.networking.firewall.allowedTCPPorts == [ 80 ]) h1NixosMods
+      && b.any (
+        m: m ? environment && m.environment.persistence."/persist".directories == [ "/srv/data" ]
+      ) h1NixosMods
+      && b.any (m: m ? nix && m.nix.settings.extra-substituters == [ "https://cache.test" ]) h1NixosMods
+      && b.any (m: m ? nixpkgs && m.nixpkgs.config.allowUnfreePredicate { pname = "hello"; }) h1NixosMods
+      && b.any (m: m ? home-manager && m.home-manager.users ? vic) h1NixosMods
+      && b.any (m: m ? services && m.services ? openssh) h1NixosMods;
+    reboundStdKitCustomSchema =
+      reboundSshdFleet.ok
+      && (b.head reboundSshdFleet.out.nixos.b1).services.openssh.ports == [ 2222 ]
+      && reboundSshdFleet.out.fw.b1 == [ { tcp = [ 2222 ]; } ];
+    caddyAndWireguardRecordDefaults =
+      b.match ".*uri strip_prefix /files.*" caddyExtra == null
+      && b.match ".*uri strip_prefix /api.*" caddyExtra != null
+      && b.length wgPeersOnWeb == 1
+      && (b.head wgPeersOnWeb).endpoint == "198.51.100.10:51820";
+    stdNixosHmBaseOnceAndFallbackConfigs =
+      nixosFallbackFleet.ok
+      && nixosFallbackFleet.out ? nixosConfigurations
+      && nixosFallbackFleet.out.nixosConfigurations ? multi
+      && nixosFallbackFleet.out.nixosConfigurations ? bare
+      && countHmBase multiNixosMods == 1
+      && countHmBase bareNixosMods == 0
+      && b.any (
+        m: (m.home-manager.useGlobalPkgs or false) && (m.home-manager.useUserPackages or false)
+      ) multiNixosMods
+      && b.any (
+        m: m ? home-manager && m.home-manager ? users && m.home-manager.users ? vic
+      ) multiNixosMods
+      && b.any (
+        m: m ? home-manager && m.home-manager ? users && m.home-manager.users ? bob
+      ) multiNixosMods
+      && !(b.any (
+        m: m ? home-manager && m.home-manager ? users && m.home-manager.users ? eve
+      ) bareNixosMods)
+      && nixosFallbackFleet.out ? homeConfigurations
+      && nixosFallbackFleet.out.homeConfigurations ? "vic@cloud"
+      && nixosFallbackFleet.out.homeConfigurations."vic@cloud".pkgs.marker == "x86_64-pkgs"
+      && nixosFallbackFleet.out ? darwinConfigurations
+      && nixosFallbackFleet.out.darwinConfigurations ? book
+      && nixosFallbackFleet.out.darwinConfigurations.book.system == "aarch64-darwin"
+      && nixosPureNoInputsFleet.ok
+      && nixosPureNoInputsFleet.out == { };
   };
 
   failed = b.filter (k: !assertions.${k}) (b.attrNames assertions);

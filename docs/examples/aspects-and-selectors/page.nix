@@ -16,6 +16,23 @@ let
       d.stdOut
     ];
   };
+  typo = yenPkg.eval {
+    args = {
+      inherit std;
+    };
+    modules = [
+      ./_files
+      (
+        { yen, ... }:
+        {
+          yen.aspects.typo-ssh = {
+            at = yen.kinds.host;
+            nixoss.services.openssh.enable = true;
+          };
+        }
+      )
+    ];
+  };
 in
 {
   yen.page.aspects-and-selectors = {
@@ -33,6 +50,12 @@ in
       app1-got-client-and-dropped-telemetry =
         res.out.nixos.app1.environment.variables.DATABASE_HOST == "198.51.100.10"
         && !(res.out.nixos.app1 ? services);
+      nested-firewall-aspect-active =
+        res.active."net.firewall"."host:db1"
+        && res.targets.host.db1.sinks.firewall == [ { tcp = [ 5432 ]; } ];
+      aspect-typo-failed-closed =
+        !typo.ok
+        && builtins.any (e: e.code == "unknown-sink" && builtins.elem "nixos" (e.near or [ ])) typo.errors;
     };
     body = ''
       In Yen, each feature is an **aspect** that declares *where* it applies using `at`.
@@ -96,8 +119,11 @@ in
       ## Composing and overriding features
 
       - **`use = [ yen.aspects.foo ]`**: pull in another feature automatically (deduplicated even when two branches pull in the same feature).
+      - **Nested aspects (`yen.aspects.net.firewall` & `aspects.<child>`)**: group aspects by namespace (`yen.aspects.net.firewall = { at = ...; firewall.tcp = [ 5432 ]; }`) — even when a sub-aspect shares a sink name like `firewall` — or attach child aspects directly via `aspects.<name> = { ... }` (both parent `yen.aspects.user` and child `yen.aspects.user.gui` become first-class `AspectRef`s and merge across files).
       - **`on.user = { ... }`**: emit config onto child users from a host-level feature.
       - **`drop = [ yen.aspects.foo ]`** / **`drop.subtree = [ ... ]`**: opt a host (or an entire host + its users) out of a feature without editing upstream code.
+      - **`invariant = { H }: ...`**: attach an inline Datalog invariant right on the aspect (with an optional custom `message`) so policy travels with the feature.
+      - **Fail-closed typo detection**: mistyping a sink or aspect key (such as `nixoss` instead of `nixos`) fails at `nix eval` with `near` spelling suggestions rather than silently dropping config.
 
       Next, see how Yen collects and merges outputs without silent collisions in [Custom Buckets & Merge Rules (Sinks)](/behavior/sinks-and-reducers/).
     '';

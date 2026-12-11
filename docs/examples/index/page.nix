@@ -239,7 +239,7 @@ in
 
       <Ladder>
         <Rung href="/start/overview/" title="Overview">Start with a 15-line NixOS and Home Manager example and four clear concepts.</Rung>
-        <Rung href="/start/getting-started/" title="Getting started">Wire two hosts, user pools, and a dedicated Datalog access file cleanly.</Rung>
+        <Rung href="/start/getting-started/" title="Getting started">Begin with a single-file ${d.std.modules.nixos} flake (`minimal`), then grow into multi-file user pools.</Rung>
         <Rung href="/start/one-page-fleet/" title="Growing to a multi-host fleet">Derive Postgres, firewall ports, and backups from host links and verify cross-host rules.</Rung>
         <Rung href="/std/reusable-libraries/" title="Reusable libraries & kits">Share generic modules and unopinionated multi-host kits without leaking personal data.</Rung>
       </Ladder>

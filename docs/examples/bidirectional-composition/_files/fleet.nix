@@ -13,7 +13,7 @@
     users = [ yen.user.alice ];
   };
 
-  # Standalone Home Manager profile running on `laptop` (`home` has `wall = true`).
+  # Standalone Home Manager profile running on `laptop` (`home` uses `yen.cycle.block`).
   yen.home."alice@laptop" = {
     user = yen.user.alice;
     on = yen.host.laptop;

@@ -51,8 +51,9 @@ in
             "on-call"
           ];
         };
-      record-keeps-only-written-fields =
+      record-fills-optional-defaults =
         res.inventory.service.checkout.healthcheck == {
+          intervalSeconds = 10;
           path = "/healthz";
         };
       bad-entry-gives-one-error-per-field =
@@ -122,7 +123,7 @@ in
           [
             "`healthcheck`"
             "`yen.types.record { ... }`"
-            "Checks each field. `opt` makes `intervalSeconds` optional but does not fill it, so read it with `or 10`"
+            "Checks each field and fills `opt`/`maybe` defaults (`intervalSeconds = 10`) automatically"
           ]
           [
             "`startCommand`"
@@ -147,7 +148,7 @@ in
         ]
       }
 
-      The record value keeps only the fields you wrote:
+      The record value keeps written fields and fills omitted `opt`/`maybe` defaults:
 
       ${d.output "nix eval .#yen.inventory.service.checkout.healthcheck" res.inventory.service.checkout.healthcheck}
 

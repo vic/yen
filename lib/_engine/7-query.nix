@@ -6,6 +6,7 @@ let
   h = self._core.helpers;
   t = self._core.types;
   g = self._core.graphs;
+  d2 = self._engine."2-declare";
 
   # Recursively redact ALL secret fields on a scope AND its `parent`/`up`/`rup`!
   redactScopeChain =
@@ -89,7 +90,7 @@ let
       ) instScopes
     ) tree.byInst;
 
-  # Impact query: downstream scopes reached from `startScope` via sink edges & tree reads!
+  # Impact query: downstream scopes reached from `startScope` via sink edges!
   computeImpact =
     routed: start:
     (
@@ -103,27 +104,167 @@ let
             map (e: {
               inherit (e) from to;
             }) routed.edges
-            ++ b.concatMap (
-              rd:
-              h.optional rd.wholeFleet {
-                from = startId;
-                to = rd.from;
-              }
-            ) routed.reads
           )
         )
     )
       (if h.isScope start then start.__scope.id else toString start);
 
+  coerceParamVal =
+    decl: tree: qName: path: ty: val:
+    if ty.kindRef != null && b.isString val then
+      (
+        kKey:
+        (
+          candKinds:
+          (
+            foundKinds:
+            if foundKinds != [ ] then
+              {
+                value = d2.mkInstRef decl.kinds.${b.head foundKinds}.path val;
+                errors = [ ];
+              }
+            else
+              (knownNames: {
+                value = val;
+                errors = [
+                  (h.errWith "query:${qName}" "unknown `${kKey}` instance `${val}` for param `${h.renderKind path}`" {
+                    code = "unknown-instance";
+                    kind = kKey;
+                    inherit path;
+                    near = h.near val knownNames;
+                    want = knownNames;
+                    fix = "pass a declared `${kKey}` instance name or ref";
+                  })
+                ];
+              })
+                (b.concatMap (sk: h.names (tree.topInstances.${sk} or { })) candKinds)
+          )
+            (b.filter (sk: (tree.topInstances.${sk} or { }) ? ${val}) candKinds)
+        )
+          (decl.subtypes.${kKey} or [ kKey ])
+      )
+        (h.renderKind ty.kindRef.__kind)
+    else if (ty.outerKind or null) == "listOf" && b.isList val then
+      (items: {
+        value = map (x: x.value) items;
+        errors = b.concatMap (x: x.errors) items;
+      })
+        (
+          b.genList (
+            i: coerceParamVal decl tree qName (path ++ [ (toString i) ]) ty.elemType (b.elemAt val i)
+          ) (b.length val)
+        )
+    else
+      {
+        value = val;
+        errors = [ ];
+      };
+
+  decodeQueryParams =
+    decl: tree: qName: schema: rawParams:
+    if !h.isPlainAttrs rawParams then
+      {
+        value = { };
+        errors = [
+          (h.errWith "query:${qName}" "query `${qName}` params must be an attrset" {
+            code = "type-mismatch";
+            got = b.typeOf rawParams;
+            fix = "pass an attribute set `{ ... }` to `result.ask.${qName}`";
+          })
+        ];
+      }
+    else
+      (
+        paramNames:
+        (
+          unknownErrs:
+          b.foldl'
+            (
+              acc: k:
+              (
+                ty:
+                if !(rawParams ? ${k}) then
+                  if ty.hasDefault then
+                    acc
+                    // {
+                      value = acc.value // {
+                        ${k} = t.applyDefaults ty ty.default;
+                      };
+                    }
+                  else
+                    acc
+                    // {
+                      errors = acc.errors ++ [
+                        (h.errWith "query:${qName}" "missing required param `${k}` for query `${qName}`" {
+                          code = "missing-field";
+                          path = [ k ];
+                          want = ty.desc;
+                          fix = "pass `${k}` to `result.ask.${qName}`";
+                        })
+                      ];
+                    }
+                else
+                  (
+                    coerced:
+                    (val: {
+                      value = acc.value // {
+                        ${k} = val;
+                      };
+                      errors =
+                        acc.errors
+                        ++ coerced.errors
+                        ++ (if coerced.errors == [ ] then t.checkWith decl.subtypes "query:${qName}" [ k ] ty val else [ ]);
+                    })
+                      (t.applyDefaults ty coerced.value)
+                  )
+                    (coerceParamVal decl tree qName [ k ] ty rawParams.${k})
+              )
+                (t.toType schema.${k})
+            )
+            {
+              value = { };
+              errors = unknownErrs;
+            }
+            paramNames
+        )
+          (
+            map (
+              k:
+              h.errWith "query:${qName}" "unknown param `${k}` for query `${qName}`" {
+                code = "unknown-field";
+                path = [ k ];
+                near = h.near k paramNames;
+                want = paramNames;
+                fix = "use one of the declared query params";
+              }
+            ) (b.filter (k: !(schema ? ${k})) (h.names rawParams))
+          )
+      )
+        (h.names schema);
+
   # Stored `yen.queries.<name>` callable via `result.ask.<name> params`
   buildAsk =
-    decl: result:
+    decl: tree: result:
     b.mapAttrs (
       qName: qDecl:
       if b.isFunction qDecl then
         params: qDecl (params // { inherit result; })
       else if b.isAttrs qDecl && b.isFunction (qDecl.answer or null) then
-        params: qDecl.answer (params // { inherit result; })
+        if !(qDecl ? params) || qDecl.params == { } then
+          params: qDecl.answer (params // { inherit result; })
+        else
+          rawParams:
+          (
+            decoded:
+            if decoded.errors != [ ] then
+              {
+                ok = false;
+                inherit (decoded) errors;
+              }
+            else
+              qDecl.answer (decoded.value // { inherit result; })
+          )
+            (decodeQueryParams decl tree qName qDecl.params rawParams)
       else
         _:
         h.errWith "query:${qName}" "query `${qName}` must provide an `answer` function" {
@@ -138,9 +279,9 @@ let
       inherit (kd)
         path
         supers
-        wall
         childKinds
         ;
+      hasBoundary = kd.intercept != [ ];
       fields = b.mapAttrs (_: f: if t.isType f then (t.toType f).name else "group") kd.fields;
       sinks = h.names kd.sinks;
     }) decl.kinds;
@@ -212,18 +353,16 @@ let
         );
         scopes = map (redactScopeChain decl) (tree.scopes ++ act.members);
         inventory = redactedInventory decl tree;
-        data = redactedInventory decl tree;
         schema = buildSchema decl;
         graph = {
           edges = map (e: b.removeAttrs e [ "aspectRef" ]) routed.edges;
-          inherit (routed) reads;
         };
         impact = computeImpact routed;
         inherit (decl) declaredIn;
         labels = buildLabels decl;
         targets = buildTargets decl tree routed;
         inherit (decl) queries;
-        ask = buildAsk decl result;
+        ask = buildAsk decl tree result;
         facts = tree.edbFacts ++ act.memberFacts;
         meta = {
           engineHash = self._meta.engineHash;

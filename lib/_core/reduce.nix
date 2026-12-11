@@ -203,6 +203,20 @@ let
       } elems
     );
 
+  deepMergePair =
+    lhs: rhs:
+    if h.isPlainAttrs lhs && h.isPlainAttrs rhs then
+      lhs // b.mapAttrs (k: v: if lhs ? ${k} then deepMergePair lhs.${k} v else v) rhs
+    else if b.isList lhs && b.isList rhs then
+      lhs ++ rhs
+    else
+      rhs;
+
+  deepMerge = elems: {
+    value = b.foldl' (acc: e: deepMergePair acc e.value) { } elems;
+    errors = [ ];
+  };
+
   # Keyed collection: accepts list items (keyed by `keyFn item`) or attrset entries.
   keyedPairsOf =
     keyFn: e:
@@ -435,10 +449,36 @@ let
         imports = [ e.value ];
       };
 
+  dedupModKeys = ms: h.uniqBy (m: if b.isAttrs m && m ? key then toString m.key else "") ms;
+
   modules = elems: {
-    value = map moduleEntry elems;
+    value = dedupModKeys (map moduleEntry elems);
     errors = [ ];
   };
+
+  evalWith =
+    extraArgs: val:
+    if !(h.isCallable val) then
+      val
+    else
+      (
+        fArgs:
+        if fArgs == { } then
+          val extraArgs
+        else
+          (
+            unknown:
+            if b.any (k: unknown.${k} == false) (b.attrNames unknown) then
+              {
+                __functor = _: rest: evalWith (b.intersectAttrs fArgs extraArgs // rest) val;
+                __functionArgs = unknown;
+              }
+            else
+              val (b.intersectAttrs fArgs extraArgs)
+          )
+            (b.removeAttrs fArgs (h.names extraArgs))
+      )
+        (h.fnArgs val);
 in
 {
   inherit
@@ -449,9 +489,11 @@ in
     maybe
     last
     merge
+    deepMerge
     keyed
     layers
     elements
     modules
+    evalWith
     ;
 }

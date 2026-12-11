@@ -29,14 +29,16 @@ in
       both-prod-hosts-got-ssh =
         res.out.nixos.web.services.openssh.enable && res.out.nixos.db.services.openssh.enable;
       peers-computed = res.out.peers.web == [ "db" ] && res.out.peers.db == [ "web" ];
+      nested-aspects-active = res.active."net.firewall"."host:web" && res.active."user.gui"."host:web";
     };
     body = ''
       A few small habits make a huge difference once a fleet grows past five hosts:
 
       1. **Refs over strings**: declare empty enum kinds (`yen.kinds.env = {}; yen.env.prod = {};`) instead of string tags, and compare references with `yen.same`.
       2. **Split reusable features from personal hosts**: put generic aspects, kits, and shared sinks in a reusable folder (or flake), and keep personal hostnames, users, and overrides in `./modules`.
-      3. **Lift `tree.select` queries to the top `let`**: defining `allHosts = { instances = yen.kinds.host; };` once at the top lets Yen reuse the same query result across every host instead of re-running it per machine.
-      4. **One `let` per file, zero `with` or `rec`**: qualify `b = builtins;` at the top and avoid `with pkgs;` so every identifier is obvious to read and refactor.
+      3. **Query `tree.instances` directly in `cycle`**: call `tree.instances yen.kinds.host` (or `tree.select { ... }`) without legacy `tree = [ ... ]` echo boilerplate (removed in 2.0).
+      4. **Group related features with nested aspects**: organize features as `yen.aspects.net.firewall` (safe even when `firewall` is a sink name) or `yen.aspects.user.aspects.gui`.
+      5. **One `let` per file, zero `with` or `rec`**: qualify `b = builtins;` at the top and avoid `with pkgs;` so every identifier is obvious to read and refactor.
 
       ${d.file ./_files/idiomatic.nix "modules/idiomatic.nix"}
 

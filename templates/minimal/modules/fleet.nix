@@ -1,13 +1,11 @@
+# Zero-boilerplate NixOS + embedded Home Manager fleet powered by `std.modules.nixos`.
 {
   inputs,
   yen,
   ...
 }:
-let
-  std = inputs.yen-std;
-in
 {
-  imports = [ std.modules.all ];
+  imports = [ inputs.yen-std.modules.nixos ];
 
   yen.user.alice = {
     email = "alice@example.org";
@@ -26,10 +24,7 @@ in
     nixos =
       { host, lib, ... }:
       {
-        # Import your generated hardware file here (or use `std.kits.host-files`):
-        # imports = [ ./_hardware/${host.name}.nix ];
-        # Until then, these defaults (the ones `nixos-generate-config` writes) keep the host evaluable.
-        # `nodev` installs no bootloader to any disk; your hardware file overrides both.
+        # Replace with your generated hardware file (or use `std.kits.host-files`).
         fileSystems."/" = lib.mkDefault {
           device = "/dev/disk/by-label/nixos";
           fsType = "ext4";
@@ -53,25 +48,11 @@ in
     hm =
       { user, ... }:
       {
-        home.username = user.name;
-        home.homeDirectory = "/home/${user.name}";
-        home.stateVersion = "25.05";
+        home = {
+          username = user.name;
+          homeDirectory = "/home/${user.name}";
+          stateVersion = "25.05";
+        };
       };
-  };
-
-  yen.kinds.user.sinks.hm.intoParent.nixos = std.lib.hmIntoHost {
-    from = yen.kinds.user.sinks.hm;
-  };
-
-  yen.kinds.host.sinks.nixos.into.out = std.lib.nixos {
-    from = yen.kinds.host.sinks.nixos;
-    builder = inputs.nixpkgs.lib.nixosSystem;
-  };
-
-  yen.aspects.hm-module = {
-    at = yen.kinds.host.where {
-      users = yen.at.nonEmpty;
-    };
-    nixos = inputs.home-manager.nixosModules.home-manager;
   };
 }

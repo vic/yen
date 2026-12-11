@@ -6,6 +6,7 @@
   ...
 }:
 let
+  b = builtins;
   d = yen.helpers.docs;
   res = yenPkg.eval {
     args = {
@@ -16,6 +17,22 @@ let
       d.stdOut
     ];
   };
+  providerCycle = yenPkg.eval (
+    { yen, ... }:
+    {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.host.fields = {
+        a = yen.types.str;
+        b = yen.types.str;
+      };
+      yen.host.h1 = { };
+      yen.kits.cyc.roles.r.provides.fields = {
+        a = { b, ... }: b;
+        b = { a, ... }: a;
+      };
+      yen.assemblies.c = yen.kits.cyc { r.at = yen.kinds.host; };
+    }
+  );
   webJobs = res.out.nixos.web.services.borgbackup.jobs;
 in
 {
@@ -24,7 +41,7 @@ in
     section = yen.section.std;
     target = "docs/kits-and-assemblies.md";
     order = 40;
-    summary = "Package multi-host services as typed kits, bundle smaller kits together via `parts`, and stamp out isolated assemblies.";
+    summary = "Package multi-host services as self-contained kits with typed slots, inline role invariants, pure Stage 2 field providers, and isolated assemblies.";
     checks = {
       eval-ok = res.ok;
       web-got-both-isolated-jobs =
@@ -34,6 +51,16 @@ in
         && webJobs.offsite.startAt == "weekly";
       parts-wired-sshd-too =
         res.out.nixos.web.services.openssh.enable && res.out.nixos.nas1.services.openssh.enable;
+      role-use-and-single-role-bind-worked =
+        res.out.nixos.nas1.services.prometheus.exporters.node.enable
+        && res.out.nixos.web.users.motd == "Managed by Yen";
+      provides-fields-populated-inventory =
+        res.inventory.host.web.backupRepos == [
+          "borg@web@198.51.100.30"
+          "borg@web@198.51.100.30"
+        ];
+      provides-cycle-rejected =
+        !providerCycle.ok && b.any (e: e.code == "data-provider-cycle") providerCycle.errors;
     };
     body = ''
       A **kit** (`yen.kits.<name>`) is a generic, parameterized multi-role blueprint with zero hardcoded hostnames or personal settings.
@@ -59,9 +86,13 @@ in
 
       ## Kit superpowers at a glance
 
-      - **Cardinality bounds (`min` / `max`)**: setting `min = 1; max = 1;` on `server` guarantees every assembly has exactly one server (missing or duplicate servers fail closed).
-      - **Typed `exports` and `peers`**: roles publish facts (`exports`), and peer roles read `peers.<role>.one`, `peers.<role>.maybe`, or `peers.<role>.all`.
-      - **Composable `parts`**: higher-level stack kits (`homelab`, `managed-backup`) wire smaller kits together declaratively.
+      - **Typed `slots` and `.bind { ... }`**: kits declare sink/type slots (`slots.nixos = ...`) and call `yen.emit slots.nixos ...` instead of hardcoding global sink names; callers can override them with `kit.bind { ... }` or `{ bind = { ... }; ... }`.
+      - **Direct role membership (`yen.facts.has`)**: kit and role `invariants` match `yen.facts.has kit.roles.server H` directly on the bound host `H` (zero `_member` synthetic scopes!).
+      - **Role composition (`use`, `drop`, `set`, `invariant`)**: each role can pull in aspects (`use`), opt out (`drop`), pass settings (`set`), and carry an inline `invariant`.
+      - **Self-contained `aspects`, `invariants`, and `private`**: bundle helper aspects, Datalog invariants, and kit-private kinds/sinks/relations with zero namespace collisions across kits.
+      - **Single-role shorthand**: kits with a single role can put `settings`, `use`, and `emit` directly at top level without `roles = { default = ...; }`.
+      - **Stage 2 pure `provides.fields`**: roles can compute typed host/instance fields in deterministic `yen.graphs.topo` DAG order (circular dependencies fail closed with `data-provider-cycle`).
+      - **Cardinality bounds (`min` / `max`), `exports`/`peers`, and `parts`**: enforce server counts, keep assemblies isolated, and bundle sub-kits declaratively.
 
       Next, explore all 17 ready-to-use kits shipped in `std` in [Built-In Kits Catalog](/std/standard-kits/).
     '';

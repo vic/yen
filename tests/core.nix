@@ -110,6 +110,25 @@ let
       to = "b";
     }
   ];
+
+  recSchema = t.record {
+    port = t.opt t.port 8080;
+    note = t.maybe t.str;
+    sub = t.opt (t.record {
+      tls = t.opt t.bool true;
+    }) { };
+  };
+  functorFn = {
+    bias = 10;
+    __functor =
+      selfF:
+      {
+        a,
+        b ? 2,
+      }:
+      a + b + selfF.bias;
+  };
+  partialEval = r.evalWith { a = 5; } ({ a, b }: a + b);
 in
 {
   same-refs = yes (h.same instWeb instWeb2);
@@ -310,4 +329,72 @@ in
     )
   );
   engine-hash-present = yes (b.stringLength self._meta.engineHash == 64);
+
+  reduce-deep-merge-and-drv-safe = yes (
+    (r.deepMerge [ ]).value == { }
+    &&
+      (r.deepMerge [
+        (mkElem "a" "x" {
+          net.ports = [ 80 ];
+          net.mode = "http";
+          pkg = fakeDrv;
+        })
+        (mkElem "b" "x" {
+          net.ports = [ 443 ];
+          net.mode = "https";
+          pkg = fakeDrv // {
+            name = "demo2";
+          };
+        })
+      ]).value == {
+        net = {
+          ports = [
+            80
+            443
+          ];
+          mode = "https";
+        };
+        pkg = fakeDrv // {
+          name = "demo2";
+        };
+      }
+  );
+  reduce-modules-dedup-keys =
+    eq
+      (map (m: m.key)
+        (r.modules [
+          (mkElem "a" "x" {
+            key = "same";
+            imports = [ { v = 1; } ];
+          })
+          (mkElem "b" "x" {
+            key = "same";
+            imports = [ { v = 2; } ];
+          })
+          (mkElem "c" "x" { v = 3; })
+        ]).value
+      )
+      [
+        "same"
+        "c#0@x"
+      ];
+  reduce-eval-with-callable-and-partial = yes (
+    r.evalWith { x = 1; } 42 == 42
+    &&
+      r.evalWith {
+        a = 3;
+        extra = 9;
+      } functorFn == 15
+    && b.attrNames partialEval.__functionArgs == [ "b" ]
+    && partialEval { b = 7; } == 12
+  );
+  types-record-with-defaults-recursive = eq (t.recordWithDefaults (t.listOf recSchema) [ { } ]) [
+    {
+      port = 8080;
+      note = null;
+      sub = {
+        tls = true;
+      };
+    }
+  ];
 }

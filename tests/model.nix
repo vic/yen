@@ -88,6 +88,10 @@ let
         at = yen.kinds.host.disk;
         notes = { disk, ... }: "disk:${disk.name}:${toString disk.size}";
       };
+      yen.aspects.check-pure-ref = {
+        at = yen.root;
+        out.pureInstRef = !(yen.host.frodo ? env) && !(yen.host.frodo ? fqdn);
+      };
     }
   );
 
@@ -199,6 +203,68 @@ let
     }
   );
 
+  # Spawning via `e // { tags = [ "extra" ]; }` on a `combine` field combines instead of clobbering,
+  # and a conflicting `combine` reducer (`merge`) surfaces `merge-conflict`!
+  spawnInstRefCombine = yen.eval (
+    { yen, ... }:
+    {
+      yen.kinds.svc.fields = {
+        tags = yen.types.combine yen.reduce.flat (yen.types.opt (yen.types.listOf yen.types.str) [ ]);
+        meta = yen.types.combine yen.reduce.merge (yen.types.opt (yen.types.attrsOf yen.types.int) { });
+      };
+      yen.kinds.site = {
+        spawns.svc = _: {
+          api = yen.svc.api // {
+            tags = [ "extra" ];
+            meta = {
+              b = 2;
+            };
+          };
+        };
+        sinks.allTags = {
+          reduce = yen.reduce.flat;
+          into.out = { site, allTags, ... }: { tags.${site.name} = allTags; };
+        };
+        sinks.allMeta = {
+          reduce = yen.reduce.merge;
+          into.out = { site, allMeta, ... }: { meta.${site.name} = allMeta; };
+        };
+      };
+      yen.kinds.root.spawns.site = _: yen.site;
+      yen.site.eu = { };
+      yen.svc.api = {
+        tags = [ "base" ];
+        meta = {
+          a = 1;
+        };
+      };
+      yen.aspects.emit-svc = {
+        at = yen.kinds.svc;
+        allTags = { svc, ... }: svc.tags;
+        allMeta = { svc, ... }: svc.meta;
+      };
+    }
+  );
+
+  spawnInstRefCombineConflict = yen.eval (
+    { yen, ... }:
+    {
+      yen.kinds.svc.fields.meta = yen.types.combine yen.reduce.merge (
+        yen.types.opt (yen.types.attrsOf yen.types.int) { }
+      );
+      yen.kinds.site.spawns.svc = _: {
+        api = yen.svc.api // {
+          meta = {
+            a = 2;
+          };
+        };
+      };
+      yen.kinds.root.spawns.site = _: yen.site;
+      yen.site.eu = { };
+      yen.svc.api.meta.a = 1;
+    }
+  );
+
   # A bad field of a declared instance is one error, however many parents spawn the instance.
   spawnedBadField = yen.eval (
     { yen, ... }:
@@ -221,6 +287,73 @@ let
     }
   );
   errorsAt = r: from: b.length (b.filter (e: e.from == from) r.errors);
+
+  # Direct selector on `spawns.<target>`: `where { on = yen.at.isNull; }` and `has` stratification error.
+  selectorSpawn = yen.eval (
+    { yen, ... }:
+    {
+      yen.kinds.host = {
+        spawns.home = yen.pointing yen.kinds.home.fields.on yen.home;
+      };
+      yen.kinds.home.fields = {
+        on = yen.types.maybe yen.kinds.host;
+      };
+      yen.kinds.root.spawns = {
+        host = _: yen.host;
+        home = yen.kinds.home.where { on = yen.at.isNull; };
+      };
+      yen.host.h1 = { };
+      yen.home.solo = { };
+      yen.home.attached.on = yen.host.h1;
+    }
+  );
+
+  badSelectorStrat = yen.eval (
+    { yen, ... }:
+    {
+      yen.kinds.root.spawns.home = yen.kinds.home.has yen.kinds.user;
+      yen.kinds.home.spawns.user = _: yen.user;
+      yen.kinds.user = { };
+      yen.home.h = { };
+      yen.user.u = { };
+    }
+  );
+
+  # ScopeView ref field resolution: `host.db.addr`, nested `host.db.cluster.region`, and list of refs
+  scopeViewRefTraversal = yen.eval (
+    { yen, ... }:
+    {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.cluster.fields.region = yen.types.str;
+      yen.kinds.host.fields = {
+        addr = yen.types.str;
+        cluster = yen.types.maybe yen.kinds.cluster;
+        db = yen.types.maybe yen.kinds.host;
+        peers = yen.types.opt (yen.types.listOf yen.kinds.host) [ ];
+      };
+      yen.cluster.eu.region = "eu-central";
+      yen.host.db1 = {
+        addr = "10.0.0.10";
+        cluster = yen.cluster.eu;
+      };
+      yen.host.app1 = {
+        addr = "10.0.0.11";
+        db = yen.host.db1;
+        peers = [ yen.host.db1 ];
+      };
+      yen.aspects.probe = {
+        at = yen.host.app1;
+        out =
+          { host, ... }:
+          {
+            dbAddr = host.db.addr;
+            dbRegion = host.db.cluster.region;
+            peerAddr = (b.head host.peers).addr;
+            dbKey = host.db._key;
+          };
+      };
+    }
+  );
 in
 {
   fleet-ok = yes fleet.ok;
@@ -259,4 +392,36 @@ in
       "x86_64-linux"
     ] spawnInstRefOverride.facts
   );
+  instref-pure-no-data = yes fleet.out.pureInstRef;
+  spawn-instref-combine-appends = yes (
+    spawnInstRefCombine.ok
+    &&
+      spawnInstRefCombine.out.tags.eu == [
+        "base"
+        "extra"
+      ]
+    &&
+      spawnInstRefCombine.out.meta.eu == {
+        a = 1;
+        b = 2;
+      }
+  );
+  spawn-instref-combine-conflict = yes (
+    !spawnInstRefCombineConflict.ok && hasCode spawnInstRefCombineConflict "merge-conflict"
+  );
+  selector-spawn-filters-by-where =
+    eq (b.sort b.lessThan (map (s: s.id) (b.filter (s: s.kind == [ "home" ]) selectorSpawn.scopes)))
+      [
+        "home:solo"
+        "host:h1/home:attached"
+      ];
+  selector-spawn-stratification-caught = yes (
+    !badSelectorStrat.ok && hasCode badSelectorStrat "spawn-stratification"
+  );
+  scope-view-ref-traversal = eq scopeViewRefTraversal.out {
+    dbAddr = "10.0.0.10";
+    dbRegion = "eu-central";
+    peerAddr = "10.0.0.10";
+    dbKey = "inst:host:db1";
+  };
 }

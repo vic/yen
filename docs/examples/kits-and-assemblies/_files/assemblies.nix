@@ -18,4 +18,9 @@
       settings.schedule = "weekly";
     };
   };
+
+  # Assembly 3: single-role shorthand kit with `.bind { ... }` slot binding!
+  yen.assemblies.web-motd = yen.kits.motd.bind {
+    nixos = yen.kinds.machine.sinks.nixos;
+  } { at = yen.host.web; };
 }

@@ -12,7 +12,7 @@ Edit that file instead of `CONTRIBUTING.md`, then run `nix run ./docs#write-file
 1. **Refs, never strings.** Every tag, enum, kind, field, sink, aspect, kit, role, and relation is a typed Nix reference (`yen.gpu.nvidia`, never `"nvidia"`).
 2. **Zero external dependencies in core, `std`, and `agent`.** Pure Nix builtins only.
 3. **One engine for `at` and Datalog.** Every `at` selector, `yen.relations`, and `yen.invariants` runs in one [Tupu](https://github.com/vic/tupu)-inspired stratified Datalog solver.
-4. **One reactive pipeline for sinks.** Declarative emissions, `cycle = sources: sinks`, kind walls, and middleware run in one [Cycle.js](https://cycle.js.org)-inspired `sources -> sinks` fixpoint.
+4. **One reactive pipeline for sinks.** Declarative emissions, `cycle = sources: sinks`, kind boundaries (`yen.cycle.block` / `yen.cycle.wall`), and middleware run in one [Cycle.js](https://cycle.js.org)-inspired `sources -> sinks` fixpoint.
 5. **Fail closed.** Return structured error records (`yen.errWith`) instead of crashing with `throw`, `abort`, or `assert`.
 
 ## Nix coding standards (checked by `tests/style.nix`)
@@ -32,7 +32,8 @@ Documentation and lint rules:
 
 ## Kits and assemblies rules
 
-- Kits declare `settings`, `roles`, optional `exports`, and optional `parts` for sub-kits.
+- Kits declare `settings`, `roles` (or single-role shorthand), typed `slots`/`.bind`, optional `exports`/`provides.fields`, and optional `parts` for sub-kits.
+- Role membership in Datalog rules uses `yen.facts.has <roleRef> H` directly on the bound scope (zero `_member` scopes).
 - A kit sets no fleet-global names, evaluates no external flake, reads no host paths, and leaks nothing between separate assemblies (`peers.<role>` stays isolated per assembly).
 - Every role binding uses typed refs (`yen.host.nas`, `yen.kits.sshd.roles.server`), never strings.
 
@@ -53,12 +54,14 @@ nix develop ./docs -c template-test   # every template, or: template-test minima
 nix develop ./docs -c lean-test
 nix develop ./docs -c docs-test
 nix develop ./docs -c docs-check
+nix develop ./docs -c docs-e2e
+nix develop ./docs -c docs-build
 ```
 
 5. Regenerate committed docs, workflows, and issue templates whenever `docs/` changes:
 
 ```sh
-nix run ./docs#write-files
+nix develop ./docs -c docs-write   # or: nix run ./docs#write-files
 ```
 
 ## Pull requests

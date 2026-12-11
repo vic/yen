@@ -39,6 +39,17 @@ in
     checks = {
       eval-ok = res.ok;
       derived-fqdn-used-in-caddy = res.out.nixos.edge.services.caddy.virtualHosts ? "edge.example.com";
+      record-with-defaults-filled-tls =
+        res.out.nixos.edge.services.caddy.enable
+        &&
+          b.match ".*hsts=true.*"
+            res.out.nixos.edge.services.caddy.virtualHosts."edge.example.com".extraConfig != null;
+      settings-combine-appended-headers =
+        b.match ".*X-Base: 1.*"
+          res.out.nixos.edge.services.caddy.virtualHosts."edge.example.com".extraConfig != null
+        &&
+          b.match ".*X-Edge: 1.*"
+            res.out.nixos.edge.services.caddy.virtualHosts."edge.example.com".extraConfig != null;
       port-defaulted-to-443 = res.out.nixos.edge.networking.firewall.allowedTCPPorts == [ 443 ];
       secret-is-redacted-in-inventory =
         b.match "sha256:[0-9a-f]{64}" edgeHost.cloudflareToken != null
@@ -99,7 +110,15 @@ in
           ]
           [
             "`yen.types.record { field = T; }`"
-            "Typed records: each field is checked and `secret` fields are redacted, also inside `listOf` / `attrsOf`. `opt` and `maybe` make a field optional but do not fill it, so read it with `r.port or 443`"
+            "Typed records: validates fields and redacts `secret` fields (also inside `listOf` / `attrsOf`). Preserves only written fields unless expanded"
+          ]
+          [
+            "`yen.types.recordWithDefaults schema val`"
+            "Recursively fills `opt` and `maybe` defaults inside `record`, `listOf`, and `attrsOf` schemas (and `schema.defaults` does the same for fields)"
+          ]
+          [
+            "`yen.types.combine reducer T`"
+            "Combines overrides instead of replacing them (for example `yen.reduce.flat` across `aspect.set` and `host.set`)"
           ]
           [
             "`yen.types.secret T`"

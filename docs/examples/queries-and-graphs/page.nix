@@ -15,6 +15,8 @@ let
   };
   waves = res.ask.deployWaves { };
   cycles = res.ask.dependencyCycles { };
+  webDeps = res.ask.hostDeps { host = "web"; };
+  badHostQuery = res.ask.hostDeps { host = "wbe"; };
 in
 {
   yen.page.queries-and-graphs = {
@@ -36,6 +38,9 @@ in
         ];
       zero-cycles = cycles == [ ];
       explain-tracks-web-edge = (res.explain "web-edge" "host:web").active;
+      params-coerced-string-to-inst-ref = webDeps == [ "api" ];
+      params-rejected-typo-host =
+        !badHostQuery.ok && (builtins.head badHostQuery.errors).code == "unknown-instance";
     };
     body = ''
       As a fleet grows, two practical questions come up before every rollout:
@@ -59,11 +64,15 @@ in
       ${d.sh ''
         nix eval --json .#yen.ask.deployWaves --apply 'f: f {}'
         nix eval --json .#yen.ask.dependencyCycles --apply 'f: f {}'
+        nix eval --json .#yen.ask.hostDeps --apply 'f: f { host = "web"; }'
       ''}
 
-      ${d.output "nix eval --json .#yen.ask.deployWaves" {
+      Notice `yen.queries.hostDeps` declares `params = { host = yen.kinds.host; ... };`: passing `{ host = "web"; }` validates parameter names/types, automatically coerces `"web"` into the checked `yen.host.web` reference, and fails closed with `unknown-instance` + spelling suggestions on typos like `"wbe"`.
+
+      ${d.output "nix eval --json .#yen.ask.deployWaves + .#yen.ask.hostDeps" {
         deployWaves = waves;
         dependencyCycles = cycles;
+        inherit webDeps;
       }}
 
       ## Built-in inspection commands on every `yen.mkFlake`

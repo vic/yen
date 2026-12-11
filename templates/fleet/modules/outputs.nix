@@ -1,26 +1,13 @@
-# Wire sinks to real NixOS and embedded Home Manager flake outputs.
+# `std.modules.nixos` handles NixOS, embedded Home Manager, and firewall wiring automatically.
+# Contextual `into` exports a `workstationFirewall` summary only for `workstation = true` hosts.
+{ yen, ... }:
 {
-  inputs,
-  yen,
-  std,
-  ...
-}:
-{
-  yen.kinds.user.sinks.hm.intoParent.nixos = std.lib.hmIntoHost {
-    from = yen.kinds.user.sinks.hm;
-  };
-
-  yen.kinds.host.sinks.firewall.into.nixos = std.lib.firewallModule {
-    from = yen.kinds.machine.sinks.firewall;
-  };
-
-  yen.kinds.host.sinks.nixos.into.out = std.lib.nixos {
-    from = yen.kinds.host.sinks.nixos;
-    builder = inputs.nixpkgs.lib.nixosSystem;
-  };
-
-  yen.aspects.hm-module = {
-    at = yen.kinds.host.where { users = yen.at.nonEmpty; };
-    nixos = inputs.home-manager.nixosModules.home-manager;
+  yen.kinds.host.sinks.firewall.into.out = {
+    at = yen.kinds.host.where { workstation = true; };
+    emit =
+      { host, firewall, ... }:
+      {
+        workstationFirewall.${host.name} = firewall;
+      };
   };
 }

@@ -14,7 +14,7 @@ let
     rawSpec:
     (pipe: s7.finalize pipe.loaded pipe.decl pipe.tree pipe.act pipe.routed pipe.checked) (
       h.fix (p: {
-        refEnv = s2.buildRefEnv p.loaded.modules p.decl p.tree.instData;
+        refEnv = s2.buildRefEnv p.loaded.modules p.decl;
         loaded = s1.load p.refEnv rawSpec;
         decl = s2.declare p.loaded.modules;
         tree = s3.buildTree p.decl;
