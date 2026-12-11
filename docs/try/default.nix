@@ -167,7 +167,7 @@ let
             ":p (yen.explain ${str offPair.aspect} ${str offPair.scope}).whyNot"
             "# 7. Blast radius: the scopes that read from this one."
             ":p yen.impact ${str onPair.scope}"
-            "# 8. Fleet invariants: violations, unknown answers, and the signed seal."
+            "# 8. Fleet invariants (top-level `yen.invariants` plus inline `aspect.invariant` / `role.invariant`):"
             ":p yen.check.violations"
             "yen.check.certified"
             ":p yen.check.seal"
@@ -223,6 +223,12 @@ let
             "# Then type :r here. The REPL reads the files again and `yen` shows your change."
             "# :p help shows this tour again. :? lists every REPL command."
             "# On your own machine, run `nix repl` in a Yen flake and type `:lf .` to get the same `yen`."
+            "#"
+            "# ── Yen 2.0 highlights ───────────────────────────────────────────"
+            "# - `std.modules.nixos`: zero-boilerplate NixOS, embedded/standalone HM, and Darwin outputs."
+            "# - `yen.cycle.block`: boundary middleware blocking listed sinks (used by `home.intercept`)."
+            "# - Reactive `cycle = { tree, ... }:`: query `tree.instances yen.kinds.host` directly (no `tree = [ ... ]` echo)."
+            "# - Inline `invariant` on aspects/roles and direct `yen.facts.has kit.roles.r H` (no `_member`)."
           ]
         )
       )

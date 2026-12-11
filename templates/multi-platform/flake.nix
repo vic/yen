@@ -11,10 +11,5 @@
     yen-std.url = "github:vic/yen?dir=std";
   };
 
-  outputs =
-    inputs:
-    inputs.yen.mkFlake {
-      inherit inputs;
-      inherit (inputs.nixpkgs) lib;
-    } ./modules;
+  outputs = inputs: inputs.yen.mkFlake { inherit inputs; } ./modules;
 }

@@ -37,8 +37,6 @@ let
     "drop"
     "set"
     "on"
-    "wall"
-    "passUp"
     "intercept"
   ];
 
@@ -54,9 +52,11 @@ let
 
   reservedSourceArgs = [
     "self"
+    "parent"
     "scope"
     "sinks"
     "settings"
+    "slots"
     "tree"
     "assembly"
     "role"
@@ -90,24 +90,6 @@ let
     ) (b.filter (k: b.elem k refEnvNames) topKinds);
 
   # ── Trie builder with provenance (`declaredIn`) and `two-answers` conflict detection ──
-  isOpaqueLeaf =
-    v:
-    !b.isAttrs v
-    || h.isRef v
-    || t.isType v
-    || (v ? __sel)
-    || c.isMiddleware v
-    || (v.type or null) == "derivation"
-    || (v ? outPath)
-    || (v ? stdenv)
-    || (v ? legacyPackages)
-    || (v ? _type)
-    || (v ? __functor)
-    || (v ? __yenMany)
-    || (v ? __yenLit)
-    || (v ? __yenEmit)
-    || (v ? __yenBind);
-
   mergeNodes =
     path: a: cNode:
     if a.isGroup && cNode.isGroup then
@@ -169,7 +151,7 @@ let
 
   toTrieNode =
     origin: idx: path: val:
-    if isOpaqueLeaf val || val == { } then
+    if h.isOpaqueLeaf val || val == { } then
       {
         isGroup = false;
         origins = [ origin ];
@@ -398,6 +380,7 @@ let
     out = {
       reduce = r.merge;
       allowOrphan = true;
+      declaredOn = "root";
     };
   };
 
@@ -408,6 +391,15 @@ let
       sn: sDecl:
       if a ? ${sn} && b.isAttrs a.${sn} && b.isAttrs sDecl then h.recursiveMerge a.${sn} sDecl else sDecl
     ) c;
+
+  mergeOwnSinks =
+    kKey: inherited: own:
+    mergeSinkMaps inherited (
+      b.mapAttrs (
+        sn: sDecl:
+        if b.isAttrs sDecl && !(inherited ? ${sn}) then sDecl // { declaredOn = kKey; } else sDecl
+      ) own
+    );
 
   buildInheritedKind =
     acc: flat: kKey:
@@ -432,15 +424,13 @@ let
           use = (foldSupers acc supers "use" [ ] (a: x: a ++ x)) ++ h.toList (raw.use or [ ]);
           drop = (foldSupers acc supers "drop" [ ] (a: x: a ++ x)) ++ h.toList (raw.drop or [ ]);
           set = (foldSupers acc supers "set" [ ] (a: x: a ++ x)) ++ h.toList (raw.set or [ ]);
-          wall = (raw.wall or false) || b.any (sk: acc.${sk}.wall or false) supers;
-          passUp = (foldSupers acc supers "passUp" [ ] (a: x: a ++ x)) ++ h.toList (raw.passUp or [ ]);
           intercept =
             (foldSupers acc supers "intercept" [ ] (a: x: a ++ x)) ++ h.toList (raw.intercept or [ ]);
           on = mergeOnSpec (foldSupers acc supers "on" { } mergeOnSpec) (raw.on or { });
           aspects = raw.aspects or { };
           childKinds = if b.isAttrs (raw.kinds or null) then h.names raw.kinds else [ ];
         })
-          (mergeSinkMaps (foldSupers acc supers "sinks" { } mergeSinkMaps) (raw.sinks or { }))
+          (mergeOwnSinks kKey (foldSupers acc supers "sinks" { } mergeSinkMaps) (raw.sinks or { }))
       )
         (directSupers raw)
     )
@@ -760,6 +750,40 @@ let
     // b.mapAttrs (_: kDecl: mkFactsForKind (kDecl.fields or { })) kinds;
 
   # ── Validation of kinds, sinks, collisions, and top-level keys ──
+  validateForwardEntry =
+    kinds: kKey: sn: fwdKind: targetSink: spec:
+    if b.isAttrs spec && spec ? at && s.isSelector spec.at && !(spec ? emit) then
+      [
+        (h.errWith "kind:${kKey}.sinks.${sn}" "`${fwdKind}.${targetSink}` has `at` without `emit`" {
+          code = "bad-sink-forward";
+          fix = "add `emit = ...;` alongside `at` inside `${fwdKind}.${targetSink}`";
+        })
+      ]
+    else if h.isForwardSpec spec then
+      (
+        if spec ? at then
+          if !(s.isSelector spec.at) then
+            [
+              (h.errWith "kind:${kKey}.sinks.${sn}" "`${fwdKind}.${targetSink}.at` must be a selector" {
+                code = "not-selector";
+                got = b.typeOf spec.at;
+                fix = "pass a selector such as `yen.kinds.<k>.where { ... }`";
+              })
+            ]
+          else
+            s.validate kinds "kind:${kKey}.sinks.${sn}" kKey spec.at
+        else
+          [ ]
+      )
+      ++ (
+        if spec ? wrap then
+          map (e: e // { from = "sink:${kKey}.${sn}"; }) (c.compose (h.toList spec.wrap)).errors
+        else
+          [ ]
+      )
+    else
+      [ ];
+
   validateSink =
     kinds: kKey: sn: sDecl:
     if !b.isAttrs sDecl then
@@ -773,20 +797,39 @@ let
       map (k: h.unknown "kind:${kKey}.sinks.${sn}" [ "kinds" kKey "sinks" sn k ] k sinkKeys) (
         b.filter (k: !(b.elem k sinkKeys)) (h.names sDecl)
       )
-      ++ (if sDecl ? at then s.validate kinds "kind:${kKey}.sinks.${sn}" kKey sDecl.at else [ ]);
+      ++ (if sDecl ? at then s.validate kinds "kind:${kKey}.sinks.${sn}" kKey sDecl.at else [ ])
+      ++ b.concatLists (
+        h.mapAttrsToList (validateForwardEntry kinds kKey sn "into") (
+          if b.isAttrs (sDecl.into or null) then sDecl.into else { }
+        )
+      )
+      ++ b.concatLists (
+        h.mapAttrsToList (validateForwardEntry kinds kKey sn "intoParent") (
+          if b.isAttrs (sDecl.intoParent or null) then sDecl.intoParent else { }
+        )
+      );
 
   validateKind =
     kinds: kKey: raw:
-    map (k: h.unknown "kind:${kKey}" [ "kinds" kKey k ] k kindKeys) (
-      b.filter (k: !(b.elem k kindKeys)) (h.names raw)
-    )
+    map (
+      k:
+      (
+        err:
+        if k == "wall" || k == "passUp" then
+          err
+          // {
+            fix = "use `intercept = [ (yen.cycle.wall [ ... ]) ]` or `(yen.cycle.block [ ... ])` instead of `wall`/`passUp`";
+          }
+        else
+          err
+      )
+        (h.unknown "kind:${kKey}" [ "kinds" kKey k ] k kindKeys)
+    ) (b.filter (k: !(b.elem k kindKeys)) (h.names raw))
     ++ b.concatLists (h.mapAttrsToList (validateSink kinds kKey) (raw.sinks or { }))
-    # a wrong `intercept` or `passUp` fails here: at a kind boundary nothing else would report it
+    # a wrong `intercept` fails here: at a kind boundary nothing else would report it
     ++
       map (e: e // { from = "kind:${kKey}"; })
-        (self._core.cycle.compose (
-          h.toList (raw.intercept or [ ]) ++ [ (self._core.cycle.wall (raw.passUp or [ ])) ]
-        )).errors;
+        (self._core.cycle.compose (h.toList (raw.intercept or [ ]))).errors;
 
   collisionErrors =
     kinds: allSinkNames:
@@ -805,24 +848,341 @@ let
     )
       (h.uniq (map (k: b.elemAt kinds.${k}.path (b.length kinds.${k}.path - 1)) (h.names kinds)));
 
-  mkInstRefWith =
-    data: kindPath: instName:
-    s.attachMethods (
-      data
-      // {
-        __inst = {
-          kind = kindPath;
-          name = instName;
-        };
-        _key = "inst:${h.renderKind kindPath}:${instName}";
-        kind = kindPath;
-        name = instName;
-      }
+  # ── Shallow kit ref builder & kit-level kind/aspect/relation/invariant extractors ──
+  shallowKitPrivateSinks =
+    kitFrags:
+    b.foldl' (
+      acc: f:
+      if b.isAttrs (f.private.sinks or null) then
+        b.foldl' (
+          a2: ownerKind:
+          if b.isAttrs (f.private.sinks.${ownerKind} or null) then
+            a2 // h.genAttrs (h.names f.private.sinks.${ownerKind}) (_: ownerKind)
+          else
+            a2
+        ) acc (h.names f.private.sinks)
+      else
+        acc
+    ) { } kitFrags;
+
+  shallowKitRef =
+    mods: kinds: shallowSinks: kn:
+    (
+      kitFrags:
+      (
+        privSinks:
+        (kitOwnSinks: {
+          roleNames = h.uniq (
+            b.concatMap (f: h.names ((kitsMod.normalizeKitDecl kitOwnSinks f).norm.roles or { })) kitFrags
+          );
+          aspectNames = h.uniq (
+            b.concatMap (f: if b.isAttrs (f.aspects or null) then h.names f.aspects else [ ]) kitFrags
+          );
+          inherit
+            kinds
+            mkKindRef
+            mkSinkRef
+            mkRelRef
+            ;
+          private = {
+            aspects = h.uniq (
+              b.concatMap (
+                f: if b.isAttrs (f.private.aspects or null) then h.names f.private.aspects else [ ]
+              ) kitFrags
+            );
+            kinds = h.uniq (
+              b.concatMap (
+                f: if b.isAttrs (f.private.kinds or null) then h.names f.private.kinds else [ ]
+              ) kitFrags
+            );
+            relations = h.uniq (
+              b.concatMap (
+                f: if b.isAttrs (f.private.relations or null) then h.names f.private.relations else [ ]
+              ) kitFrags
+            );
+            invariants = h.uniq (
+              b.concatMap (
+                f: if b.isAttrs (f.private.invariants or null) then h.names f.private.invariants else [ ]
+              ) kitFrags
+            );
+            sinks = privSinks;
+          };
+        })
+          (shallowSinks ++ h.names privSinks)
+      )
+        (shallowKitPrivateSinks kitFrags)
+    )
+      (b.filter b.isAttrs (map (m: m.yen.kits.${kn} or null) mods));
+
+  injectKitKindsAndSinks =
+    trie: rawKindsMap:
+    (
+      kitsTrie:
+      if kitsTrie == null || !kitsTrie.isGroup then
+        rawKindsMap
+      else
+        (
+          kitNames:
+          (
+            withPrivKinds:
+            b.foldl' (
+              acc: kn:
+              (
+                sinksTrie:
+                if sinksTrie == null then
+                  acc
+                else
+                  (
+                    sinksVal:
+                    if !b.isAttrs sinksVal then
+                      acc
+                    else
+                      b.foldl' (
+                        a2: ownerKind:
+                        (
+                          targetKey:
+                          if targetKey == null || !b.isAttrs (sinksVal.${ownerKind} or null) then
+                            a2
+                          else
+                            (
+                              privSinks:
+                              a2
+                              // {
+                                ${targetKey} = (a2.${targetKey} or { }) // {
+                                  sinks = (a2.${targetKey}.sinks or { }) // privSinks;
+                                };
+                              }
+                            )
+                              (
+                                b.listToAttrs (
+                                  map (sn: {
+                                    name = "_kit_${kn}_${sn}";
+                                    value = sinksVal.${ownerKind}.${sn};
+                                  }) (h.names sinksVal.${ownerKind})
+                                )
+                              )
+                        )
+                          (
+                            if a2 ? ${ownerKind} then
+                              ownerKind
+                            else if a2 ? "_kit_${kn}_${ownerKind}" then
+                              "_kit_${kn}_${ownerKind}"
+                            else
+                              null
+                          )
+                      ) acc (h.names sinksVal)
+                  )
+                    (matNode [ "kits" kn "private" "sinks" ] sinksTrie).value
+              )
+                (trieAt [ "kits" kn "private" "sinks" ] trie)
+            ) withPrivKinds kitNames
+          )
+            (
+              b.foldl' (
+                acc: kn:
+                (
+                  kindsTrie:
+                  if kindsTrie == null then
+                    acc
+                  else
+                    (
+                      pkVal:
+                      if !b.isAttrs pkVal then
+                        acc
+                      else
+                        acc
+                        // b.listToAttrs (
+                          map (pkName: {
+                            name = "_kit_${kn}_${pkName}";
+                            value = pkVal.${pkName};
+                          }) (h.names pkVal)
+                        )
+                    )
+                      (matNode [ "kits" kn "private" "kinds" ] kindsTrie).value
+                )
+                  (trieAt [ "kits" kn "private" "kinds" ] trie)
+              ) rawKindsMap kitNames
+            )
+        )
+          (h.names kitsTrie.children)
+    )
+      (trieAt [ "kits" ] trie);
+
+  kitAspectFrags =
+    rawKits:
+    b.concatLists (
+      h.mapAttrsToList (
+        kn: kd:
+        (pubFrags: privFrags: pubFrags ++ privFrags)
+          (
+            if b.isAttrs (kd.aspects or null) then
+              h.mapAttrsToList (aName: body: {
+                path = [
+                  "kit:${kn}"
+                  aName
+                ];
+                key = "kit:${kn}.${aName}";
+                origin = "kit:${kn}.aspects.${aName}";
+                fileIdx = 0;
+                inherit body;
+              }) kd.aspects
+            else
+              [ ]
+          )
+          (
+            if b.isAttrs (kd.private.aspects or null) then
+              h.mapAttrsToList (aName: body: {
+                path = [ "_kit:${kn}:${aName}" ];
+                key = "_kit:${kn}:${aName}";
+                origin = "kit:${kn}.private.aspects.${aName}";
+                fileIdx = 0;
+                inherit body;
+              }) kd.private.aspects
+            else
+              [ ]
+          )
+      ) rawKits
     );
+
+  kitRelationsMap =
+    rawKits:
+    b.foldl' (
+      acc: kn:
+      (
+        kd:
+        if b.isAttrs (kd.private.relations or null) then
+          acc
+          // b.listToAttrs (
+            map (rn: {
+              name = "_kit_${kn}_${rn}";
+              value = kd.private.relations.${rn};
+            }) (h.names kd.private.relations)
+          )
+        else
+          acc
+      )
+        rawKits.${kn}
+    ) { } (h.names rawKits);
+
+  trieOrigins = trie: path: (n: if n != null then n.origins else [ ]) (trieAt path trie);
+
+  kitInvariantsRes =
+    trie: rawKits:
+    b.foldl'
+      (
+        acc: kn:
+        (
+          kd:
+          (kitInvs: privInvs: roleInvs: {
+            invariants = acc.invariants // kitInvs.invariants // privInvs.invariants // roleInvs.invariants;
+            declaredIn = acc.declaredIn // kitInvs.declaredIn // privInvs.declaredIn // roleInvs.declaredIn;
+          })
+            (
+              if b.isAttrs (kd.invariants or null) then
+                b.foldl'
+                  (a2: iName: {
+                    invariants = a2.invariants // {
+                      "kit:${kn}.${iName}" = kd.invariants.${iName};
+                    };
+                    declaredIn = a2.declaredIn // {
+                      "invariants.kit:${kn}.${iName}" = trieOrigins trie [
+                        "kits"
+                        kn
+                        "invariants"
+                        iName
+                      ];
+                    };
+                  })
+                  {
+                    invariants = { };
+                    declaredIn = { };
+                  }
+                  (h.names kd.invariants)
+              else
+                {
+                  invariants = { };
+                  declaredIn = { };
+                }
+            )
+            (
+              if b.isAttrs (kd.private.invariants or null) then
+                b.foldl'
+                  (a2: iName: {
+                    invariants = a2.invariants // {
+                      "_kit_${kn}_${iName}" = kd.private.invariants.${iName};
+                    };
+                    declaredIn = a2.declaredIn // {
+                      "invariants._kit_${kn}_${iName}" = trieOrigins trie [
+                        "kits"
+                        kn
+                        "private"
+                        "invariants"
+                        iName
+                      ];
+                    };
+                  })
+                  {
+                    invariants = { };
+                    declaredIn = { };
+                  }
+                  (h.names kd.private.invariants)
+              else
+                {
+                  invariants = { };
+                  declaredIn = { };
+                }
+            )
+            (
+              if b.isAttrs (kd.roles or null) then
+                b.foldl'
+                  (
+                    a2: rn:
+                    (
+                      rd:
+                      (
+                        invs:
+                        if invs == [ ] then
+                          a2
+                        else
+                          {
+                            invariants = a2.invariants // {
+                              "krole:${kn}.${rn}" = if b.length invs == 1 then b.head invs else invs;
+                            };
+                            declaredIn = a2.declaredIn // {
+                              "invariants.krole:${kn}.${rn}" = trieOrigins trie [
+                                "kits"
+                                kn
+                              ];
+                            };
+                          }
+                      )
+                        (if b.isAttrs rd && rd ? invariant then b.filter b.isFunction (h.toList rd.invariant) else [ ])
+                    )
+                      kd.roles.${rn}
+                  )
+                  {
+                    invariants = { };
+                    declaredIn = { };
+                  }
+                  (h.names kd.roles)
+              else
+                {
+                  invariants = { };
+                  declaredIn = { };
+                }
+            )
+        )
+          rawKits.${kn}
+      )
+      {
+        invariants = { };
+        declaredIn = { };
+      }
+      (h.names rawKits);
 
   # ── Build lazy `refEnv` purely from shallow module shapes (ZERO trie forcing -> ZERO cycles!) ──
   buildRefEnv =
-    mods: decl: instData:
+    mods: decl:
     (
       topKinds: shallowSinks:
       (
@@ -833,14 +1193,7 @@ let
           inherit (kRefs) root;
           aspects = aspMod.shallowAspectTreeAt shallowSinks mods [ ];
           kits = h.genAttrs (shallowSectionKeys mods "kits") (
-            kn:
-            kitsMod.mkKitRef kn (
-              h.uniq (
-                b.concatMap (
-                  m: if b.isAttrs (m.yen.kits.${kn}.roles or null) then h.names m.yen.kits.${kn}.roles else [ ]
-                ) mods
-              )
-            )
+            kn: kitsMod.mkKitRef kn (shallowKitRef mods decl.kinds shallowSinks kn)
           );
           assemblies = h.genAttrs (shallowSectionKeys mods "assemblies") (
             an: decl.assemblies.${an}.ref or (kitsMod.mkAsmRef an "" [ ])
@@ -851,7 +1204,7 @@ let
           inherit (decl) labels;
         }
         // h.genAttrs (b.filter (tk: tk != "root") topKinds) (
-          tk: h.genAttrs (shallowSectionKeys mods tk) (n: mkInstRefWith (instData.${tk}.${n} or { }) [ tk ] n)
+          tk: h.genAttrs (shallowSectionKeys mods tk) (n: mkInstRef [ tk ] n)
         )
       )
         (h.genAttrs topKinds (tk: mkKindRef decl.kinds [ tk ] (h.names (shallowKindTree mods [ tk ]))))
@@ -867,186 +1220,250 @@ let
       (
         rawKindsMat:
         (
-          rawKindsMap:
+          kitsMat:
           (
-            flatKinds:
+            rawKits0:
             (
-              inh:
+              rawKindsMap:
               (
-                kinds:
+                flatKinds:
                 (
-                  allSinkNames:
+                  inh:
                   (
-                    aspectsRes:
+                    kinds:
                     (
-                      kitsMat:
+                      allSinkNames:
                       (
                         rawKits:
                         (
-                          asmsMat:
+                          aspectsRes:
                           (
-                            asmExpanded:
+                            asmsMat:
                             (
-                              helpersMat:
+                              asmExpanded:
                               (
-                                relsMat:
+                                helpersMat:
                                 (
-                                  invsMat:
+                                  relsMat:
                                   (
-                                    queriesMat:
+                                    invsMat:
                                     (
-                                      labelsMat:
+                                      queriesMat:
                                       (
-                                        flakeMat:
+                                        labelsMat:
                                         (
-                                          topKindNames:
+                                          flakeMat:
                                           (
-                                            unknownTopErrs:
-                                            (kindValErrs: {
-                                              inherit
-                                                trie
-                                                kinds
-                                                allSinkNames
-                                                topKindNames
-                                                ;
-                                              inherit (inh) subtypes supertypes;
-                                              inherit (aspectsRes) aspects;
-                                              kits = rawKits;
-                                              inherit (asmExpanded) assemblies;
-                                              helpers = helpersMat.value;
-                                              relations = relsMat.value;
-                                              invariants = invsMat.value;
-                                              queries = queriesMat.value;
-                                              labels = labelsMat.value;
-                                              flake = if trieAt [ "flake" ] trie == null then null else flakeMat.value;
-                                              declaredIn = collectDeclaredIn [ ] trie;
-                                              declErrors =
-                                                trie.errors
-                                                ++ rawKindsMat.errors
-                                                ++ inh.errors
-                                                ++ unknownTopErrs
-                                                ++ kindValErrs
-                                                ++ collisionErrors kinds allSinkNames
-                                                ++ refEnvCollisions topKindNames
-                                                ++ aspectsRes.errors
-                                                ++ kitsMat.errors
-                                                ++ asmsMat.errors
-                                                ++ asmExpanded.errors
-                                                ++ helpersMat.errors
-                                                ++ labelsMat.errors
-                                                ++ flakeMat.errors;
-                                            })
-                                              (b.concatLists (h.mapAttrsToList (k: d: validateKind kinds k d.raw) flatKinds))
-                                          )
+                                            topKindNames:
                                             (
-                                              map (k: h.unknown "yen" [ "yen" k ] k (reservedTop ++ topKindNames)) (
-                                                b.filter (k: !(b.elem k reservedTop) && !(b.elem k topKindNames)) (shallowTopKeys mods)
-                                              )
+                                              unknownTopErrs:
+                                              (kindValErrs: aspectInvRes: kitInvRes: {
+                                                inherit
+                                                  trie
+                                                  kinds
+                                                  allSinkNames
+                                                  topKindNames
+                                                  ;
+                                                inherit (inh) subtypes supertypes;
+                                                inherit (aspectsRes) aspects;
+                                                kits = rawKits;
+                                                inherit (asmExpanded) assemblies;
+                                                helpers = helpersMat.value;
+                                                relations = (if b.isAttrs relsMat.value then relsMat.value else { }) // kitRelationsMap rawKits;
+                                                invariants =
+                                                  (if b.isAttrs invsMat.value then invsMat.value else { })
+                                                  // aspectInvRes.invariants
+                                                  // kitInvRes.invariants;
+                                                queries = queriesMat.value;
+                                                labels = labelsMat.value;
+                                                flake = if trieAt [ "flake" ] trie == null then null else flakeMat.value;
+                                                declaredIn = collectDeclaredIn [ ] trie // aspectInvRes.declaredIn // kitInvRes.declaredIn;
+                                                declErrors =
+                                                  trie.errors
+                                                  ++ rawKindsMat.errors
+                                                  ++ inh.errors
+                                                  ++ unknownTopErrs
+                                                  ++ kindValErrs
+                                                  ++ collisionErrors kinds allSinkNames
+                                                  ++ refEnvCollisions topKindNames
+                                                  ++ aspectsRes.errors
+                                                  ++ kitsMat.errors
+                                                  ++ asmsMat.errors
+                                                  ++ asmExpanded.errors
+                                                  ++ helpersMat.errors
+                                                  ++ invsMat.errors
+                                                  ++ labelsMat.errors
+                                                  ++ flakeMat.errors;
+                                              })
+                                                (b.concatLists (h.mapAttrsToList (k: d: validateKind kinds k d.raw) flatKinds))
+                                                (b.foldl'
+                                                  (
+                                                    acc: aKey:
+                                                    (
+                                                      asp:
+                                                      (
+                                                        invs:
+                                                        if invs == [ ] then
+                                                          acc
+                                                        else if b.length invs == 1 then
+                                                          {
+                                                            invariants = acc.invariants // {
+                                                              "aspect:${aKey}" = b.head invs;
+                                                            };
+                                                            declaredIn = acc.declaredIn // {
+                                                              "invariants.aspect:${aKey}" = asp.origins;
+                                                            };
+                                                          }
+                                                        else
+                                                          {
+                                                            invariants =
+                                                              acc.invariants
+                                                              // b.listToAttrs (
+                                                                b.genList (i: {
+                                                                  name = "aspect:${aKey}#${toString i}";
+                                                                  value = b.elemAt invs i;
+                                                                }) (b.length invs)
+                                                              );
+                                                            declaredIn =
+                                                              acc.declaredIn
+                                                              // b.listToAttrs (
+                                                                b.genList (i: {
+                                                                  name = "invariants.aspect:${aKey}#${toString i}";
+                                                                  value = asp.origins;
+                                                                }) (b.length invs)
+                                                              );
+                                                          }
+                                                      )
+                                                        asp.invariants
+                                                    )
+                                                      aspectsRes.aspects.${aKey}
+                                                  )
+                                                  {
+                                                    invariants = { };
+                                                    declaredIn = { };
+                                                  }
+                                                  (h.names aspectsRes.aspects)
+                                                )
+                                                (kitInvariantsRes trie rawKits)
                                             )
+                                              (
+                                                map (k: h.unknown "yen" [ "yen" k ] k (reservedTop ++ topKindNames)) (
+                                                  b.filter (k: !(b.elem k reservedTop) && !(b.elem k topKindNames)) (shallowTopKeys mods)
+                                                )
+                                              )
+                                          )
+                                            (h.uniq ([ "root" ] ++ shallowSectionKeys mods "kinds"))
                                         )
-                                          (h.uniq ([ "root" ] ++ shallowSectionKeys mods "kinds"))
+                                          (
+                                            if trieAt [ "flake" ] trie == null then
+                                              {
+                                                value = null;
+                                                errors = [ ];
+                                              }
+                                            else
+                                              matNode [ "flake" ] (trieAt [ "flake" ] trie)
+                                          )
                                       )
                                         (
-                                          if trieAt [ "flake" ] trie == null then
+                                          if trieAt [ "labels" ] trie == null then
                                             {
-                                              value = null;
+                                              value = { };
                                               errors = [ ];
                                             }
                                           else
-                                            matNode [ "flake" ] (trieAt [ "flake" ] trie)
+                                            matNode [ "labels" ] (trieAt [ "labels" ] trie)
                                         )
                                     )
                                       (
-                                        if trieAt [ "labels" ] trie == null then
+                                        if trieAt [ "queries" ] trie == null then
                                           {
                                             value = { };
                                             errors = [ ];
                                           }
                                         else
-                                          matNode [ "labels" ] (trieAt [ "labels" ] trie)
+                                          matNode [ "queries" ] (trieAt [ "queries" ] trie)
                                       )
                                   )
                                     (
-                                      if trieAt [ "queries" ] trie == null then
+                                      if trieAt [ "invariants" ] trie == null then
                                         {
                                           value = { };
                                           errors = [ ];
                                         }
                                       else
-                                        matNode [ "queries" ] (trieAt [ "queries" ] trie)
+                                        matNode [ "invariants" ] (trieAt [ "invariants" ] trie)
                                     )
                                 )
                                   (
-                                    if trieAt [ "invariants" ] trie == null then
+                                    if trieAt [ "relations" ] trie == null then
                                       {
                                         value = { };
                                         errors = [ ];
                                       }
                                     else
-                                      matNode [ "invariants" ] (trieAt [ "invariants" ] trie)
+                                      matNode [ "relations" ] (trieAt [ "relations" ] trie)
                                   )
                               )
                                 (
-                                  if trieAt [ "relations" ] trie == null then
+                                  if trieAt [ "helpers" ] trie == null then
                                     {
                                       value = { };
                                       errors = [ ];
                                     }
                                   else
-                                    matNode [ "relations" ] (trieAt [ "relations" ] trie)
+                                    matNode [ "helpers" ] (trieAt [ "helpers" ] trie)
                                 )
                             )
                               (
-                                if trieAt [ "helpers" ] trie == null then
-                                  {
-                                    value = { };
-                                    errors = [ ];
-                                  }
-                                else
-                                  matNode [ "helpers" ] (trieAt [ "helpers" ] trie)
+                                kitsMod.expandAll {
+                                  inherit kinds;
+                                  inherit (inh) subtypes;
+                                  kits = rawKits;
+                                  refBuilders = {
+                                    inherit mkKindRef mkSinkRef mkRelRef;
+                                  };
+                                } asmsMat.value
                               )
                           )
                             (
-                              kitsMod.expandAll {
-                                inherit kinds;
-                                inherit (inh) subtypes;
-                                kits = rawKits;
-                              } asmsMat.value
+                              if trieAt [ "assemblies" ] trie == null then
+                                {
+                                  value = { };
+                                  errors = [ ];
+                                }
+                              else
+                                matNode [ "assemblies" ] (trieAt [ "assemblies" ] trie)
                             )
                         )
-                          (
-                            if trieAt [ "assemblies" ] trie == null then
-                              {
-                                value = { };
-                                errors = [ ];
-                              }
-                            else
-                              matNode [ "assemblies" ] (trieAt [ "assemblies" ] trie)
-                          )
+                          (aspMod.extractAspectsWith (kitAspectFrags rawKits) mods kinds allSinkNames)
                       )
-                        (if b.isAttrs kitsMat.value then kitsMat.value else { })
+                        (kitsMod.normalizeAll allSinkNames rawKits0)
                     )
-                      (
-                        if trieAt [ "kits" ] trie == null then
-                          {
-                            value = { };
-                            errors = [ ];
-                          }
-                        else
-                          matNode [ "kits" ] (trieAt [ "kits" ] trie)
-                      )
+                      (h.uniq (b.concatLists (h.mapAttrsToList (_: kd: h.names kd.sinks) kinds)))
                   )
-                    (aspMod.extractAspects mods kinds allSinkNames)
+                    inh.kinds
                 )
-                  (h.uniq (b.concatLists (h.mapAttrsToList (_: kd: h.names kd.sinks) kinds)))
+                  (resolveKindsInheritance flatKinds)
               )
-                inh.kinds
+                (flattenKindsAt [ ] rawKindsMap)
             )
-              (resolveKindsInheritance flatKinds)
+              (
+                injectKitKindsAndSinks trie (
+                  { root = { }; } // (if b.isAttrs rawKindsMat.value then rawKindsMat.value else { })
+                )
+              )
           )
-            (flattenKindsAt [ ] rawKindsMap)
+            (if b.isAttrs kitsMat.value then kitsMat.value else { })
         )
-          ({ root = { }; } // (if b.isAttrs rawKindsMat.value then rawKindsMat.value else { }))
+          (
+            if trieAt [ "kits" ] trie == null then
+              {
+                value = { };
+                errors = [ ];
+              }
+            else
+              matNode [ "kits" ] (trieAt [ "kits" ] trie)
+          )
       )
         (
           if trieAt [ "kinds" ] trie == null then

@@ -72,7 +72,7 @@ in
       ${d.sh ''
         nix eval .#yen.ok
         nix eval .#nixos
-        # With std.lib.nixos wired, activate a machine with:
+        # With std.modules.nixos (or std.lib.nixos) wired, activate a machine with:
         sudo nixos-rebuild switch --flake .#web
       ''}
 

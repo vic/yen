@@ -11,10 +11,5 @@
     yen-std.url = "github:vic/yen?dir=std";
   };
 
-  outputs =
-    inputs:
-    inputs.yen.mkFlake {
-      inherit inputs;
-      std = inputs.yen-std;
-    } ./modules;
+  outputs = inputs: inputs.yen.mkFlake { inherit inputs; } ./modules;
 }

@@ -4,29 +4,26 @@
 }:
 let
   b = builtins;
-  allHosts = {
-    instances = yen.kinds.host;
-  };
 in
 {
-  # 1. Whole-fleet discovery: automatically export an ISO package for every `form = iso` host.
+  # 1. Whole-fleet discovery: query `tree.instances yen.kinds.host` directly (no `tree = [ ... ]` echo).
   yen.aspects.export-isos = {
     at = yen.root;
     cycle =
       { tree, ... }:
       {
-        tree = [ allHosts ];
         out.releaseImages = b.listToAttrs (
           map (h: {
             name = "${h.name}-iso";
             value = "isoImage(${h.name})";
-          }) (b.filter (h: yen.same h.form yen.form.iso) (tree.select allHosts))
+          }) (b.filter (h: yen.same h.form yen.form.iso) (tree.instances yen.kinds.host))
         );
       };
   };
 
-  # 2. Reuse a normal `nixos` aspect inside a guest container without editing `gitea-app`:
-  #    redirect `guest.nixos` -> `host.containers.<guest>` and shift container ports by +10000.
+  # 2. Reuse normal `nixos` + `firewall` features inside a guest container without editing `gitea-app`:
+  #    - `redirect` moves `guest.sinks.nixos` -> `host.sinks.containers` (matched by SinkRef identity)
+  #    - symmetric `isolateSink` (`sources -> val -> ...`) shifts `guest.sinks.firewall` port +10000
   yen.kinds.guest.intercept = yen.cycle.compose [
     (yen.cycle.redirect yen.kinds.guest.sinks.nixos yen.kinds.host.sinks.containers (
       { guest, ... }:

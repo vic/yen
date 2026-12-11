@@ -7,6 +7,7 @@ let
   h = self._core.helpers;
   t = self._core.types;
   r = self._core.reduce;
+  s = self._core.select;
   d = self._core.datalog;
   dr = self._core.datalog_ref;
   sc = self._core.select_compile;
@@ -201,67 +202,235 @@ let
       }
       (h.names decl.aspects);
 
+  dropTargetHasRules = tk: [
+    {
+      head = [
+        "drop:${tk}"
+        (v "S")
+      ];
+      pos = [
+        [
+          "ancestor"
+          (v "S")
+          (v "Anc")
+        ]
+        [
+          "dropSub:${tk}"
+          (v "Anc")
+        ]
+      ];
+      neg = [ ];
+    }
+    {
+      head = [
+        "has:${tk}"
+        (v "S")
+      ];
+      pos = [
+        [
+          "req:${tk}"
+          (v "S")
+        ]
+      ];
+      neg = [
+        [
+          "drop:${tk}"
+          (v "S")
+        ]
+      ];
+    }
+  ];
+
   compileAssemblyRoleRules =
-    decl:
-    b.foldl'
+    decl: droppedTargets:
+    (
+      roleComp:
       (
-        acc: asmName:
-        (
-          asm:
-          b.foldl' (
-            a2: roleName:
-            (
-              roleObj:
-              (
-                rmPred:
-                (comp: {
-                  rules =
-                    a2.rules
-                    ++ comp.rules
-                    ++ [
-                      {
-                        head = [
-                          "has:arole:${asmName}:${roleName}"
-                          (v "S")
-                        ];
-                        pos = [
-                          [
-                            rmPred
-                            (v "S")
-                          ]
-                        ];
-                        neg = [ ];
-                      }
-                      {
-                        head = [
-                          "has:krole:${asm.kit}:${roleName}"
-                          (v "S")
-                        ];
-                        pos = [
-                          [
-                            rmPred
-                            (v "S")
-                          ]
-                        ];
-                        neg = [ ];
-                      }
-                    ];
-                  exts = a2.exts // comp.exts;
-                })
-                  (sc.compile "role_${asmName}_${roleName}" [ rmPred ] roleObj.at)
-              )
-                "roleMatch:${asmName}:${roleName}"
-            )
-              asm.roles.${roleName}
-          ) acc (h.names asm.roles)
-        )
-          decl.assemblies.${asmName}
+        roleKeys:
+        roleComp
+        // {
+          rules =
+            roleComp.rules
+            ++ b.concatMap (tk: if droppedTargets ? ${tk} then dropTargetHasRules tk else [ ]) roleKeys;
+        }
       )
-      {
-        rules = [ ];
-        exts = { };
-      }
-      (h.names decl.assemblies);
+        (
+          h.uniq (
+            b.concatLists (
+              h.mapAttrsToList (
+                asmName: asm:
+                b.concatMap (rn: [
+                  "arole:${asmName}:${rn}"
+                  "krole:${asm.kit}:${rn}"
+                ]) (h.names asm.roles)
+              ) decl.assemblies
+            )
+          )
+        )
+    )
+      (
+        b.foldl'
+          (
+            acc: asmName:
+            (
+              asm:
+              b.foldl' (
+                a2: roleName:
+                (
+                  roleObj:
+                  (
+                    rmPred: aroleKey: kroleKey:
+                    (
+                      comp:
+                      (
+                        dNorm:
+                        (
+                          useRules:
+                          (
+                            dropSelfRules:
+                            (dropSubRules: {
+                              rules =
+                                a2.rules
+                                ++ comp.rules
+                                ++ [
+                                  {
+                                    head = [
+                                      (targetReqPred droppedTargets aroleKey)
+                                      (v "S")
+                                    ];
+                                    pos = [
+                                      [
+                                        rmPred
+                                        (v "S")
+                                      ]
+                                    ];
+                                    neg =
+                                      if droppedTargets ? ${kroleKey} then
+                                        [
+                                          [
+                                            "drop:${kroleKey}"
+                                            (v "S")
+                                          ]
+                                        ]
+                                      else
+                                        [ ];
+                                  }
+                                  {
+                                    head = [
+                                      (targetReqPred droppedTargets kroleKey)
+                                      (v "S")
+                                    ];
+                                    pos = [
+                                      [
+                                        rmPred
+                                        (v "S")
+                                      ]
+                                    ];
+                                    neg =
+                                      if droppedTargets ? ${aroleKey} then
+                                        [
+                                          [
+                                            "drop:${aroleKey}"
+                                            (v "S")
+                                          ]
+                                        ]
+                                      else
+                                        [ ];
+                                  }
+                                ]
+                                ++ useRules
+                                ++ dropSelfRules
+                                ++ dropSubRules;
+                              exts = a2.exts // comp.exts;
+                            })
+                              (
+                                b.concatMap (
+                                  dr:
+                                  (
+                                    dk:
+                                    h.optional (dk != null) {
+                                      head = [
+                                        "dropSub:${dk}"
+                                        (v "S")
+                                      ];
+                                      pos = [
+                                        [
+                                          "has:${aroleKey}"
+                                          (v "S")
+                                        ]
+                                      ];
+                                      neg = [ ];
+                                    }
+                                  )
+                                    (aspectKeyOf dr)
+                                ) dNorm.subtree
+                              )
+                          )
+                            (
+                              b.concatMap (
+                                dr:
+                                (
+                                  dk:
+                                  h.optional (dk != null) {
+                                    head = [
+                                      "drop:${dk}"
+                                      (v "S")
+                                    ];
+                                    pos = [
+                                      [
+                                        "has:${aroleKey}"
+                                        (v "S")
+                                      ]
+                                    ];
+                                    neg = [ ];
+                                  }
+                                )
+                                  (aspectKeyOf dr)
+                              ) dNorm.self
+                            )
+                        )
+                          (
+                            b.concatMap (
+                              u:
+                              (
+                                uk:
+                                h.optional (uk != null) {
+                                  head = [
+                                    (targetReqPred droppedTargets uk)
+                                    (v "S")
+                                  ];
+                                  pos = [
+                                    [
+                                      "has:${aroleKey}"
+                                      (v "S")
+                                    ]
+                                  ];
+                                  neg = [ ];
+                                }
+                              )
+                                (aspectKeyOf (unwrapUseRef u))
+                            ) (roleObj.use or [ ])
+                          )
+                      )
+                        (normScopeDrop (roleObj.drop or [ ]))
+                    )
+                      (sc.compile "role_${asmName}_${roleName}" [ rmPred ] roleObj.at)
+                  )
+                    "roleMatch:${asmName}:${roleName}"
+                    "arole:${asmName}:${roleName}"
+                    "krole:${asm.kit}:${roleName}"
+                )
+                  asm.roles.${roleName}
+              ) acc (h.names asm.roles)
+            )
+              decl.assemblies.${asmName}
+          )
+          {
+            rules = [ ];
+            exts = { };
+          }
+          (h.names decl.assemblies)
+      );
 
   # Scope-level `use` and `drop` EDB facts from declared instances
   normScopeDrop =
@@ -283,6 +452,17 @@ let
       b.filter (x: x != null) (
         b.concatLists (
           h.mapAttrsToList (_: asp: map aspectKeyOf (asp.dropSelf ++ asp.dropSubtree)) decl.aspects
+        )
+        ++ b.concatLists (
+          h.mapAttrsToList (
+            _: asm:
+            b.concatLists (
+              h.mapAttrsToList (
+                _: roleObj:
+                (dNorm: map aspectKeyOf (dNorm.self ++ dNorm.subtree)) (normScopeDrop (roleObj.drop or [ ]))
+              ) asm.roles
+            )
+          ) decl.assemblies
         )
         ++ b.concatMap (
           scObj: (dNorm: map aspectKeyOf (dNorm.self ++ dNorm.subtree)) (normScopeDrop scObj.drop)
@@ -388,56 +568,8 @@ let
       ) (solvedDb."has:${tk}".rows or [ ])
     ) (h.uniq (allHasTargets decl));
 
-  # ── Spawn assembly `_member` scopes from `roleMatch(asm, role, S)` & check cardinality ──
-  mkMemberScope =
-    hostScope: asm: roleObj:
-    (
-      id:
-      h.fix (ms: {
-        __scope = {
-          inherit id;
-          kind = [ "_member" ];
-          name = "${asm.name}.${roleObj.name}";
-          path = hostScope.__scope.path ++ [
-            {
-              kind = [ "_member" ];
-              name = "${asm.name}.${roleObj.name}";
-            }
-          ];
-        };
-        __instRef = roleObj.ref;
-        _key = "scope:${id}";
-        inherit id;
-        kindKey = "_member";
-        kind = [ "_member" ];
-        name = "${asm.name}.${roleObj.name}";
-        parent = hostScope;
-        data = { };
-        use = h.toList (roleObj.decl.use or [ ]);
-        drop = roleObj.decl.drop or [ ];
-        set = h.toList (roleObj.decl.set or [ ]);
-        order = roleObj.decl.order or 0;
-        nestedRaw = { };
-        depth = hostScope.depth + 1;
-        up = hostScope.up ++ [ ms ];
-        rup = [ ms ] ++ hostScope.rup;
-        children = [ ];
-        descendants = [ ];
-        isMember = true;
-        assemblyName = asm.name;
-        kitName = asm.kit;
-        roleName = roleObj.name;
-        assemblyRef = asm.ref;
-        roleRef = roleObj.kitRoleRef;
-        asmRoleRef = roleObj.ref;
-        roleSettings = roleObj.settings;
-        roleDecl = roleObj.decl;
-        inherit (roleObj) exportsSchema;
-      })
-    )
-      "${hostScope.id}/_member:${asm.name}.${roleObj.name}";
-
-  spawnMembers =
+  # ── Build direct role bindings on matched scopes `S` (zero synthetic `_member` scopes) & check cardinality ──
+  buildMemberBindings =
     decl: tree: solvedDb:
     b.foldl'
       (
@@ -452,8 +584,8 @@ let
                 matchedIds:
                 (
                   cnt:
-                  (minErr: maxErr: newMembers: {
-                    members = a2.members ++ newMembers;
+                  (minErr: maxErr: newBindings: {
+                    bindings = a2.bindings ++ newBindings;
                     errors = a2.errors ++ minErr ++ maxErr;
                   })
                     (h.optional (cnt < roleObj.min) (
@@ -480,13 +612,29 @@ let
                           fix = "narrow `roles.${roleName}.at` to at most ${toString roleObj.max} scope(s)";
                         }
                     ))
-                    (map (sid: mkMemberScope tree.byId.${sid} asm roleObj) matchedIds)
+                    (
+                      map (sid: {
+                        scope = tree.byId.${sid};
+                        assemblyName = asm.name;
+                        kitName = asm.kit;
+                        roleName = roleObj.name;
+                        assemblyRef = asm.ref;
+                        roleRef = roleObj.kitRoleRef;
+                        asmRoleRef = roleObj.ref;
+                        roleSettings = roleObj.settings;
+                        slots = asm.slots or { };
+                        roleUse = roleObj.use or [ ];
+                        roleSet = roleObj.set or [ ];
+                        roleDecl = roleObj.decl;
+                        inherit (roleObj) exportsSchema;
+                      }) matchedIds
+                    )
                 )
                   (b.length matchedIds)
               )
                 (
                   b.sort (x: y: x < y) (
-                    map (row: b.elemAt row 1) (solvedDb."roleMatch:${asmName}:${roleName}".rows or [ ])
+                    map (row: b.elemAt row 1) (solvedDb."has:arole:${asmName}:${roleName}".rows or [ ])
                   )
                 )
             )
@@ -496,55 +644,14 @@ let
           decl.assemblies.${asmName}
       )
       {
-        members = [ ];
+        bindings = [ ];
         errors = [ ];
       }
       (h.names decl.assemblies);
 
-  memberFacts =
-    members:
-    b.concatMap (
-      m:
-      [
-        [
-          "scope"
-          m.id
-        ]
-        [
-          "node"
-          m.id
-        ]
-        [
-          "kind"
-          "_member"
-          m.id
-        ]
-        [
-          "parent"
-          m.id
-          m.parent.id
-        ]
-        [
-          "has"
-          "krole:${m.kitName}:${m.roleName}"
-          m.id
-        ]
-        [
-          "has"
-          "arole:${m.assemblyName}:${m.roleName}"
-          m.id
-        ]
-      ]
-      ++ map (anc: [
-        "ancestor"
-        m.id
-        anc.id
-      ]) (b.tail m.rup)
-    ) members;
-
-  # ── Ranked `settings` resolution per active `(aspectKey, scopeId)` via `reduce.layers` ──
+  # ── Ranked `settings` resolution per active `(aspectKey, scopeId)` via `reduce.layers` / `ty.combine` ──
   # Ranks: 0 (schema defaults) < 10 (root `set`) < 10 + depth (ancestor `set`)
-  #      < 100 (scope `set`) < 200 (active aspect `use` bind) < 300 (scope `use` bind)
+  #      < 100 (aspect `set`) < 150 (scope `set`) < 200 (active aspect `use` bind) < 300 (scope `use` bind)
   bindEntriesFor =
     targetKey: origin: rank: list:
     b.concatMap (
@@ -564,38 +671,6 @@ let
       else
         [ ]
     ) list;
-
-  schemaDefaults =
-    schemaNode:
-    b.listToAttrs (
-      b.concatMap (
-        sk:
-        (
-          entry:
-          if t.isType entry then
-            (
-              ty:
-              h.optional ty.hasDefault {
-                name = sk;
-                value = ty.default;
-              }
-            )
-              (t.toType entry)
-          else if h.isPlainAttrs entry then
-            (
-              sub:
-              h.optional (sub != { }) {
-                name = sk;
-                value = sub;
-              }
-            )
-              (schemaDefaults entry)
-          else
-            [ ]
-        )
-          schemaNode.${sk}
-      ) (h.names schemaNode)
-    );
 
   checkSettingsNode =
     decl: aKey: scope: path: schemaNode: valNode:
@@ -622,7 +697,7 @@ let
               if valNode ? ${sk} then
                 {
                   value = acc.value // {
-                    ${sk} = valNode.${sk};
+                    ${sk} = t.applyDefaults ty valNode.${sk};
                   };
                   errors =
                     acc.errors
@@ -631,7 +706,7 @@ let
               else if ty.hasDefault then
                 {
                   value = acc.value // {
-                    ${sk} = ty.default;
+                    ${sk} = t.applyDefaults ty ty.default;
                   };
                   inherit (acc) errors;
                 }
@@ -666,8 +741,144 @@ let
       }
       (h.names schemaNode);
 
+  resolveSettingsNode =
+    decl: aKey: scope: path: schemaNode: explicitLayers:
+    b.foldl'
+      (
+        acc: sk:
+        (
+          entry:
+          if !(t.isType entry) && h.isPlainAttrs entry then
+            (
+              subLayers:
+              (sub: {
+                value = acc.value // {
+                  ${sk} = sub.value;
+                };
+                errors = acc.errors ++ sub.errors;
+              })
+                (resolveSettingsNode decl aKey scope (path ++ [ sk ]) entry subLayers)
+            )
+              (
+                b.concatMap (
+                  l:
+                  if h.isPlainAttrs l.value.set && l.value.set ? ${sk} && h.isPlainAttrs l.value.set.${sk} then
+                    [
+                      (
+                        l
+                        // {
+                          value = l.value // {
+                            set = l.value.set.${sk};
+                          };
+                        }
+                      )
+                    ]
+                  else
+                    [ ]
+                ) explicitLayers
+              )
+          else
+            (
+              ty:
+              (
+                matching:
+                if ty.combine != null then
+                  if matching == [ ] then
+                    checkSettingsNode decl aKey scope path { ${sk} = entry; } { }
+                  else
+                    (
+                      red:
+                      (finalVal: {
+                        value = acc.value // {
+                          ${sk} = finalVal;
+                        };
+                        errors =
+                          acc.errors
+                          ++ map (
+                            e:
+                            e
+                            // {
+                              aspect = aKey;
+                              scope = scope.id;
+                            }
+                          ) red.errors
+                          ++ t.checkWith decl.subtypes "aspect:${aKey}@${scope.id}" (path ++ [ sk ]) ty red.value;
+                      })
+                        (t.applyDefaults ty red.value)
+                    )
+                      (
+                        ty.combine (
+                          map (l: {
+                            inherit (l) from aspect origin;
+                            value = l.value.set.${sk};
+                          }) matching
+                        )
+                      )
+                else
+                  (
+                    fieldLayers:
+                    (
+                      merged:
+                      (checked: {
+                        value = acc.value // {
+                          ${sk} = checked.value.${sk};
+                        };
+                        errors =
+                          acc.errors
+                          ++ map (
+                            e:
+                            e
+                            // {
+                              code = if e.code == "layer-conflict" then "settings-conflict" else e.code;
+                              aspect = aKey;
+                              scope = scope.id;
+                            }
+                          ) merged.errors
+                          ++ checked.errors;
+                      })
+                        (checkSettingsNode decl aKey scope path { ${sk} = entry; } merged.value)
+                    )
+                      (r.layers fieldLayers)
+                  )
+                    (
+                      h.optional ty.hasDefault {
+                        from = "default";
+                        aspect = aKey;
+                        origin = "default";
+                        value = {
+                          rank = 0;
+                          set = {
+                            ${sk} = ty.default;
+                          };
+                        };
+                      }
+                      ++ map (
+                        l:
+                        l
+                        // {
+                          value = l.value // {
+                            set = {
+                              ${sk} = l.value.set.${sk};
+                            };
+                          };
+                        }
+                      ) matching
+                    )
+              )
+                (b.filter (l: h.isPlainAttrs l.value.set && l.value.set ? ${sk}) explicitLayers)
+            )
+              (t.toType entry)
+        )
+          schemaNode.${sk}
+      )
+      {
+        value = { };
+        errors = [ ];
+      }
+      (h.names schemaNode);
+
   resolveSettingsFor =
-    decl: activeByScope: scope: aKey: asp:
+    decl: activeByScope: activeRolesByScope: scope: aKey: asp:
     if asp.settingsSchema == { } then
       {
         value = { };
@@ -677,54 +888,85 @@ let
       (
         targetKey:
         (
-          defaultLayer: ancSetLayers: selfSetLayers: aspUseLayers: selfUseLayers:
-          (
-            merged:
-            (checked: {
-              inherit (checked) value;
-              errors =
-                map (
-                  e:
-                  e
-                  // {
-                    code = if e.code == "layer-conflict" then "settings-conflict" else e.code;
-                    aspect = aKey;
-                    scope = scope.id;
-                  }
-                ) merged.errors
-                ++ checked.errors;
-            })
-              (checkSettingsNode decl aKey scope [ "settings" ] asp.settingsSchema merged.value)
+          ancSetLayers: aspSetLayers: selfSetLayers: aspUseLayers: roleUseLayers: roleSetLayers: selfUseLayers:
+          resolveSettingsNode decl aKey scope [ "settings" ] asp.settingsSchema (
+            ancSetLayers
+            ++ aspSetLayers
+            ++ selfSetLayers
+            ++ aspUseLayers
+            ++ roleUseLayers
+            ++ roleSetLayers
+            ++ selfUseLayers
           )
-            (r.layers (defaultLayer ++ ancSetLayers ++ selfSetLayers ++ aspUseLayers ++ selfUseLayers))
         )
-          (
-            (
-              defs:
-              h.optional (defs != { }) {
-                from = "default";
-                aspect = aKey;
-                origin = "default";
-                value = {
-                  rank = 0;
-                  set = defs;
-                };
-              }
-            )
-              (schemaDefaults asp.settingsSchema)
-          )
-          (b.concatMap (anc: bindEntriesFor targetKey "set@${anc.id}" (10 + anc.depth) anc.set) (
-            b.tail scope.rup
-          ))
-          (bindEntriesFor targetKey "set@${scope.id}" 100 scope.set)
+          (b.concatMap (
+            anc:
+            bindEntriesFor targetKey "set@${anc.id}" (10 + anc.depth) anc.set
+            ++ b.concatMap (
+              otherKey:
+              bindEntriesFor targetKey "set:${otherKey}@${anc.id}" (10 + anc.depth) (
+                decl.aspects.${otherKey}.set or [ ]
+              )
+            ) (activeByScope.${anc.id} or [ ])
+            ++ b.concatMap (
+              bnd:
+              bindEntriesFor targetKey "roleSet:${bnd.assemblyName}.${bnd.roleName}@${anc.id}" (
+                10 + anc.depth
+              ) bnd.roleSet
+            ) (activeRolesByScope.${anc.id} or [ ])
+          ) (h.reverse (b.tail scope.rup)))
+          (b.concatMap (
+            otherKey:
+            bindEntriesFor targetKey "set:${otherKey}@${scope.id}" 100 (decl.aspects.${otherKey}.set or [ ])
+          ) (activeByScope.${scope.id} or [ ]))
+          (bindEntriesFor targetKey "set@${scope.id}" 150 scope.set)
           (b.concatMap (
             otherKey:
             bindEntriesFor targetKey "use:${otherKey}@${scope.id}" 200 (decl.aspects.${otherKey}.use or [ ])
-            ++ bindEntriesFor targetKey "set:${otherKey}@${scope.id}" 100 (decl.aspects.${otherKey}.set or [ ])
           ) (activeByScope.${scope.id} or [ ]))
+          (b.concatMap (
+            bnd:
+            bindEntriesFor targetKey "roleUse:${bnd.assemblyName}.${bnd.roleName}@${scope.id}" 225 bnd.roleUse
+          ) (activeRolesByScope.${scope.id} or [ ]))
+          (b.concatMap (
+            bnd:
+            bindEntriesFor targetKey "roleSet:${bnd.assemblyName}.${bnd.roleName}@${scope.id}" 250 bnd.roleSet
+          ) (activeRolesByScope.${scope.id} or [ ]))
           (bindEntriesFor targetKey "use@${scope.id}" 300 scope.use)
       )
         "aspect:${aKey}";
+
+  compileForwardAtRules =
+    kKey: sn: sDecl: dir:
+    (
+      fwdMap:
+      b.foldl'
+        (
+          acc: targetSink:
+          (
+            spec:
+            if h.isForwardSpec spec && spec ? at && s.isSelector spec.at then
+              (comp: {
+                rules = acc.rules ++ comp.rules;
+                exts = acc.exts // comp.exts;
+              })
+                (
+                  sc.compile "sink${dir}_${kKey}_${sn}_${targetSink}" [
+                    "sinkIntoAt:${kKey}:${sn}:${dir}:${targetSink}"
+                  ] spec.at
+                )
+            else
+              acc
+          )
+            fwdMap.${targetSink}
+        )
+        {
+          rules = [ ];
+          exts = { };
+        }
+        (h.names fwdMap)
+    )
+      (if b.isAttrs (sDecl.${dir} or null) then sDecl.${dir} else { });
 
   compileSinkAtRules =
     decl:
@@ -737,14 +979,21 @@ let
             a2: sn:
             (
               sDecl:
-              if !(sDecl ? at) then
-                a2
-              else
-                (comp: {
-                  rules = a2.rules ++ comp.rules;
-                  exts = a2.exts // comp.exts;
-                })
-                  (sc.compile "sinkat_${kKey}_${sn}" [ "sinkAt:${kKey}:${sn}" ] sDecl.at)
+              (atComp: intoComp: intoParComp: {
+                rules = a2.rules ++ atComp.rules ++ intoComp.rules ++ intoParComp.rules;
+                exts = a2.exts // atComp.exts // intoComp.exts // intoParComp.exts;
+              })
+                (
+                  if sDecl ? at then
+                    sc.compile "sinkat_${kKey}_${sn}" [ "sinkAt:${kKey}:${sn}" ] sDecl.at
+                  else
+                    {
+                      rules = [ ];
+                      exts = { };
+                    }
+                )
+                (compileForwardAtRules kKey sn sDecl "into")
+                (compileForwardAtRules kKey sn sDecl "intoParent")
             )
               kd.sinks.${sn}
           ) acc (h.names (kd.sinks or { }))
@@ -761,137 +1010,140 @@ let
   activate =
     decl: tree:
     (
-      aspCompiled: asmCompiled: sinkCompiled: relCompiled:
+      droppedTargets:
       (
-        allRules: allExts: allFacts:
+        aspCompiled: asmCompiled: sinkCompiled: relCompiled:
         (
-          solved:
+          allRules: allExts: allFacts:
           (
-            hasFacts:
+            solved:
             (
-              activeMap: activeByScope:
+              hasFacts:
               (
-                membersRes:
+                activeMap: activeByScope:
                 (
-                  allScopes:
+                  bindingsRes:
                   (
-                    settingsRes:
-                    (undefList: {
-                      inherit
-                        solved
-                        allScopes
-                        hasFacts
-                        ;
-                      inherit (membersRes) members;
-                      byId =
-                        tree.byId
-                        // b.listToAttrs (
-                          map (m: {
-                            name = m.id;
-                            value = m;
-                          }) membersRes.members
-                        );
-                      active = activeMap;
-                      inherit activeByScope;
-                      settings = b.mapAttrs (_: b.mapAttrs (_: x: x.value)) settingsRes;
-                      undefined = undefList;
-                      memberFacts = memberFacts membersRes.members;
-                      activateErrors =
-                        solved.errors
-                        ++ relCompiled.errors
-                        ++ membersRes.errors
-                        ++ b.concatLists (
-                          h.mapAttrsToList (
-                            _: perScope: b.concatLists (h.mapAttrsToList (_: x: x.errors) perScope)
-                          ) settingsRes
-                        );
-                      explain =
-                        aspRef: scopeRef:
-                        (targetAtom: {
-                          active = solved.model.holds targetAtom;
-                          undefined = solved.model.isUndefined targetAtom;
-                          proof = d.proof solved.rules solved.model solved.certificate targetAtom;
-                          whyNot = d.whyNot solved.rules solved.model targetAtom;
-                        })
-                          [
-                            "has:${
-                              if h.isAspectRef aspRef || h.isKitRoleRef aspRef || h.isAssemblyRoleRef aspRef then
-                                d2.hasTargetKey aspRef
-                              else if b.isString aspRef && decl.aspects ? ${aspRef} then
-                                "aspect:${aspRef}"
-                              else
-                                d2.hasTargetKey aspRef
-                            }"
-                            (if h.isScope scopeRef then scopeRef.__scope.id else toString scopeRef)
-                          ];
-                    })
+                    activeRolesByScope:
+                    (
+                      settingsRes:
+                      (undefList: {
+                        inherit
+                          solved
+                          hasFacts
+                          ;
+                        allScopes = tree.scopes;
+                        members = [ ];
+                        memberFacts = [ ];
+                        memberBindings = bindingsRes.bindings;
+                        inherit (tree) byId;
+                        active = activeMap;
+                        inherit activeByScope;
+                        settings = b.mapAttrs (_: b.mapAttrs (_: x: x.value)) settingsRes;
+                        undefined = undefList;
+                        activateErrors =
+                          solved.errors
+                          ++ relCompiled.errors
+                          ++ bindingsRes.errors
+                          ++ b.concatLists (
+                            h.mapAttrsToList (
+                              _: perScope: b.concatLists (h.mapAttrsToList (_: x: x.errors) perScope)
+                            ) settingsRes
+                          );
+                        explain =
+                          aspRef: scopeRef:
+                          (targetAtom: {
+                            active = solved.model.holds targetAtom;
+                            undefined = solved.model.isUndefined targetAtom;
+                            proof = d.proof solved.rules solved.model solved.certificate targetAtom;
+                            whyNot = d.whyNot solved.rules solved.model targetAtom;
+                          })
+                            [
+                              "has:${
+                                if h.isAspectRef aspRef || h.isKitRoleRef aspRef || h.isAssemblyRoleRef aspRef then
+                                  d2.hasTargetKey aspRef
+                                else if b.isString aspRef && decl.aspects ? ${aspRef} then
+                                  "aspect:${aspRef}"
+                                else
+                                  d2.hasTargetKey aspRef
+                              }"
+                              (if h.isScope scopeRef then scopeRef.__scope.id else toString scopeRef)
+                            ];
+                      })
+                        (
+                          map (a: {
+                            aspect = b.substring 4 (b.stringLength (b.head a) - 4) (b.head a);
+                            scope = b.elemAt a 1;
+                          }) (b.filter (a: h.hasPrefix "has:" (b.head a)) solved.model.undefined)
+                        )
+                    )
                       (
-                        map (a: {
-                          aspect = b.substring 4 (b.stringLength (b.head a) - 4) (b.head a);
-                          scope = b.elemAt a 1;
-                        }) (b.filter (a: h.hasPrefix "has:" (b.head a)) solved.model.undefined)
+                        b.mapAttrs (
+                          aKey: asp:
+                          b.listToAttrs (
+                            map (sid: {
+                              name = sid;
+                              value = resolveSettingsFor decl activeByScope activeRolesByScope tree.byId.${sid} aKey asp;
+                            }) (b.filter (sid: activeMap.${aKey}.${sid} or false) (map (x: x.id) tree.scopes))
+                          )
+                        ) decl.aspects
                       )
                   )
-                    (
-                      b.mapAttrs (
-                        aKey: asp:
-                        b.listToAttrs (
-                          map (sid: {
-                            name = sid;
-                            value = resolveSettingsFor decl activeByScope tree.byId.${sid} aKey asp;
-                          }) (b.filter (sid: activeMap.${aKey}.${sid} or false) (map (x: x.id) tree.scopes))
-                        )
-                      ) decl.aspects
-                    )
+                    (b.groupBy (x: x.scope.id) bindingsRes.bindings)
                 )
-                  (tree.scopes ++ membersRes.members)
+                  (buildMemberBindings decl tree solved.db)
               )
-                (spawnMembers decl tree solved.db)
-            )
-              (h.genAttrs (h.names decl.aspects) (
-                aKey:
-                h.genAttrs (map (x: x.id) tree.scopes) (
-                  sid:
-                  solved.model.holds [
-                    "has:aspect:${aKey}"
-                    sid
-                  ]
-                )
-              ))
-              (
-                h.genAttrs (map (x: x.id) tree.scopes) (
-                  sid:
-                  b.filter (
-                    aKey:
+                (h.genAttrs (h.names decl.aspects) (
+                  aKey:
+                  h.genAttrs (map (x: x.id) tree.scopes) (
+                    sid:
                     solved.model.holds [
                       "has:aspect:${aKey}"
                       sid
                     ]
-                  ) (h.names decl.aspects)
+                  )
+                ))
+                (
+                  h.genAttrs (map (x: x.id) tree.scopes) (
+                    sid:
+                    b.filter (
+                      aKey:
+                      solved.model.holds [
+                        "has:aspect:${aKey}"
+                        sid
+                      ]
+                    ) (h.names decl.aspects)
+                  )
                 )
-              )
+            )
+              (collectHasFacts decl solved.db)
           )
-            (collectHasFacts decl solved.db)
+            (d.solveProgramWith { ext = allExts; } allRules allFacts)
         )
-          (d.solveProgramWith { ext = allExts; } allRules allFacts)
+          (
+            aspCompiled.rules
+            ++ asmCompiled.rules
+            ++ sinkCompiled.rules
+            ++ relCompiled.rules
+            ++ (
+              if relReadsHas (relCompiled.rules ++ sinkCompiled.rules ++ aspCompiled.rules) then
+                bridgeHasRules decl
+              else
+                [ ]
+            )
+          )
+          (b.mapAttrs (
+            _: fn: ts:
+            fn (tree.scopeView.${b.elemAt ts 0} or (b.elemAt ts 0)) == true
+          ) (aspCompiled.exts // asmCompiled.exts // sinkCompiled.exts))
+          (tree.edbFacts ++ scopeControlFacts droppedTargets tree.scopes)
       )
-        (
-          aspCompiled.rules
-          ++ asmCompiled.rules
-          ++ sinkCompiled.rules
-          ++ relCompiled.rules
-          ++ (if relReadsHas relCompiled.rules then bridgeHasRules decl else [ ])
-        )
-        (b.mapAttrs (
-          _: fn: ts:
-          fn (tree.scopeView.${b.elemAt ts 0} or (b.elemAt ts 0)) == true
-        ) (aspCompiled.exts // asmCompiled.exts // sinkCompiled.exts))
-        (tree.edbFacts ++ scopeControlFacts (droppedTargetSet decl tree.scopes) tree.scopes)
+        (compileAspectRules decl droppedTargets)
+        (compileAssemblyRoleRules decl droppedTargets)
+        (compileSinkAtRules decl)
+        (compileAllRelations decl.relations)
     )
-      (compileAspectRules decl (droppedTargetSet decl tree.scopes))
-      (compileAssemblyRoleRules decl)
-      (compileSinkAtRules decl)
-      (compileAllRelations decl.relations);
+      (droppedTargetSet decl tree.scopes);
 in
 {
   inherit activate;

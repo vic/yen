@@ -87,6 +87,18 @@ let
     )
       (readSinksOf decl);
 
+  invMessageOf =
+    fn:
+    if !b.isFunction fn then
+      null
+    else
+      (body: if b.isAttrs body && b.isString (body.message or null) then body.message else null) (
+        fn (b.mapAttrs (x: _: d.mkVar x) (b.functionArgs fn))
+      );
+
+  invMessagesOf =
+    invs: b.mapAttrs (_: vDecl: h.first (m: m != null) (map invMessageOf (h.toList vDecl))) invs;
+
   # ── Compile `yen.invariants` through the one by-reference rule compiler; the head is the `bad` row ──
   compileInvariants =
     invs:
@@ -292,7 +304,7 @@ let
       }
     else
       (
-        invC:
+        invC: invMsgs:
         (
           shapeErrs:
           (
@@ -344,16 +356,34 @@ let
                           && solved.errors == [ ]
                         )
                     )
-                      (map (a: {
-                        invariant = b.elemAt a 1;
-                        at = if b.length a == 3 then b.elemAt a 2 else h.drop 2 a;
-                        atom = a;
-                      }) (b.filter (a: b.head a == "bad") solved.model.true))
-                      (map (a: {
-                        invariant = b.elemAt a 1;
-                        at = if b.length a == 3 then b.elemAt a 2 else h.drop 2 a;
-                        atom = a;
-                      }) (b.filter (a: b.head a == "bad") solved.model.undefined))
+                      (map (
+                        a:
+                        (
+                          invName: msg:
+                          {
+                            invariant = invName;
+                            at = if b.length a == 3 then b.elemAt a 2 else h.drop 2 a;
+                            atom = a;
+                          }
+                          // (if msg != null then { message = msg; } else { })
+                        )
+                          (b.elemAt a 1)
+                          (invMsgs.${b.elemAt a 1} or null)
+                      ) (b.filter (a: b.head a == "bad") solved.model.true))
+                      (map (
+                        a:
+                        (
+                          invName: msg:
+                          {
+                            invariant = invName;
+                            at = if b.length a == 3 then b.elemAt a 2 else h.drop 2 a;
+                            atom = a;
+                          }
+                          // (if msg != null then { message = msg; } else { })
+                        )
+                          (b.elemAt a 1)
+                          (invMsgs.${b.elemAt a 1} or null)
+                      ) (b.filter (a: b.head a == "bad") solved.model.undefined))
                       (d.verifyCertificate solved.rules solved.certificate)
                   )
                     (d.solveProgram { } invRules allFacts)
@@ -368,7 +398,8 @@ let
         )
           (invShapeErrors decl.invariants ++ invC.errors)
       )
-        (compileInvariants decl.invariants);
+        (compileInvariants decl.invariants)
+        (invMessagesOf decl.invariants);
 
   checkAll =
     loaded: decl: tree: act: routed:

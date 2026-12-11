@@ -85,7 +85,8 @@ in
 
       ## Wiring resources straight into NixOS
 
-      Three one-line helpers in `std.lib` convert those sinks into real NixOS modules (zero boilerplate per host):
+      Importing ${d.std.modules.nixos} bridges `firewall`, `persist`, `caches`, `unfree`, `insecure`, and `overlays` into NixOS automatically.
+      Or use three one-line helpers in `std.lib` to convert those sinks explicitly:
 
       ${d.nix ''
         yen.kinds.host.sinks = {

@@ -165,7 +165,9 @@ let
         if hm == [ ] then { } else { hm.${machine.name}.${user.name} = mergeModules hm; };
       yen.kinds.home.sinks.hm.into.out =
         { home, hm, ... }:
-        if hm == [ ] then { } else { home.${home.name} = mergeModules hm; };
+        {
+          home.${home.name} = mergeModules hm;
+        };
     };
 
   # Source links for std entries. A kit or a file module links to its file. Any other entry links
@@ -376,13 +378,6 @@ let
     }\n\n${page.body}\n";
 
   isRepoDoc = target: target == "README.md" || target == "CONTRIBUTING.md";
-
-  allSections = {
-    instances = yen.kinds.section;
-  };
-  allPages = {
-    instances = yen.kinds.page;
-  };
 
   sortBy = key: xs: b.sort (x: y: key x < key y) xs;
 
@@ -645,8 +640,7 @@ in
     cycle =
       { tree, sidebar, ... }:
       {
-        tree = [ allSections ];
-        siteFiles."docs/src/sidebar.json" = renderSidebar (tree.select allSections) sidebar;
+        siteFiles."docs/src/sidebar.json" = renderSidebar (tree.instances yen.kinds.section) sidebar;
       };
   };
 
@@ -654,16 +648,16 @@ in
     at = yen.root;
     cycle =
       { tree, ... }:
-      {
-        tree = [ allPages ];
+      (pages: {
         assertions = {
-          "site.links-resolve" = brokenLinks (tree.select allPages) == [ ];
-          "site.tupu-cycle-linked" = unlinkedBrandPages (tree.select allPages) == [ ];
-          "site.no-generic-result-title" = genericResultTitlePages (tree.select allPages) == [ ];
-          "site.std-linked" = unlinkedStdPages (tree.select allPages) == [ ];
+          "site.links-resolve" = brokenLinks pages == [ ];
+          "site.tupu-cycle-linked" = unlinkedBrandPages pages == [ ];
+          "site.no-generic-result-title" = genericResultTitlePages pages == [ ];
+          "site.std-linked" = unlinkedStdPages pages == [ ];
           "site.std-links-hit-definitions" = missedStdDefs == [ ];
         };
-      };
+      })
+        (tree.instances yen.kinds.page);
   };
 
   yen.aspects.collect-checks = {

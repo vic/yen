@@ -1,6 +1,6 @@
 # Cycle.js reactive middleware & interception algebra.
 # Components are `sources -> sinks` in a lazy fixpoint. Middleware intercepts incoming `sources`
-# (and `tree.select` responses) and outgoing `sinks` (and `tree` requests) using refs, never strings.
+# (and `tree.select` responses) and outgoing `sinks` using refs, never strings.
 self:
 let
   b = builtins;
@@ -96,6 +96,19 @@ let
     )
       (asMiddleware "cycle.apply" mw0);
 
+  mkTree = select: {
+    inherit select;
+    instances = k: select { instances = k; };
+    children = sel: select { children = sel; };
+    descendants = sel: select { descendants = sel; };
+    scopes = sel: select { scopes = sel; };
+    scopesOf = r: select { scopesOf = r; };
+    nearest = k: select { nearest = k; };
+    holds = sel: select { holds = sel; };
+    active = select { active = true; };
+    graph = select { graph = true; };
+  };
+
   # Intercept Tree Driver requests going OUT and `tree.select` responses coming IN.
   interceptTree =
     {
@@ -105,15 +118,82 @@ let
     mkMiddleware {
       before =
         sources:
-        sources
-        // {
-          tree = (sources.tree or { }) // {
-            select = req: onResponse req ((sources.tree.select or (_: null)) (onRequest req));
-          };
-        };
-      after =
-        _: sinks: if sinks ? tree then sinks // { tree = map onRequest (h.toList sinks.tree); } else sinks;
+        (
+          wrappedSelect:
+          sources
+          // {
+            tree = (sources.tree or { }) // mkTree wrappedSelect;
+          }
+        )
+          (req: onResponse req ((sources.tree.select or (_: null)) (onRequest req)));
     };
+
+  # SinkRef identity + subtype compatibility matching (no bare `.name` collisions!).
+  sinkKindMatch =
+    subtypes: refKind: actualKind:
+    b.elem actualKind (subtypes.${refKind} or [ refKind ]);
+
+  declaredOf =
+    sinkDeclared: sinkRef:
+    (k: if sinkDeclared == null then k else sinkDeclared.${k}.${sinkRef.__sink.name} or k) (
+      h.renderKind sinkRef.__sink.kind
+    );
+
+  matchesRefPair =
+    subtypes: sinkDeclared: targetKind: targetDeclaredOn: ref: elemSinkRef:
+    (
+      refKind: refDecl:
+      if h.isSinkRef elemSinkRef then
+        (
+          elemKind: elemDecl:
+          sinkKindMatch subtypes refKind elemKind
+          || sinkKindMatch subtypes refDecl elemDecl
+          || (
+            targetKind != null
+            && sinkKindMatch subtypes elemKind targetKind
+            && sinkKindMatch subtypes refKind targetKind
+          )
+        )
+          (h.renderKind elemSinkRef.__sink.kind)
+          (declaredOf sinkDeclared elemSinkRef)
+      else if targetKind == null then
+        true
+      else
+        sinkKindMatch subtypes refKind targetKind
+        || (targetDeclaredOn != null && sinkKindMatch subtypes refDecl targetDeclaredOn)
+    )
+      (h.renderKind ref.__sink.kind)
+      (declaredOf sinkDeclared ref);
+
+  matchesAfterSink =
+    sources: sinkRef: elemSinkRef:
+    if h.isSinkRef elemSinkRef && elemSinkRef.__sink.name != sinkRef.__sink.name then
+      false
+    else if !(sources ? __yenSinkMeta) then
+      true
+    else
+      (
+        tInfo:
+        if
+          sources ? __yenInterceptDepth && (tInfo == null || tInfo.depth < sources.__yenInterceptDepth)
+        then
+          false
+        else
+          matchesRefPair sources.__yenSinkMeta.subtypes (sources.__yenSinkMeta.declared or null) (
+            if tInfo == null then null else tInfo.kind
+          ) (if tInfo == null then null else tInfo.declaredOn or null) sinkRef elemSinkRef
+      )
+        (sources.__yenSinkMeta.targets.${sinkRef.__sink.name} or null);
+
+  matchesBoundaryElem =
+    ctx: elem: ref:
+    if elem.sink != ref.__sink.name then
+      false
+    else if !(ctx ? __subtypes) then
+      true
+    else
+      matchesRefPair ctx.__subtypes (ctx.__sinkDeclared or null) (ctx.__targetKind or null
+      ) (ctx.__targetDeclaredOn or null) ref (elem.sinkRef or null);
 
   # Intercept the incoming source of `sinkRef` (and `sources.sinks.<sink>`).
   isolateSource =
@@ -133,15 +213,41 @@ let
           };
       };
 
-  # Transform every value emitted to `sinkRef` (handles single values and `yen.many`).
-  mapMany =
-    fn: raw:
-    if b.isAttrs raw && raw ? __yenMany then
-      h.many (b.filter (x: x != null) (map fn raw.__yenMany))
+  # Transform every matching value emitted to `sinkRef` (handles single values, `__yenEmit`, and `yen.many`).
+  isolateSinkItem =
+    sources: sinkRef: transform: item:
+    if b.isAttrs item && item ? __yenEmit && h.isSinkRef item.__yenEmit.sink then
+      if matchesAfterSink sources sinkRef item.__yenEmit.sink then
+        (
+          v:
+          if v == null then
+            null
+          else
+            {
+              __yenEmit = {
+                sink = item.__yenEmit.sink;
+                value = v;
+              };
+            }
+        )
+          (transform sources item.__yenEmit.value)
+      else
+        item
+    else if matchesAfterSink sources sinkRef null then
+      transform sources item
     else
-      fn raw;
+      item;
 
-  # A component that emits nothing on `sinkRef` has nothing to transform.
+  isolateSinkRaw =
+    sources: sinkRef: transform: raw:
+    if b.isAttrs raw && raw ? __yenMany then
+      (kept: if kept == [ ] then null else h.many kept) (
+        b.filter (x: x != null) (map (isolateSinkItem sources sinkRef transform) raw.__yenMany)
+      )
+    else
+      isolateSinkItem sources sinkRef transform raw;
+
+  # Symmetric sink isolation: works in BOTH `aspect.wrap` (`after`) and `kind.intercept` (`boundary`).
   isolateSink =
     sinkRef: transform:
     if !h.isSinkRef sinkRef then
@@ -153,10 +259,23 @@ let
           if !(sinks ? ${sinkRef.__sink.name}) then
             sinks
           else
-            sinks // { ${sinkRef.__sink.name} = mapMany (transform sources) sinks.${sinkRef.__sink.name}; };
+            (
+              next:
+              if next == null then
+                b.removeAttrs sinks [ sinkRef.__sink.name ]
+              else
+                sinks // { ${sinkRef.__sink.name} = next; }
+            )
+              (isolateSinkRaw sources sinkRef transform sinks.${sinkRef.__sink.name});
+        boundary =
+          ctx: elem:
+          if matchesBoundaryElem ctx elem sinkRef then
+            (v: if v == null then null else elem // { value = v; }) (transform ctx elem.value)
+          else
+            elem;
       };
 
-  # Redirect emissions from `fromSinkRef` to `toSinkRef` (transforming each value).
+  # Redirect emissions from `fromSinkRef` to `toSinkRef` (transforming each matching value).
   mergeEmitVals =
     existing: added:
     if existing == null then
@@ -178,18 +297,70 @@ let
           if !(sinks ? ${fromSinkRef.__sink.name}) then
             sinks
           else
-            b.removeAttrs sinks [ fromSinkRef.__sink.name ]
-            // {
-              ${toSinkRef.__sink.name} = mergeEmitVals (sinks.${toSinkRef.__sink.name} or null) (
-                mapMany (transform sources) sinks.${fromSinkRef.__sink.name}
+            (
+              res:
+              (
+                base:
+                if res.moved == [ ] then
+                  sinks
+                else
+                  base
+                  // {
+                    ${toSinkRef.__sink.name} = mergeEmitVals (base.${toSinkRef.__sink.name} or null) (
+                      if b.length res.moved == 1 then b.head res.moved else h.many res.moved
+                    );
+                  }
+              )
+                (
+                  if res.kept == [ ] then
+                    b.removeAttrs sinks [ fromSinkRef.__sink.name ]
+                  else
+                    sinks
+                    // {
+                      ${fromSinkRef.__sink.name} = if b.length res.kept == 1 then b.head res.kept else h.many res.kept;
+                    }
+                )
+            )
+              (
+                b.foldl'
+                  (
+                    acc: item:
+                    if b.isAttrs item && item ? __yenEmit && h.isSinkRef item.__yenEmit.sink then
+                      if matchesAfterSink sources fromSinkRef item.__yenEmit.sink then
+                        acc
+                        // {
+                          moved = acc.moved ++ [
+                            {
+                              __yenEmit = {
+                                sink = toSinkRef;
+                                value = transform sources item.__yenEmit.value;
+                              };
+                            }
+                          ];
+                        }
+                      else
+                        acc // { kept = acc.kept ++ [ item ]; }
+                    else if matchesAfterSink sources fromSinkRef null then
+                      acc // { moved = acc.moved ++ [ (transform sources item) ]; }
+                    else
+                      acc // { kept = acc.kept ++ [ item ]; }
+                  )
+                  {
+                    kept = [ ];
+                    moved = [ ];
+                  }
+                  (
+                    (raw: if b.isAttrs raw && raw ? __yenMany then raw.__yenMany else [ raw ])
+                      sinks.${fromSinkRef.__sink.name}
+                  )
               );
-            };
         boundary =
           ctx: elem:
-          if elem.sink == fromSinkRef.__sink.name then
+          if matchesBoundaryElem ctx elem fromSinkRef then
             elem
             // {
               sink = toSinkRef.__sink.name;
+              sinkRef = toSinkRef;
               value = transform ctx elem.value;
             }
           else
@@ -198,7 +369,11 @@ let
 
   # Drop emissions on `sinkRef` matching predicate `pred sources val` (keep when `pred` is true).
   filterSink =
-    sinkRef: pred: isolateSink sinkRef (sources: val: if pred sources val then val else null);
+    sinkRef: pred:
+    if !h.isSinkRef sinkRef then
+      notSinkRef "cycle.filterSink"
+    else
+      isolateSink sinkRef (sources: val: if pred sources val then val else null);
 
   # Kind-boundary wall interceptor: stops all upward sink elements crossing this kind
   # EXCEPT sinks explicitly listed by SinkRef in `allowSinkRefs`.
@@ -208,12 +383,27 @@ let
       notSinkRef "cycle.wall"
     else
       (
-        allowedNames:
+        allowedRefs:
         mkMiddleware {
-          boundary = _: elem: if b.elem elem.sink allowedNames then elem else null;
+          boundary = ctx: elem: if b.any (matchesBoundaryElem ctx elem) allowedRefs then elem else null;
         }
       )
-        (map (r: r.__sink.name) (h.toList allowSinkRefs));
+        (h.toList allowSinkRefs);
+
+  # Kind-boundary block interceptor: drops ONLY listed SinkRefs crossing this kind,
+  # letting all other sinks (including open-world custom sinks) pass upward.
+  block =
+    denySinkRefs:
+    if !b.all h.isSinkRef (h.toList denySinkRefs) then
+      notSinkRef "cycle.block"
+    else
+      (
+        deniedRefs:
+        mkMiddleware {
+          boundary = ctx: elem: if b.any (matchesBoundaryElem ctx elem) deniedRefs then null else elem;
+        }
+      )
+        (h.toList denySinkRefs);
 
   # Transform/remap ANY upward sink element crossing a kind boundary (`{ sink; from; aspect; origin; value; } -> elem | null`).
   onBoundary =
@@ -229,12 +419,14 @@ in
     wrap
     compose
     apply
+    mkTree
     interceptTree
     isolateSource
     isolateSink
     redirect
     filterSink
     wall
+    block
     onBoundary
     ;
 }

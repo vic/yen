@@ -428,6 +428,43 @@ let
         };
     }
   );
+
+  # 6. Inline `aspect.invariant` (across multi-file fragments) + custom `message` on violations!
+  inlineInvFleet = yen.eval [
+    ({ yen, ... }: {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.host.fields.role = yen.types.str;
+      yen.host.db = {
+        role = "db";
+      };
+      yen.aspects.ssh = {
+        at = yen.kinds.host;
+        invariant = { H }: {
+          bad = H;
+          message = "db hosts must never run ssh";
+          pos = [
+            (yen.facts.has yen.aspects.ssh H)
+            (yen.facts.host.role H "db")
+          ];
+        };
+      };
+    })
+    ({ yen, ... }: {
+      yen.aspects.ssh.invariant = { H }: {
+        bad = H;
+        message = "second inline rule";
+        pos = [
+          (yen.facts.has yen.aspects.ssh H)
+          (yen.facts.host.role H "nonexistent")
+        ];
+      };
+      yen.invariants.top-msg = { H }: {
+        bad = H;
+        message = "top-level custom message";
+        pos = [ (yen.facts.host.role H "db") ];
+      };
+    })
+  ];
 in
 {
   tc-derived-transitive = yes (
@@ -531,5 +568,17 @@ in
     aggInvFleet.check ? lean
     && b.elem "\"aggregate\"" aggInvFleet.check.lean.externals
     && b.any (r: b.any (a: b.head a == "\"aggregate\"") r.pos) aggInvFleet.check.lean.rules
+  );
+  inline-aspect-invariant-and-custom-message = yes (
+    !inlineInvFleet.ok
+    && b.length inlineInvFleet.check.violations == 2
+    && b.any (
+      v: v.invariant == "aspect:ssh#0" && (v.message or null) == "db hosts must never run ssh"
+    ) inlineInvFleet.check.violations
+    && b.any (
+      v: v.invariant == "top-msg" && (v.message or null) == "top-level custom message"
+    ) inlineInvFleet.check.violations
+    && b.isString (b.toJSON inlineInvFleet.check.lean)
+    && b.length inlineInvFleet.check.lean.rules == 3
   );
 }

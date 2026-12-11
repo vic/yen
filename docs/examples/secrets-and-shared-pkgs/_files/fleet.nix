@@ -5,9 +5,6 @@
 }:
 let
   b = builtins;
-  allHosts = {
-    instances = yen.kinds.host;
-  };
 in
 {
   imports = [ std.modules.all ];
@@ -75,7 +72,6 @@ in
       (
         peers:
         (leader: {
-          tree = [ allHosts ];
           out.pkgsPlan.${host.name} =
             if yen.same host leader then
               { role = "leader"; }
@@ -87,6 +83,6 @@ in
         })
           (b.head peers)
       )
-        (b.filter (h: h.sharedPkgs && yen.same h.system host.system) (tree.select allHosts));
+        (b.filter (h: h.sharedPkgs && yen.same h.system host.system) (tree.instances yen.kinds.host));
   };
 }

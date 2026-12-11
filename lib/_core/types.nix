@@ -83,14 +83,14 @@ let
     name = "rawFunction";
     desc = "a function passed verbatim without arg-filling";
     raw = true;
-    checkFn = b.isFunction;
+    checkFn = h.isCallable;
   };
   functionTo =
     retType:
     mkType {
       name = "functionTo(${(toType retType).name})";
       desc = "a function returning ${(toType retType).desc}";
-      checkFn = b.isFunction;
+      checkFn = h.isCallable;
     };
 
   kind = mkType {
@@ -185,13 +185,76 @@ let
 
   record =
     fields:
-    mkType {
-      name = "record({ ${b.concatStringsSep ", " (h.names fields)} })";
-      desc = "a structured record with fields ${b.concatStringsSep ", " (h.names fields)}";
-      outerKind = "record";
-      fields = b.mapAttrs (_: toType) fields;
-      checkFn = h.isPlainAttrs;
-    };
+    (
+      fMap:
+      mkType {
+        name = "record({ ${b.concatStringsSep ", " (h.names fields)} })";
+        desc = "a structured record with fields ${b.concatStringsSep ", " (h.names fields)}";
+        outerKind = "record";
+        fields = fMap;
+        recordFields = fMap;
+        checkFn = h.isPlainAttrs;
+      }
+    )
+      (b.mapAttrs (_: toType) fields);
+
+  applyDefaults =
+    schema: val:
+    if !isType schema then
+      val
+    else
+      (
+        ty:
+        if val == null then
+          if ty.nullable then
+            null
+          else if ty.hasDefault then
+            applyDefaults ty ty.default
+          else
+            null
+        else if (ty.outerKind or null) == "maybe" then
+          applyDefaults ty.elemType val
+        else if (ty.outerKind or null) == "listOf" && b.isList val then
+          map (applyDefaults ty.elemType) val
+        else if (ty.outerKind or null) == "attrsOf" && h.isPlainAttrs val then
+          b.mapAttrs (_: applyDefaults ty.elemType) val
+        else if (ty.outerKind or null) == "record" && h.isPlainAttrs val then
+          (
+            rFields:
+            val
+            // b.listToAttrs (
+              b.concatMap (
+                k:
+                (
+                  fTy:
+                  if val ? ${k} then
+                    [
+                      {
+                        name = k;
+                        value = applyDefaults fTy val.${k};
+                      }
+                    ]
+                  else if fTy.hasDefault then
+                    [
+                      {
+                        name = k;
+                        value = applyDefaults fTy fTy.default;
+                      }
+                    ]
+                  else
+                    [ ]
+                )
+                  rFields.${k}
+              ) (h.names rFields)
+            )
+          )
+            (ty.recordFields or ty.fields or { })
+        else
+          val
+      )
+        (toType schema);
+
+  recordWithDefaults = applyDefaults;
 
   derive = t: fn: (toType t) // { deriveFn = fn; };
   combine = combiner: t: (toType t) // { combine = combiner; };
@@ -408,6 +471,8 @@ in
     listOf
     attrsOf
     record
+    applyDefaults
+    recordWithDefaults
     derive
     combine
     secret

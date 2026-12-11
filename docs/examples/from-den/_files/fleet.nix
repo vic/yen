@@ -13,7 +13,7 @@
     users = [ yen.user.alice ];
   };
 
-  # Standalone walled Home Manager profile (`wall = true` in `std.modules.machines`).
+  # Standalone Home Manager profile isolated via `yen.cycle.block` in `std.modules.machines`.
   yen.home."alice@laptop" = {
     user = yen.user.alice;
     on = yen.host.laptop;

@@ -4,17 +4,8 @@
 let
   b = builtins;
   # The `peers` entries of this machine: exactly one when the binding is valid.
-  # `listOf` checks each record but fills no `maybe` defaults, so fill them here.
-  own =
-    machine: settings:
-    map (
-      p:
-      {
-        listenPort = null;
-        privateKeyFile = null;
-      }
-      // p
-    ) (b.filter (p: yen.same machine p.machine) settings.peers);
+  # `applyDefaults` fills `maybe` (`null`) defaults inside `listOf (record { ... })`.
+  own = machine: settings: b.filter (p: yen.same machine p.machine) settings.peers;
 in
 {
   yen.kits.wireguard.roles.peer = {

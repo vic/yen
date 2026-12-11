@@ -67,16 +67,18 @@ in
 
       ${d.output "nix eval .#nixos + .#hm + .#unfree" res.out}
 
-      With ${d.std.lib.nixos} wired in `flake.nix`, activate your laptop with `sudo nixos-rebuild switch --flake .#laptop`.
+      With ${d.std.modules.nixos} (or explicit ${d.std.lib.nixos}) wired in your flake, activate your laptop with `sudo nixos-rebuild switch --flake .#laptop`.
 
       ## Four building blocks
+
+      Start with just these four ideas — everything else in Yen builds cleanly on top of them:
 
       ${d.table
         [ "Yen concept" "What it is" "Everyday example" ]
         [
           [
             "**Kind & instance**"
-            "A typed record for a machine, user, or service (${d.std.modules.all} provides `host`, `mac`, `guest`, `user`, `home`)."
+            "A typed record for a machine or user (${d.std.modules.nixos} provides `host`, `mac`, `guest`, `user`, `home`)."
             "`yen.host.laptop`, `yen.user.alice`"
           ]
           [
@@ -91,7 +93,7 @@ in
           ]
           [
             "**Relations & invariants**"
-            "Pure-Nix ${d.tupu}-inspired Datalog queries and whole-fleet checks kept in their own semantic files."
+            "Optional pure-Nix ${d.tupu}-inspired Datalog queries and whole-fleet checks kept in their own semantic files when your fleet grows."
             "`yen.relations.devTester`, `yen.invariants.unique-ip`"
           ]
         ]
@@ -102,7 +104,7 @@ in
       In Yen, you group files by **what they represent** — `users.nix`, `hosts.nix`, `access.nix`, `dev-tools.nix` — rather than by implementation plumbing.
       Sinks compose cleanly using ${d.cyclejs}-style dataflow so features can emit across OS and user boundaries while staying decoupled from one another.
 
-      Next, build a two-host setup with user pools and separated Datalog access rules in [Getting Started](/start/getting-started/).
+      Next, start with a working single-file ${d.std.modules.nixos} flake and grow into multi-file user pools in [Getting Started](/start/getting-started/).
     '';
   };
 }

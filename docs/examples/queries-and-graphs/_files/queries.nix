@@ -12,8 +12,8 @@ in
         map (dep: {
           from = name;
           to = dep.name;
-        }) result.data.host.${name}.after
-      ) (b.attrNames result.data.host)
+        }) result.inventory.host.${name}.after
+      ) (b.attrNames result.inventory.host)
     );
 
   # Check for circular host dependencies before CI ever runs.
@@ -26,8 +26,25 @@ in
           map (dep: {
             from = name;
             to = dep.name;
-          }) result.data.host.${name}.after
-        ) (b.attrNames result.data.host)
+          }) result.inventory.host.${name}.after
+        ) (b.attrNames result.inventory.host)
       )
     );
+
+  # Typed query params: validates keys/types and coerces `"web"` -> `yen.host.web` InstRef!
+  yen.queries.hostDeps = {
+    params = {
+      host = yen.kinds.host;
+      includeSelf = yen.types.opt yen.types.bool false;
+    };
+    answer =
+      {
+        result,
+        host,
+        includeSelf,
+        ...
+      }:
+      (if includeSelf then [ host.name ] else [ ])
+      ++ map (dep: dep.name) result.inventory.host.${host.name}.after;
+  };
 }

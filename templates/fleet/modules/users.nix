@@ -1,11 +1,11 @@
 # People and checked team pools (zero string tags).
 {
+  inputs,
   yen,
-  std,
   ...
 }:
 {
-  imports = [ std.modules.all ];
+  imports = [ inputs.yen-std.modules.nixos ];
 
   yen.kinds.team = { };
   yen.team = {

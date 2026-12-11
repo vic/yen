@@ -5,6 +5,7 @@ let
   modules = {
     machines = ./modules/machines.nix;
     resources = ./modules/resources.nix;
+    nixos = ./modules/nixos.nix;
     targets = import ./modules/targets.nix yen;
     all = {
       imports = [

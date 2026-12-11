@@ -9,16 +9,6 @@
 let
   b = builtins;
   d = yen.helpers.docs;
-  outWiring =
-    { yen, ... }:
-    {
-      yen.kinds.host.sinks.firewall.into.out =
-        { host, firewall, ... }:
-        if firewall == [ ] then
-          { }
-        else
-          { firewall.${host.name} = b.concatMap (r: r.tcp or [ ]) firewall; };
-    };
   res = yenPkg.eval {
     args = {
       inherit std;
@@ -26,7 +16,6 @@ let
     modules = [
       ./_files
       d.stdOut
-      outWiring
     ];
   };
   staged = agent.stage.stage {
@@ -43,18 +32,19 @@ in
     section = yen.section.start;
     target = "docs/one-page-fleet.md";
     order = 30;
-    summary = "Derive services from host relationships and keep whole-fleet policy in its own dedicated rules file.";
+    summary = "Derive services from host relationships and keep whole-fleet policy in its own dedicated rules file — zero boilerplate with `std.modules.nixos`.";
     checks = {
       fleet-ok = res.ok;
       pg-got-postgres-backups-and-port =
         res.out.nixos.pg.services.postgresql.enable
         && res.out.nixos.pg.services.borgbackup.jobs.pg.enable
-        && res.out.firewall.pg == [ 5432 ];
+        && res.out.nixos.pg.networking.firewall.allowedTCPPorts == [ 5432 ];
       web-got-db-host = res.out.nixos.web.environment.variables.DATABASE_HOST == "198.51.100.10";
       bad-change-refused = !staged.ok && b.any (v: v.invariant == "db-same-env") staged.newViolations;
     };
     body = ''
       Once your setup spans multiple servers that depend on each other, Yen lets services derive their own placement from host links and lets whole-fleet rules check every host together before building.
+      Because `hosts.nix` imports ${d.std.modules.nixos}, `firewall.tcp = [ 5432 ]` wires straight into `networking.firewall.allowedTCPPorts` and `nixosConfigurations` automatically.
 
       ## 1. Declare the relationship (`modules/hosts.nix`)
 
@@ -81,7 +71,7 @@ in
         nix eval .#nixos
       ''}
 
-      ${d.output "nix eval .#nixos + .#firewall" res.out}
+      ${d.output "nix eval .#nixos" res.out.nixos}
 
       ## 4. Catch a cross-environment link before deployment
 

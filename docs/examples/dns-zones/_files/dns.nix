@@ -109,7 +109,7 @@ in
       {
         record,
         zone,
-        scope,
+        tree,
         ...
       }:
       (
@@ -129,7 +129,9 @@ in
         else
           [ ]
       )
-        (b.filter (n: yen.same yen.record.${n}.zone zone) (b.attrNames yen.record))
+        (map (r: r.name) (
+          b.filter (r: (r.zone or null) != null && yen.same r.zone zone) (tree.instances yen.kinds.record)
+        ))
         ".${zone.origin}";
   };
 

@@ -10,7 +10,7 @@
     hm.programs.fish.enable = true;
   };
 
-  # Shared across embedded users AND standalone `home` (`wall = true` prevents OS leaks).
+  # Shared across embedded users AND standalone `home` (`yen.cycle.block` prevents OS leaks).
   yen.aspects.git-defaults = {
     at = yen.at.anyOf [
       yen.kinds.user

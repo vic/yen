@@ -44,7 +44,6 @@ let
   dumped = b.toJSON {
     inherit (secretFleet)
       inventory
-      data
       facts
       errors
       ;
@@ -98,4 +97,5 @@ in
   opaque-queried-fails-closed = no opaqueFleet.ok;
   opaque-in-flake-errors = yes (opaqueFleet.flake.invalid-flake-errors.opaque != [ ]);
   opaque-unqueried-passes = yes opaqueUnused.ok;
+  no-legacy-data-alias = yes (!(secretFleet ? data) && secretFleet ? inventory);
 }

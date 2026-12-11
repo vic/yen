@@ -46,7 +46,10 @@ in
         !badFleet.ok
         && badFleet.out ? invalid-flake-errors
         && b.elem "no-debug-in-prod" violatedNames
-        && b.elem "unique-ip" violatedNames;
+        && b.elem "unique-ip" violatedNames
+        && b.any (
+          v: (v.message or null) == "debug-port must never run on production hosts"
+        ) badFleet.check.violations;
       check-questions-by-ref =
         whyBad.why != [ ]
         && whyBad.whyNot != [ ]
@@ -67,7 +70,7 @@ in
         && serves.certified;
       string-relation-refused = serves.refused == [ "not-a-literal" ];
       good-lean-cert-export =
-        b.length goodFleet.check.lean.rules == 2
+        b.length goodFleet.check.lean.rules == 3
         && b.length goodFleet.check.lean.facts > 0
         && goodFleet.check.lean.certificate.proved == [ ];
       bad-lean-cert-proves-bad = b.any (
@@ -80,7 +83,8 @@ in
 
       ## 1. Write two whole-fleet rules
 
-      Each rule names the variables it matches (`H`, `A`, `B`, `IP`), binds `bad` to the offending host, and lists the facts (`pos`) and conditions (`when`) that represent a mistake.
+      Each rule names the variables it matches (`H`, `A`, `B`, `IP`), binds `bad` to the offending host, optionally sets a human-readable `message`, and lists the facts (`pos`) and conditions (`when`) that represent a mistake.
+      Rules can live globally under `yen.invariants.<name>` or **inline** right on an aspect (`yen.aspects.<name>.invariant`) using `yen.facts.has <aspectRef> H`.
 
       ${d.file ./_files/schema.nix "modules/rules.nix"}
 

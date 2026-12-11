@@ -22,10 +22,7 @@
   outputs =
     inputs:
     let
-      flake = inputs.yen.mkFlake {
-        inherit inputs;
-        std = inputs.yen-std;
-      } ./modules;
+      flake = inputs.yen.mkFlake { inherit inputs; } ./modules;
     in
     flake
     // inputs.yen-std.lib.deployRs {

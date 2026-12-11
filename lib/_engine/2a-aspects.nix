@@ -14,16 +14,63 @@ let
     "settings"
     "set"
     "on"
-    "order"
+    "invariant"
     "errors"
     "cycle"
     "wrap"
     "emit"
+    "aspects"
   ];
 
-  # First-class AspectRef: fluent selector methods + `.bind` / `__functor` for settings binding!
+  strictAspectMetaKeys = [
+    "at"
+    "use"
+    "drop"
+    "settings"
+    "cycle"
+    "wrap"
+    "emit"
+    "invariant"
+    "errors"
+    "aspects"
+  ];
+
+  # Exclude `settings` deeper than depth 0 because NixOS/HM sink values commonly nest `programs.<p>.settings`.
+  deepStrictMetaKeys = [
+    "at"
+    "use"
+    "drop"
+    "cycle"
+    "wrap"
+    "emit"
+    "invariant"
+    "errors"
+    "aspects"
+  ];
+
+  reservedAspectRefKeys = [
+    "__aspect"
+    "_key"
+    "path"
+    "bind"
+    "__functor"
+    "where"
+    "parent"
+    "under"
+    "nearest"
+    "child"
+    "has"
+    "sibling"
+    "via"
+    "targetOf"
+    "also"
+    "orElse"
+    "except"
+  ];
+
+  # First-class AspectRef: fluent selector methods + `.bind` / `__functor` for settings binding + child sub-aspects!
   mkAspectRef =
-    path:
+    path: subMap:
     (
       ref:
       s.attachMethods (
@@ -39,6 +86,7 @@ let
           };
         }
       )
+      // b.removeAttrs subMap reservedAspectRefKeys
     )
       {
         __aspect = {
@@ -48,52 +96,315 @@ let
         inherit path;
       };
 
-  # Decide whether an attrset node under `yen.aspects` is an aspect leaf vs a namespace group.
-  isAspectLeaf =
+  hasExplicitChildAspectAt =
+    depth: raw:
+    h.isPlainAttrs raw
+    && (
+      b.any (k: b.elem k (if depth == 0 then strictAspectMetaKeys else deepStrictMetaKeys)) (h.names raw)
+      || b.any (k: hasExplicitChildAspectAt (depth + 1) raw.${k}) (h.names raw)
+    );
+
+  hasExplicitChildAspect = hasExplicitChildAspectAt 0;
+
+  hasDirectAspectMeta =
+    raw:
+    h.isPlainAttrs raw
+    && (
+      b.any (k: b.elem k strictAspectMetaKeys) (h.names raw)
+      || (raw ? set && (b.isList raw.set || (b.isAttrs raw.set && raw.set ? __yenBind)))
+      || (raw ? on && (b.isList raw.on || (b.isAttrs raw.on && !(hasExplicitChildAspect raw.on))))
+    );
+
+  classifyNodeStyleBSubs =
     allSinkNames: raw:
-    !b.isAttrs raw
-    || raw == { }
-    || b.any (k: b.elem k aspectMetaKeys || b.elem k allSinkNames) (h.names raw);
+    if !h.isPlainAttrs raw || hasDirectAspectMeta raw then
+      [ ]
+    else
+      b.filter (
+        k:
+        if b.elem k allSinkNames || k == "set" || k == "on" then hasExplicitChildAspect raw.${k} else true
+      ) (h.names raw);
+
+  # Classify a list of module nodes at the same aspect path into:
+  # - `subNames`: child sub-aspect names declared via Style A (`aspects.<k>`) or Style B (`<k>` namespace)
+  # - `isSelf`: whether this path itself is an aspect rather than a pure namespace group
+  classifyAspectNodes =
+    allSinkNames: nodes:
+    (
+      subNames:
+      (isSelf: {
+        inherit subNames isSelf;
+      })
+        (
+          b.any (
+            n:
+            !h.isPlainAttrs n
+            || n == { }
+            || hasDirectAspectMeta n
+            || b.any (k: !(b.elem k subNames) && b.elem k allSinkNames) (h.names n)
+          ) nodes
+        )
+    )
+      (
+        h.uniq (
+          b.concatMap (
+            n:
+            (if h.isPlainAttrs n && b.isAttrs (n.aspects or null) then h.names n.aspects else [ ])
+            ++ classifyNodeStyleBSubs allSinkNames n
+          ) nodes
+        )
+      );
+
+  # Step `nodes` along one child aspect segment `seg` (supports both Style A `aspects.<seg>` and Style B `<seg>`).
+  stepAspectNodes =
+    allSinkNames: subNames: nodes: seg:
+    b.concatMap (
+      n:
+      (
+        if
+          h.isPlainAttrs n
+          && b.isAttrs (n.aspects or null)
+          && n.aspects ? ${seg}
+          && b.isAttrs n.aspects.${seg}
+        then
+          [ n.aspects.${seg} ]
+        else
+          [ ]
+      )
+      ++ (
+        if
+          h.isPlainAttrs n
+          && !(hasDirectAspectMeta n)
+          && !(b.any (k: !(b.elem k subNames) && b.elem k allSinkNames) (h.names n))
+          && n ? ${seg}
+          && b.isAttrs n.${seg}
+        then
+          [ n.${seg} ]
+        else
+          [ ]
+      )
+    ) nodes;
+
+  collectStyleAChildren =
+    allSinkNames: allNodes: subNames: origin: fileIdx: prefix: tree:
+    if !(tree ? aspects) then
+      {
+        frags = [ ];
+        errors = [ ];
+      }
+    else if !h.isPlainAttrs tree.aspects then
+      {
+        frags = [ ];
+        errors = [
+          (h.errWith origin "aspect `${h.renderKind prefix}`: `aspects` must be an attrset of child aspects" {
+            code = "unknown-sink";
+            aspect = h.renderKind prefix;
+            sink = "aspects";
+            fix = "declare `aspects.<name> = { ... };` as an attrset";
+          })
+        ];
+      }
+    else
+      b.foldl'
+        (
+          acc: k:
+          (sub: {
+            frags = acc.frags ++ sub.frags;
+            errors = acc.errors ++ sub.errors;
+          })
+            (
+              collectModuleAspects allSinkNames (stepAspectNodes allSinkNames subNames allNodes
+                k
+              ) origin fileIdx (prefix ++ [ k ]) tree.aspects.${k}
+            )
+        )
+        {
+          frags = [ ];
+          errors = [ ];
+        }
+        (h.names tree.aspects);
 
   # Collect raw per-file aspect fragments at path `prefix` from a single module's `aspects` tree.
   collectModuleAspects =
-    allSinkNames: origin: fileIdx: prefix: tree:
-    if !b.isAttrs tree then
-      [ ]
-    else if prefix != [ ] && isAspectLeaf allSinkNames tree then
-      [
+    allSinkNames: allNodes: origin: fileIdx: prefix: tree:
+    if prefix == [ ] then
+      b.foldl'
+        (
+          acc: k:
+          (sub: {
+            frags = acc.frags ++ sub.frags;
+            errors = acc.errors ++ sub.errors;
+          })
+            (
+              collectModuleAspects allSinkNames (b.concatMap (
+                n: if n ? ${k} && b.isAttrs n.${k} then [ n.${k} ] else [ ]
+              ) allNodes) origin fileIdx [ k ] tree.${k}
+            )
+        )
         {
-          path = prefix;
-          key = h.renderKind prefix;
-          inherit origin fileIdx;
-          body = tree;
+          frags = [ ];
+          errors = [ ];
         }
-      ]
+        (h.names tree)
+    else if !h.isPlainAttrs tree then
+      (badKey: {
+        frags = [ ];
+        errors = [
+          (h.errWith origin
+            "aspect `${h.renderKind prefix}`: unknown sink or invalid aspect entry `${badKey}`"
+            {
+              code = "unknown-sink";
+              aspect = h.renderKind (if b.length prefix > 1 then h.take (b.length prefix - 1) prefix else prefix);
+              sink = badKey;
+              near = h.near badKey (allSinkNames ++ aspectMetaKeys);
+              want = allSinkNames;
+              fix = "declare an aspect with valid sinks/keys, or an empty `{ }` tag aspect";
+            }
+          )
+        ];
+      })
+        (b.elemAt prefix (b.length prefix - 1))
     else
-      b.concatMap (k: collectModuleAspects allSinkNames origin fileIdx (prefix ++ [ k ]) tree.${k}) (
-        h.names tree
-      );
+      (
+        cls:
+        if
+          tree == { }
+          || hasDirectAspectMeta tree
+          || b.any (k: !(b.elem k cls.subNames) && b.elem k allSinkNames) (h.names tree)
+        then
+          (subRes: {
+            frags = [
+              {
+                path = prefix;
+                key = h.renderKind prefix;
+                inherit origin fileIdx;
+                body = tree;
+              }
+            ]
+            ++ subRes.frags;
+            inherit (subRes) errors;
+          })
+            (collectStyleAChildren allSinkNames allNodes cls.subNames origin fileIdx prefix tree)
+        else
+          b.foldl'
+            (
+              acc: k:
+              (sub: {
+                frags = acc.frags ++ sub.frags;
+                errors = acc.errors ++ sub.errors;
+              })
+                (
+                  collectModuleAspects allSinkNames (stepAspectNodes allSinkNames cls.subNames allNodes
+                    k
+                  ) origin fileIdx (prefix ++ [ k ]) tree.${k}
+                )
+            )
+            {
+              frags = [ ];
+              errors = [ ];
+            }
+            (h.names tree)
+      )
+        (classifyAspectNodes allSinkNames allNodes);
 
   # Shallow namespace tree builder for lazy `refEnv.aspects` (NEVER forces RHS values!)
+  shallowAspectTreeAtWith =
+    allSinkNames: nodes: path:
+    (
+      cls:
+      (subMap: if path != [ ] && cls.isSelf then mkAspectRef path subMap else subMap) (
+        h.genAttrs cls.subNames (
+          k:
+          shallowAspectTreeAtWith allSinkNames (stepAspectNodes allSinkNames cls.subNames nodes k) (
+            path ++ [ k ]
+          )
+        )
+      )
+    )
+      (classifyAspectNodes allSinkNames nodes);
+
   shallowAspectTreeAt =
     allSinkNames: mods: path:
     (
-      nodes:
-      (
-        subKeys:
-        if
-          path != [ ]
-          && (subKeys == [ ] || b.any (k: b.elem k aspectMetaKeys || b.elem k allSinkNames) subKeys)
-        then
-          mkAspectRef path
-        else
-          h.genAttrs subKeys (k: shallowAspectTreeAt allSinkNames mods (path ++ [ k ]))
-      )
-        (h.uniq (b.concatMap h.names nodes))
+      rootNodes:
+      if path == [ ] then
+        h.genAttrs (h.uniq (b.concatMap h.names rootNodes)) (
+          k:
+          shallowAspectTreeAtWith allSinkNames (b.concatMap (
+            n: if n ? ${k} && b.isAttrs n.${k} then [ n.${k} ] else [ ]
+          ) rootNodes) [ k ]
+        )
+      else
+        (
+          headSeg: tailPath:
+          shallowAspectTreeAtWith allSinkNames (b.foldl'
+            (
+              curNodes: seg:
+              (cls: stepAspectNodes allSinkNames cls.subNames curNodes seg) (
+                classifyAspectNodes allSinkNames curNodes
+              )
+            )
+            (b.concatMap (
+              n: if n ? ${headSeg} && b.isAttrs n.${headSeg} then [ n.${headSeg} ] else [ ]
+            ) rootNodes)
+            tailPath
+          ) path
+        )
+          (b.head path)
+          (b.tail path)
     )
-      (b.filter b.isAttrs (map (m: h.getAt ([ "aspects" ] ++ path) m.yen) mods));
+      (b.filter b.isAttrs (map (m: m.yen.aspects or null) mods));
 
-  # Merge settings schemas across multiple fragments of the same aspect (`two-answers` on clash).
+  # Merge settings schemas across multiple fragments recursively (`t.isType` leaves; `two-answers` on clash).
+  mergeSettingsNode =
+    key: origin: path: lhs: rhs:
+    if !(t.isType lhs) && !(t.isType rhs) && h.isPlainAttrs lhs && h.isPlainAttrs rhs then
+      b.foldl'
+        (
+          acc: sk:
+          if acc.schema ? ${sk} then
+            (sub: {
+              schema = acc.schema // {
+                ${sk} = sub.schema;
+              };
+              errors = acc.errors ++ sub.errors;
+            })
+              (mergeSettingsNode key origin (path ++ [ sk ]) acc.schema.${sk} rhs.${sk})
+          else
+            acc
+            // {
+              schema = acc.schema // {
+                ${sk} = rhs.${sk};
+              };
+            }
+        )
+        {
+          schema = lhs;
+          errors = [ ];
+        }
+        (h.names rhs)
+    else if h.same lhs rhs then
+      {
+        schema = lhs;
+        errors = [ ];
+      }
+    else
+      {
+        schema = lhs;
+        errors = [
+          (h.errWith origin "aspect `${key}`: conflicting `settings.${h.renderKind path}` declarations" {
+            code = "two-answers";
+            path = [
+              "aspects"
+              key
+              "settings"
+            ]
+            ++ path;
+            fix = "declare `settings.${h.renderKind path}` once";
+          })
+        ];
+      };
+
   mergeSettingsFrags =
     key: frags:
     b.foldl'
@@ -112,32 +423,11 @@ let
             ];
           }
         else
-          b.foldl' (
-            a2: sk:
-            if a2.schema ? ${sk} && !(h.same a2.schema.${sk} f.body.settings.${sk}) then
-              a2
-              // {
-                errors = a2.errors ++ [
-                  (h.errWith f.origin "aspect `${key}`: conflicting `settings.${sk}` declarations" {
-                    code = "two-answers";
-                    path = [
-                      "aspects"
-                      key
-                      "settings"
-                      sk
-                    ];
-                    fix = "declare `settings.${sk}` once";
-                  })
-                ];
-              }
-            else
-              a2
-              // {
-                schema = a2.schema // {
-                  ${sk} = f.body.settings.${sk};
-                };
-              }
-          ) acc (h.names f.body.settings)
+          (res: {
+            inherit (res) schema;
+            errors = acc.errors ++ res.errors;
+          })
+            (mergeSettingsNode key f.origin [ ] acc.schema f.body.settings)
       )
       {
         schema = { };
@@ -173,9 +463,9 @@ let
               sinkEntries:
               (
                 badSinkErrs:
-                (atErrs: {
+                (invErrs: atErrs: collisionErrs: {
                   inherit path key;
-                  ref = mkAspectRef path;
+                  ref = mkAspectRef path { };
                   at = mergedAt;
                   hasExplicitAt = atList != [ ];
                   use = b.concatMap (f: h.toList (f.body.use or [ ])) frags;
@@ -183,7 +473,9 @@ let
                   dropSubtree = b.concatMap (f: (normDropEntry (f.body.drop or [ ])).subtree) frags;
                   set = b.concatMap (f: h.toList (f.body.set or [ ])) frags;
                   settingsSchema = settingsRes.schema;
-                  order = h.first (x: x != null) (map (f: f.body.order or null) frags);
+                  invariants = b.concatMap (
+                    f: if f.body ? invariant then b.filter b.isFunction (h.toList f.body.invariant) else [ ]
+                  ) frags;
                   cycles = b.concatMap (
                     f:
                     if f.body ? cycle then
@@ -233,9 +525,54 @@ let
                     else
                       [ ]
                   ) frags;
-                  errors = settingsRes.errors ++ badSinkErrs ++ atErrs;
+                  errors = settingsRes.errors ++ badSinkErrs ++ atErrs ++ invErrs ++ collisionErrs;
                 })
+                  (b.concatMap (
+                    f:
+                    if !(f.body ? invariant) then
+                      [ ]
+                    else
+                      (
+                        xs:
+                        h.optional (xs == [ ] || !b.all b.isFunction xs) (
+                          h.errWith f.origin
+                            "aspect `${key}`: `invariant` must be a rule function `{ H, ... }: { bad = H; pos = [ ... ]; }` or list of them"
+                            {
+                              code = "invariant-data";
+                              aspect = key;
+                              path = [
+                                "aspects"
+                                key
+                                "invariant"
+                              ];
+                              fix = "write `invariant = { H, ... }: { bad = H; pos = [ ... ]; };`";
+                            }
+                        )
+                      )
+                        (h.toList f.body.invariant)
+                  ) frags)
                   (b.concatMap (f: if f.body ? at then s.validate kinds f.origin null f.body.at else [ ]) frags)
+                  (
+                    if
+                      b.length path > 1
+                      && !(b.elem "__on" path)
+                      && !(h.hasPrefix "__kind" (b.head path))
+                      && !(h.hasPrefix "kit:" (b.head path))
+                      && !(h.hasPrefix "_kit:" (b.head path))
+                    then
+                      map (
+                        seg:
+                        h.errWith (b.head frags).origin
+                          "aspect `${key}`: sub-aspect name `${seg}` collides with `AspectRef` method/field `${seg}`"
+                          {
+                            code = "name-collision";
+                            aspect = key;
+                            fix = "rename sub-aspect `${seg}`";
+                          }
+                      ) (b.filter (seg: b.elem seg reservedAspectRefKeys) (b.tail path))
+                    else
+                      [ ]
+                  )
               )
                 (
                   b.concatMap (
@@ -458,41 +795,60 @@ let
         )
       );
 
-  extractAspects =
-    mods: kinds: allSinkNames:
+  extractAspectsWith =
+    extraFrags: mods: kinds: allSinkNames:
     (
-      rawFrags:
+      allRootNodes:
       (
-        grouped:
+        modCollected:
         (
-          baseAspects:
-          (allAspects: {
-            aspects = allAspects;
-            errors = b.concatLists (h.mapAttrsToList (_: a: a.errors) allAspects);
-          })
-            (expandOnAll kinds allSinkNames baseAspects)
+          rawFrags:
+          (
+            grouped:
+            (
+              baseAspects:
+              (allAspects: {
+                aspects = allAspects;
+                errors =
+                  b.concatMap (x: x.errors) modCollected
+                  ++ b.concatLists (h.mapAttrsToList (_: a: a.errors) allAspects);
+              })
+                (expandOnAll kinds allSinkNames baseAspects)
+            )
+              (b.mapAttrs (combineAspect kinds allSinkNames) grouped)
+          )
+            (b.groupBy (f: f.key) rawFrags)
         )
-          (b.mapAttrs (combineAspect kinds allSinkNames) grouped)
+          (
+            b.concatMap (x: x.frags) modCollected
+            ++ kindOwnedFrags kinds
+            ++ kindDefaultFrags kinds
+            ++ extraFrags
+          )
       )
-        (b.groupBy (f: f.key) rawFrags)
+        (
+          map (
+            m:
+            if b.isAttrs (m.yen.aspects or null) then
+              collectModuleAspects allSinkNames allRootNodes m.origin m.idx [ ] m.yen.aspects
+            else
+              {
+                frags = [ ];
+                errors = [ ];
+              }
+          ) mods
+        )
     )
-      (
-        b.concatMap (
-          m:
-          if b.isAttrs (m.yen.aspects or null) then
-            collectModuleAspects allSinkNames m.origin m.idx [ ] m.yen.aspects
-          else
-            [ ]
-        ) mods
-        ++ kindOwnedFrags kinds
-        ++ kindDefaultFrags kinds
-      );
+      (b.filter b.isAttrs (map (m: m.yen.aspects or null) mods));
+
+  extractAspects = extractAspectsWith [ ];
 in
 {
   inherit
     aspectMetaKeys
     mkAspectRef
     shallowAspectTreeAt
+    extractAspectsWith
     extractAspects
     ;
 }

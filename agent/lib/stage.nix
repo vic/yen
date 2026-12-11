@@ -22,7 +22,9 @@ let
     || p == "labels"
     || hasPrefix "labels." p
     || p == "relations"
-    || hasPrefix "relations." p;
+    || hasPrefix "relations." p
+    || b.match ".*\\.invariants?($|\\..*)" p != null
+    || b.match ".*\\.relations($|\\..*)" p != null;
 
   # Detect ANY law path whose declarations changed or were added between `before` and `after`!
   detectLawChanges =

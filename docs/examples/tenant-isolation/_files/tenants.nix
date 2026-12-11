@@ -55,7 +55,7 @@ in
       highPortsOnly
       # Every element that leaves a tenant names the tenant in its provenance.
       (yen.cycle.onBoundary (
-        { scope }: elem: elem // { origin = "tenant ${scope.name}, ${elem.origin}"; }
+        { scope, ... }: elem: elem // { origin = "tenant ${scope.name}, ${elem.origin}"; }
       ))
       # Tenants may list their neighbours, but only by name.
       (yen.cycle.interceptTree {
@@ -120,9 +120,8 @@ in
     cycle =
       { tree, notices, ... }:
       {
-        tree = [ { instances = yen.kinds.tenant; } ];
         status = {
-          neighbours = tree.select { instances = yen.kinds.tenant; };
+          neighbours = tree.instances yen.kinds.tenant;
           notices = map (n: n.text) notices;
         };
       };

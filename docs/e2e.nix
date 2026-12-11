@@ -1,6 +1,6 @@
 # Real NixOS (`nixpkgs.lib.nixosSystem`) + Home Manager (`home-manager.lib.homeManagerConfiguration`) e2e tests.
 # Proves Yen partial arg-filling (`__functor`/`__functionArgs`), `yen.reduce.modules` diamond dedup,
-# `home.wall` isolation, and `templates/minimal` all work end-to-end inside real NixOS & HM module evals!
+# `home.intercept` (`yen.cycle.block`) isolation, `std.modules.nixos`, and `templates/minimal` all work end-to-end inside real NixOS & HM module evals!
 {
   yen,
   std,
@@ -125,7 +125,7 @@ let
                 home.stateVersion = "25.05";
                 programs.git.enable = true;
               };
-            # Attempted OS leak stopped cleanly by `yen.kinds.home.wall = true`!
+            # Attempted OS leak stopped cleanly by `yen.kinds.home.intercept` (`yen.cycle.block`)!
             nixos.services.openssh.settings.PermitRootLogin = "yes";
           };
 
@@ -303,6 +303,104 @@ let
 
   meshNodeCfg = meshE2eRes.out.nixosConfigurations.node.config;
 
+  # 4. Zero-boilerplate `std.modules.nixos` end-to-end with multi-user embedded HM + standalone `homeConfigurations`!
+  stdNixosE2eRes = yen.eval {
+    args = {
+      inputs = {
+        inherit nixpkgs home-manager;
+      };
+    };
+    modules = [
+      std.modules.nixos
+      std.kits.sshd
+      (
+        { yen, ... }:
+        {
+          yen.user.alice.groups = [ "wheel" ];
+          yen.user.bob = { };
+
+          yen.host.box = {
+            system = yen.system.x86_64-linux;
+            users = [
+              yen.user.alice
+              yen.user.bob
+            ];
+          };
+
+          yen.home."alice@box" = {
+            user = yen.user.alice;
+            on = yen.host.box;
+            system = yen.system.x86_64-linux;
+          };
+
+          yen.assemblies.ssh = yen.kits.sshd {
+            server = {
+              at = yen.host.box;
+              settings.openFirewall = true;
+            };
+          };
+
+          yen.aspects.box-base = {
+            at = yen.host.box;
+            caches = {
+              url = "https://cache.example.org";
+              publicKey = "cache.example.org-1:AAAA";
+            };
+            nixos =
+              { host, ... }:
+              {
+                system.stateVersion = "25.05";
+                networking.hostName = host.name;
+                fileSystems."/" = {
+                  device = "/dev/disk/by-label/nixos";
+                  fsType = "ext4";
+                };
+                boot.loader.grub.devices = [ "nodev" ];
+              };
+          };
+
+          yen.aspects.user-hm = {
+            at = yen.kinds.user;
+            nixos =
+              { user, ... }:
+              {
+                users.users.${user.name}.isNormalUser = true;
+              };
+            hm =
+              { user, ... }:
+              {
+                home = {
+                  username = user.name;
+                  homeDirectory = "/home/${user.name}";
+                  stateVersion = "25.05";
+                };
+                programs.git.enable = true;
+              };
+          };
+
+          yen.aspects.standalone-home-hm = {
+            at = yen.kinds.home;
+            hm =
+              { home, ... }:
+              {
+                home = {
+                  username = home.user.name;
+                  homeDirectory = "/home/${home.user.name}";
+                  stateVersion = "25.05";
+                };
+                programs.tmux.enable = true;
+              };
+            # Blocked at `home.intercept` (`yen.cycle.block`) — must NOT reach `box`!
+            nixos.services.openssh.settings.PermitRootLogin = "yes";
+          };
+        }
+      )
+    ];
+  };
+
+  stdNixosBoxCfg = stdNixosE2eRes.out.nixosConfigurations.box.config;
+  stdNixosHmCfg = stdNixosE2eRes.out.homeConfigurations."alice@box".config;
+
   # Forces `drvPath` of every NixOS toplevel and Home Manager activation package an eval produced.
   # An empty set fails, so a page that stops producing configurations cannot pass silently.
   drvOk = p: (b.tryEval (b.isString p.drvPath)).value;
@@ -342,7 +440,7 @@ let
     diamond-dedup-single-entry = workCfg.networking.search == [ "yen.internal" ];
     kit-sshd-and-firewall-wired-to-nixos =
       workCfg.services.openssh.enable && b.elem 22 workCfg.networking.firewall.allowedTCPPorts;
-    home-wall-blocked-permit-root-leak =
+    home-intercept-blocked-permit-root-leak =
       (workCfg.services.openssh.settings.PermitRootLogin or "no") != "yes";
     standalone-hm-evaluated =
       standaloneHmCfg.home.username == "vic" && standaloneHmCfg.programs.git.enable;
@@ -366,6 +464,20 @@ let
       && meshNodeCfg.virtualisation.oci-containers.containers ? oci-2
       && meshNodeCfg.users.users.deploy.isNormalUser
       && meshNodeCfg.zramSwap.enable;
+    all-std-nixos-e2e-drvpaths = nixosDrvs stdNixosE2eRes && homeDrvs stdNixosE2eRes;
+    std-nixos-e2e-ok =
+      stdNixosE2eRes.ok
+      && stdNixosBoxCfg.networking.hostName == "box"
+      && stdNixosBoxCfg.services.openssh.enable
+      && b.elem 22 stdNixosBoxCfg.networking.firewall.allowedTCPPorts
+      && b.elem "https://cache.example.org" stdNixosBoxCfg.nix.settings.extra-substituters
+      && stdNixosBoxCfg.home-manager.useGlobalPkgs
+      && stdNixosBoxCfg.home-manager.useUserPackages
+      && stdNixosBoxCfg.home-manager.users.alice.programs.git.enable
+      && stdNixosBoxCfg.home-manager.users.bob.programs.git.enable
+      && (stdNixosBoxCfg.services.openssh.settings.PermitRootLogin or "no") != "yes"
+      && stdNixosHmCfg.home.username == "alice"
+      && stdNixosHmCfg.programs.tmux.enable;
   };
 
   failed = b.filter (k: !assertions.${k}) (b.attrNames assertions);

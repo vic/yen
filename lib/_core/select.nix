@@ -313,6 +313,24 @@ let
 
   isRelRef = x: b.isAttrs x && x ? __rel;
 
+  isSelector =
+    x:
+    b.isBool x
+    || (
+      b.isAttrs x
+      && (
+        x ? __sel
+        || h.isKindRef x
+        || h.isInstRef x
+        || h.isAspectRef x
+        || h.isKitRoleRef x
+        || h.isAssemblyRoleRef x
+        || isRelRef x
+        || (h.isPlainAttrs x && x != { } && b.all (k: b.elem k conjKeys) (h.names x))
+      )
+    )
+    || (b.isList x && x != [ ] && b.all isSelector x);
+
   conjEntry =
     k: v:
     if
@@ -768,7 +786,7 @@ let
       b.any (evalStaticWith tree env cur) sel.items
     else if sel.__sel == "not" then
       !(evalStaticWith tree env cur sel.item)
-    else if sel.__sel == "axis" && h.isScope cur then
+    else if sel.__sel == "axis" && (h.isScope cur || cur ? parent || cur ? rup) then
       if sel.axis == "parent" then
         cur.parent != null && evalStaticWith tree env cur.parent sel.item
       else if sel.axis == "under" then
@@ -809,6 +827,7 @@ in
     targetOf
     pred
     rule
+    isSelector
     toAst
     attachMethods
     fold

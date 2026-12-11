@@ -84,7 +84,7 @@ in
         sudo nixos-rebuild switch --flake .#laptop
       ''}
 
-      Once `configuration.nix` is empty, wire ${d.std.lib.nixos} once and hand `flake.nix` directly to `yen.mkFlake`:
+      Once `configuration.nix` is empty, import ${d.std.modules.nixos} (or wire ${d.std.lib.nixos} explicitly) and hand `flake.nix` directly to `yen.mkFlake`:
 
       ${d.fileLang "nix" ./_files/_migrated-flake.txt "modules/outputs.nix + flake.nix (final)"}
 

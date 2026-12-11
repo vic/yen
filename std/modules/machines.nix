@@ -1,7 +1,7 @@
 # Standard multi-platform machine topology:
 # - Ref-typed `system`, `channel`, and `homeMode` kinds (zero string tags!)
 # - Kind inheritance via `extends` (`host`/`guest` <: `linux` <: `machine` <: `place`; `mac`/`droid` <: `machine`; `home` <: `place`)
-# - `home.wall = true` isolates standalone `u@h` homes while spawning `user` cleanly and preserving `osConfig`
+# - `home.intercept` uses `yen.cycle.block` on OS sinks to isolate standalone `u@h` homes while spawning `user` cleanly and preserving `osConfig`
 # - Platform-guarded `hmLinux` / `hmDarwin` and unified `os`, `nixos`, `darwin`, `wsl`, `droid`, `hm`, `hjem`, `maid` sinks
 {
   yen,
@@ -16,22 +16,6 @@ let
         inherit (u) name;
         value = u;
       }) machine.users
-    );
-  hostlessHomes =
-    _:
-    b.listToAttrs (
-      b.concatMap (
-        n:
-        if yen.home.${n}.on == null then
-          [
-            {
-              name = n;
-              value = yen.home.${n};
-            }
-          ]
-        else
-          [ ]
-      ) (b.attrNames yen.home)
     );
   isLinuxPlace = yen.kinds.place.where { system.linux = true; };
   isDarwinPlace = yen.kinds.place.where { system.darwin = true; };
@@ -198,11 +182,18 @@ in
     spawns.user = usersForMachine;
   };
 
-  # Standalone home (`wall = true` blocks OS sinks from leaking up to parent machine while allowing `out`)
+  # Standalone home (`yen.cycle.block` blocks OS sinks from leaking up to parent machine while allowing `out`, `unfree`, etc.)
   yen.kinds.home = {
     extends = yen.kinds.place;
-    wall = true;
-    passUp = [ yen.kinds.root.sinks.out ];
+    intercept = [
+      (yen.cycle.block [
+        yen.kinds.machine.sinks.os
+        yen.kinds.machine.sinks.nixos
+        yen.kinds.machine.sinks.darwin
+        yen.kinds.machine.sinks.wsl
+        yen.kinds.machine.sinks.droid
+      ])
+    ];
     fields = {
       user = yen.kinds.user;
       on = yen.types.maybe yen.kinds.machine;
@@ -214,6 +205,13 @@ in
     host = _: yen.host;
     mac = _: yen.mac;
     android = _: yen.android;
-    home = hostlessHomes;
+    home = yen.kinds.home.where { on = yen.at.isNull; };
   };
+
+  yen.helpers.pkgsFor =
+    place:
+    if (place.channel or null) != null && (place.channel.nixpkgs or null) != null then
+      place.channel.nixpkgs.legacyPackages.${place.system.name} or null
+    else
+      null;
 }

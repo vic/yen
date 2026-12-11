@@ -50,6 +50,8 @@ in
     };
     body = ''
       `std.lib` holds the target builders: they turn sinks into real flake outputs and NixOS modules.
+      For standard NixOS, Darwin, and Home Manager fleets, ${d.std.modules.nixos} wires `nixosConfigurations`, `homeConfigurations`, `darwinConfigurations`, `hmIntoHost`, `firewall`, `persist`, `caches`, `unfree`, `insecure`, and `overlays` automatically with zero boilerplate.
+      Use the builders below when you want explicit control over custom sinks or non-NixOS targets.
       Each builder takes SinkRefs (`from = yen.kinds.host.sinks.nixos`), never sink names as strings.
       The arguments come from the function itself. An argument with `?` has a default.
       The description is the `#:` line above the definition, and each name links to that line.

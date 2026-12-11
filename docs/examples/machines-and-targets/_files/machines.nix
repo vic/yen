@@ -48,7 +48,7 @@
     darwin.homebrew.enable = true;
   };
 
-  # Standalone Home Manager profile (`wall = true` keeps OS sinks out).
+  # Standalone Home Manager profile (`home.intercept` uses `yen.cycle.block` to keep OS sinks out).
   yen.aspects.standalone-git = {
     at = yen.kinds.home;
     hm.programs.git.enable = true;

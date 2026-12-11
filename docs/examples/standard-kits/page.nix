@@ -57,6 +57,7 @@ in
     body = ''
       The `std/` sub-flake ships **17 generic, zero-dependency kits**.
       Every kit follows strict user-safety rules: defaults use `lib.mkDefault`, firewall ports stay closed until you set `openFirewall = true`, and disk/key kits never hardcode device paths or synthesize placeholder keys.
+      Four core kits (`sshd`, `postgres`, `caddy`, `tailscale`) also expose typed `slots` with sensible ${d.std.modules.all} defaults, so you can rebind them to custom sinks with `.bind { nixos = ...; firewall = ...; }`.
 
       ${d.table
         [ "Kit" "Roles" "What it wires" ]
@@ -163,7 +164,7 @@ in
         inherit (res.out) ports persist;
       }}
 
-      With ${d.std.lib.firewallModule}, ${d.std.lib.persistModule}, and ${d.std.lib.nixos} wired in `flake.nix`, deploy with `sudo nixos-rebuild switch --flake .#nas`.
+      With ${d.std.modules.nixos} (or explicit ${d.std.lib.firewallModule}, ${d.std.lib.persistModule}, and ${d.std.lib.nixos}) wired in `flake.nix`, deploy with `sudo nixos-rebuild switch --flake .#nas`.
 
       Every role, setting, default, and export of these kits is listed in [Std Kits Reference](/reference/std-kits-reference/).
 
