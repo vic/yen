@@ -6,7 +6,6 @@ let
   h = self._core.helpers;
   d = self._core.datalog;
   dr = self._core.datalog_ref;
-  d2 = self._engine."2-declare";
 
   # ── Dead-sink diagnostics (`warnings`): sinks with >= 1 emitter and 0 readers/forwards/`out` consumers ──
   readSinksOf =

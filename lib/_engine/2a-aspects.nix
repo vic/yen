@@ -618,6 +618,28 @@ let
     )
       (b.head frags).path;
 
+  # Build the owned child aspect of `entry` at `parentAsp.path ++ [ "__on" seg ]`.
+  onChild =
+    kinds: allSinkNames: parentAsp: entry: seg: body:
+    (
+      childPath:
+      combineAspect kinds allSinkNames (h.renderKind childPath) [
+        {
+          path = childPath;
+          key = h.renderKind childPath;
+          inherit (entry) origin fileIdx;
+          inherit body;
+        }
+      ]
+    )
+      (
+        parentAsp.path
+        ++ [
+          "__on"
+          seg
+        ]
+      );
+
   # Desugar `on` clauses (`on.<kindName> = body` or `on = [ { at; ... } ]`) into owned child aspects!
   desugarOnEntry =
     kinds: allSinkNames: parentAsp: entry:
@@ -626,91 +648,51 @@ let
         i:
         (
           item:
-          (
-            childPath:
-            combineAspect kinds allSinkNames (h.renderKind childPath) [
-              {
-                path = childPath;
-                key = h.renderKind childPath;
-                inherit (entry) origin fileIdx;
-                body = item // {
-                  at = (s.toAst (item.at or s.any)).under parentAsp.ref;
-                };
-              }
-            ]
+          onChild kinds allSinkNames parentAsp entry (toString i) (
+            item // { at = (s.toAst (item.at or s.any)).under parentAsp.ref; }
           )
-            (
-              parentAsp.path
-              ++ [
-                "__on"
-                (toString i)
-              ]
-            )
         )
           (b.elemAt entry.on i)
       ) (b.length entry.on)
     else if b.isAttrs entry.on then
       h.mapAttrsToList (
         kName: body:
-        (
-          childPath:
-          if !(kinds ? ${kName}) then
-            combineAspect kinds allSinkNames (h.renderKind childPath) [
-              {
-                path = childPath;
-                key = h.renderKind childPath;
-                inherit (entry) origin fileIdx;
-                body = {
-                  at = s.none;
-                };
-              }
-            ]
+        if !(kinds ? ${kName}) then
+          onChild kinds allSinkNames parentAsp entry kName { at = s.none; }
+          // {
+            errors = [
+              (h.errWith entry.origin "aspect `${parentAsp.key}`: `on.${kName}` refers to unknown kind `${kName}`"
+                {
+                  code = "unknown-kind";
+                  near = h.near kName (h.names kinds);
+                  want = h.names kinds;
+                  fix = "use a declared kind name in `on.<kind>`";
+                }
+              )
+            ];
+          }
+        else
+          onChild kinds allSinkNames parentAsp entry kName (
+            body
             // {
-              errors = [
-                (h.errWith entry.origin "aspect `${parentAsp.key}`: `on.${kName}` refers to unknown kind `${kName}`"
-                  {
-                    code = "unknown-kind";
-                    near = h.near kName (h.names kinds);
-                    want = h.names kinds;
-                    fix = "use a declared kind name in `on.<kind>`";
-                  }
+              at =
+                (
+                  baseAt:
+                  if body ? at then
+                    s.all [
+                      baseAt
+                      body.at
+                    ]
+                  else
+                    baseAt
                 )
-              ];
+                  (
+                    s.all [
+                      (s.kind { __kind = kinds.${kName}.path; })
+                      (s.under parentAsp.ref)
+                    ]
+                  );
             }
-          else
-            combineAspect kinds allSinkNames (h.renderKind childPath) [
-              {
-                path = childPath;
-                key = h.renderKind childPath;
-                inherit (entry) origin fileIdx;
-                body = body // {
-                  at =
-                    (
-                      baseAt:
-                      if body ? at then
-                        s.all [
-                          baseAt
-                          body.at
-                        ]
-                      else
-                        baseAt
-                    )
-                      (
-                        s.all [
-                          (s.kind { __kind = kinds.${kName}.path; })
-                          (s.under parentAsp.ref)
-                        ]
-                      );
-                };
-              }
-            ]
-        )
-          (
-            parentAsp.path
-            ++ [
-              "__on"
-              kName
-            ]
           )
       ) entry.on
     else
@@ -840,15 +822,11 @@ let
         )
     )
       (b.filter b.isAttrs (map (m: m.yen.aspects or null) mods));
-
-  extractAspects = extractAspectsWith [ ];
 in
 {
   inherit
-    aspectMetaKeys
     mkAspectRef
     shallowAspectTreeAt
     extractAspectsWith
-    extractAspects
     ;
 }

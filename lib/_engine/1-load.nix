@@ -51,15 +51,6 @@ let
 
   expandPath = p: if b.readFileType p == "directory" then walkDir p else [ p ];
 
-  expandItem =
-    item:
-    if b.isList item then
-      b.concatMap expandItem item
-    else if b.isPath item then
-      expandPath item
-    else
-      [ item ];
-
   allowedRootKeys = [
     "imports"
     "yen"
@@ -81,13 +72,6 @@ let
     ) (b.filter (k: !(b.elem k allowedRootKeys)) (h.names body));
 
   evalBody = base: item: if b.isFunction item then item base else item;
-
-  visitExpanded =
-    base: ancestors: st: item:
-    if b.isList item || b.isPath item then
-      b.foldl' (visitOne base ancestors) st (expandItem item)
-    else
-      visitOne base ancestors st item;
 
   visitPath =
     base: ancestors: st: p:
@@ -118,8 +102,6 @@ let
     )
       (toString p);
 
-  inlineKey = st: "<inline:${toString st.nextInline}>";
-
   visitNonPath =
     base: ancestors: st: item:
     if !(b.isAttrs item || b.isFunction item) then
@@ -134,9 +116,9 @@ let
         ];
       }
     else
-      loadBody base ancestors (st // { nextInline = st.nextInline + 1; }) (inlineKey st) null "inline" (
-        evalBody base item
-      );
+      loadBody base ancestors (
+        st // { nextInline = st.nextInline + 1; }
+      ) "<inline:${toString st.nextInline}>" null "inline" (evalBody base item);
 
   visitOne =
     base: ancestors: st: item:
@@ -147,51 +129,11 @@ let
     else
       visitNonPath base ancestors st item;
 
-  attachParent = prevMods: idx: origin: file: hash: body: ownErrors: childRes: {
-    modules =
-      prevMods
-      ++ [
-        {
-          inherit
-            idx
-            origin
-            file
-            hash
-            ;
-          yen = body.yen or { };
-        }
-      ]
-      ++ childRes.modules;
-    inherit (childRes) visited nextInline nextIdx;
-    errors = ownErrors ++ childRes.errors;
-  };
-
   loadBodyChildren =
-    base: ancestors: st: origin: file: hash: body: idx:
-    if !(body ? imports) then
-      {
-        modules = st.modules ++ [
-          {
-            inherit
-              idx
-              origin
-              file
-              hash
-              ;
-            yen = body.yen or { };
-          }
-        ];
-        inherit (st) visited nextInline nextIdx;
-        errors = st.errors ++ rootKeyErrors origin body;
-      }
-    else if !b.isList body.imports then
-      {
-        inherit (st)
-          modules
-          visited
-          nextInline
-          nextIdx
-          ;
+    base: ancestors: st: origin: file: hash: body:
+    if body ? imports && !b.isList body.imports then
+      st
+      // {
         errors = st.errors ++ [
           (h.errWith origin "`imports` must be a list of modules or paths" {
             code = "bad-module";
@@ -202,15 +144,28 @@ let
         ];
       }
     else
-      attachParent st.modules idx origin file hash body (st.errors ++ rootKeyErrors origin body) (
-        visitExpanded base ancestors (
-          st
-          // {
-            modules = [ ];
-            errors = [ ];
-          }
-        ) body.imports
-      );
+      (childRes: {
+        modules =
+          st.modules
+          ++ [
+            {
+              inherit origin file hash;
+              yen = body.yen or { };
+            }
+          ]
+          ++ childRes.modules;
+        inherit (childRes) visited nextInline;
+        errors = st.errors ++ rootKeyErrors origin body ++ childRes.errors;
+      })
+        (
+          visitOne base ancestors (
+            st
+            // {
+              modules = [ ];
+              errors = [ ];
+            }
+          ) (body.imports or [ ])
+        );
 
   loadBody =
     base: ancestors: st: origin: file: hash: body:
@@ -226,14 +181,10 @@ let
         ];
       }
     else
-      loadBodyChildren base ancestors (
-        st // { nextIdx = st.nextIdx + 1; }
-      ) origin file hash body st.nextIdx;
-
-  rekeyModules = mods: b.genList (i: (b.elemAt mods i) // { idx = i; }) (b.length mods);
+      loadBodyChildren base ancestors st origin file hash body;
 
   loadWith = args: raw: {
-    modules = rekeyModules raw.modules;
+    modules = b.genList (i: (b.elemAt raw.modules i) // { idx = i; }) (b.length raw.modules);
     loadErrors = raw.errors;
     inherit args;
     modulesHash = b.hashString "sha256" (
@@ -256,7 +207,6 @@ let
             modules = [ ];
             visited = { };
             nextInline = 0;
-            nextIdx = 0;
             errors = [ ];
           } norm.modules
         )
@@ -271,5 +221,5 @@ let
       (normalizeInput rawSpec);
 in
 {
-  inherit load normalizeInput;
+  inherit load;
 }

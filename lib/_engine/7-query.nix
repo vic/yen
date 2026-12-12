@@ -69,7 +69,7 @@ let
     b.mapAttrs (
       kKey: instScopes:
       b.mapAttrs (
-        instName: scList:
+        _: scList:
         (
           scObj:
           (

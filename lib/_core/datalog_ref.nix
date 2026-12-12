@@ -185,11 +185,9 @@ in
   inherit
     solveProgramWith
     ask
-    byIdentity
     ruleWith
     ;
   solveProgram = solveProgramWith { };
-  inherit (d) verifyCertificate;
   why =
     rules: model: l:
     ask byIdentity "why" l (d.why rules model);

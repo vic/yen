@@ -12,7 +12,6 @@ let
   dr = self._core.datalog_ref;
   sc = self._core.select_compile;
   d2 = self._engine."2-declare";
-  t3 = self._engine."3-tree";
 
   v = name: { var = name; };
 
@@ -254,19 +253,7 @@ let
             ++ b.concatMap (tk: if droppedTargets ? ${tk} then dropTargetHasRules tk else [ ]) roleKeys;
         }
       )
-        (
-          h.uniq (
-            b.concatLists (
-              h.mapAttrsToList (
-                asmName: asm:
-                b.concatMap (rn: [
-                  "arole:${asmName}:${rn}"
-                  "krole:${asm.kit}:${rn}"
-                ]) (h.names asm.roles)
-              ) decl.assemblies
-            )
-          )
-        )
+        (h.uniq (roleHasTargets decl))
     )
       (
         b.foldl'
@@ -517,10 +504,9 @@ let
   relReadsHas =
     relRules: b.any (r: b.any (a: b.head a == "has") ((r.pos or [ ]) ++ (r.neg or [ ]))) relRules;
 
-  allHasTargets =
+  roleHasTargets =
     decl:
-    map (aKey: "aspect:${aKey}") (h.names decl.aspects)
-    ++ b.concatLists (
+    b.concatLists (
       h.mapAttrsToList (
         asmName: asm:
         b.concatMap (rn: [
@@ -529,6 +515,8 @@ let
         ]) (h.names asm.roles)
       ) decl.assemblies
     );
+
+  allHasTargets = decl: map (aKey: "aspect:${aKey}") (h.names decl.aspects) ++ roleHasTargets decl;
 
   bridgeHasRules =
     decl:

@@ -1,7 +1,6 @@
 # Kit `tailscale`: generic Tailscale and Headscale mesh wiring with opt-in firewall, trusted interface, and MagicDNS hostname exports.
 { yen, ... }:
 let
-  b = builtins;
   machineSinks = (yen.kinds.machine or { }).sinks or { };
   sinkSlot =
     name:

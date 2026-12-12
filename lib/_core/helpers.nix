@@ -6,7 +6,6 @@ let
   # ── lists & attrsets ──
   toList = x: if b.isList x then x else [ x ];
   optional = cond: x: if cond then [ x ] else [ ];
-  orNull = cond: x: if cond then x else null;
   first =
     p: xs:
     b.foldl' (
@@ -29,11 +28,7 @@ let
     );
   keySet = ks: genAttrs ks (_: true);
   names = m: b.sort (x: y: x < y) (b.attrNames m);
-  nest = path: v: if path == [ ] then v else { ${b.head path} = nest (b.tail path) v; };
   getAt = path: m: b.foldl' (acc: k: if b.isAttrs acc && acc ? ${k} then acc.${k} else null) m path;
-  hasAt =
-    path: m: path == [ ] || (b.isAttrs m && m ? ${b.head path} && hasAt (b.tail path) m.${b.head path});
-  flatten = xs: b.concatMap (x: if b.isList x then flatten x else [ x ]) xs;
   mapAttrsToList = f: m: map (k: f k m.${k}) (names m);
   filterAttrs =
     p: m:
@@ -70,7 +65,6 @@ let
       out = [ ];
     } xs).out;
   uniq = xs: b.foldl' (acc: x: if b.any (same x) acc then acc else acc ++ [ x ]) [ ] xs;
-  sortBy = keyFn: xs: b.sort (x: y: keyFn x < keyFn y) xs;
   take =
     n: xs: if n <= 0 then [ ] else b.genList (b.elemAt xs) (if n < b.length xs then n else b.length xs);
   drop =
@@ -96,7 +90,6 @@ let
       true
     else
       hasInfixStep needle hay (b.stringLength needle) (b.stringLength hay) 0;
-  words = s: b.filter (x: b.isString x && x != "") (b.split "[[:space:]]+" s);
   isPlainAttrs = x: b.isAttrs x && !isRef x && (x.type or null) != "derivation" && !(x ? __functor);
   isOpaqueLeaf =
     v:
@@ -121,7 +114,7 @@ let
     // b.mapAttrs (
       k: v: if a ? ${k} && isPlainAttrs a.${k} && isPlainAttrs v then recursiveMerge a.${k} v else v
     ) c;
-  fix = f: (x: x) (f (fix f));
+  fix = f: f (fix f);
 
   # ── canonical ref identity (zero string tags) ──
   renderKind = path: b.concatStringsSep "." path;
@@ -341,28 +334,21 @@ in
   inherit
     toList
     optional
-    orNull
     first
     reverse
     genAttrs
     keySet
     names
-    nest
     getAt
-    hasAt
-    flatten
     mapAttrsToList
-    filterAttrs
     concatMapAttrs
     uniqBy
     uniq
-    sortBy
     take
     drop
     zipWith
     hasPrefix
     hasInfix
-    words
     isPlainAttrs
     isOpaqueLeaf
     recursiveMerge
@@ -378,7 +364,6 @@ in
     isAspectRef
     isKitRef
     isKitRoleRef
-    isAssemblyRef
     isAssemblyRoleRef
     isRef
     isCallable
@@ -389,7 +374,6 @@ in
     pointsToVal
     errWith
     err
-    levenshtein
     near
     unknown
     pointing

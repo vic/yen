@@ -2,10 +2,8 @@
 { yen, ... }:
 let
   b = builtins;
-  hasPrefix =
-    pre: s: b.stringLength s >= b.stringLength pre && b.substring 0 (b.stringLength pre) s == pre;
   isEncryptedSwap =
-    s: (s.randomEncryption.enable or false) || hasPrefix "/dev/mapper/" (s.device or "");
+    s: (s.randomEncryption.enable or false) || b.match "/dev/mapper/.*" (s.device or "") != null;
   imdsTable = {
     family = "ip";
     content = ''

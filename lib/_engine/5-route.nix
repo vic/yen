@@ -327,7 +327,7 @@ let
                       elem
                   )
               )
-                (findReceiverForRead decl tree act rest elem.sink)
+                (findReceiverForRead decl act rest elem.sink)
             )
               (if kd != null then boundaryMwForKind kd else c.empty)
         )
@@ -337,7 +337,7 @@ let
         (b.tail rup);
 
   findReceiverForRead =
-    decl: tree: act: rup: sinkName:
+    decl: act: rup: sinkName:
     h.first (
       scObj:
       (
@@ -367,7 +367,7 @@ let
   emptyValForSink = sinkDecl: ((sinkDecl.reduce or r.list) [ ]).value;
 
   sinkSourceVal =
-    decl: tree: act: memo: scope: sinkName:
+    decl: act: memo: scope: sinkName:
     (
       recv:
       if recv == null then
@@ -377,7 +377,7 @@ let
       else
         emptyValForSink decl.kinds.${recv.kindKey}.sinks.${sinkName}
     )
-      (findReceiverForRead decl tree act scope.rup sinkName);
+      (findReceiverForRead decl act scope.rup sinkName);
 
   mkSources =
     decl: tree: act: memo: scope: settings: memberCtx:
@@ -401,7 +401,7 @@ let
       // (if memberCtx == null then { } else memberCtx)
     )
       (tree.scopeView.${scope.id} or (t3.mkScopeViewWith tree.instData scope))
-      (h.genAttrs decl.allSinkNames (sinkSourceVal decl tree act memo scope))
+      (h.genAttrs decl.allSinkNames (sinkSourceVal decl act memo scope))
       (ancestorKindArgs decl tree scope)
       (c.mkTree (q: if knownReq q then answerTreeReq decl tree act scope q else null))
       {
@@ -421,7 +421,7 @@ let
                 inherit (recv) depth;
               }
           )
-            (findReceiverForRead decl tree act scope.rup sn)
+            (findReceiverForRead decl act scope.rup sn)
         );
       };
 
@@ -646,7 +646,7 @@ let
 
   # Convert a declarative aspect + its `cycle` functions into unified sink/error emissions at `scope`.
   evalAspectAtScope =
-    decl: tree: act: memo: peersByAsm: scope: aKey: asp:
+    decl: tree: act: memo: scope: aKey: asp:
     (
       settings:
       (
@@ -680,7 +680,7 @@ let
               )
                 (
                   (recv: recv != null && (decl.kinds.${recv.kindKey}.sinks.${sn}.raw or false)) (
-                    findReceiverForRead decl tree act scope.rup sn
+                    findReceiverForRead decl act scope.rup sn
                   )
                 )
             ) groupedSinks
@@ -832,7 +832,7 @@ let
                   sk:
                   (isRaw: fillElement isRaw sources rd.${sk}) (
                     (recv: recv != null && (decl.kinds.${recv.kindKey}.sinks.${sk}.raw or false)) (
-                      findReceiverForRead decl tree act scObj.rup sk
+                      findReceiverForRead decl act scObj.rup sk
                     )
                   )
                 )
@@ -928,7 +928,7 @@ let
 
   # ── Static reachability of active `(sink, receiver)` pairs so `into`/`intoParent` ONLY fires on non-empty sinks! ──
   forwardTargetsOf =
-    decl: tree: act: node:
+    decl: act: node:
     (
       scObj:
       (
@@ -962,7 +962,7 @@ let
                         recvId = recv.id;
                       }
                     )
-                      (findReceiverForRead decl tree act startRup targetSink)
+                      (findReceiverForRead decl act startRup targetSink)
                   )
                     (if strictParent && scObj.parent != null then scObj.parent.rup else scObj.rup)
               )
@@ -974,7 +974,7 @@ let
       act.byId.${node.recvId};
 
   activeReceiversFrom =
-    decl: tree: act: directRouted:
+    decl: act: directRouted:
     h.keySet (
       map (n: n.key) (
         b.genericClosure {
@@ -986,14 +986,14 @@ let
               recvId = x.receiver.id;
             }
           ) directRouted;
-          operator = forwardTargetsOf decl tree act;
+          operator = forwardTargetsOf decl act;
         }
       )
     );
 
   # ── Sink forwarding (`into` and `intoParent`) through unified `runCycleComp` ──
   runForwardTarget =
-    decl: tree: act: memo: peersByAsm: scObj: kd: sn: strictParent: dir: targetSink: rawSpec:
+    decl: tree: act: memo: scObj: kd: sn: strictParent: dir: targetSink: rawSpec:
     if !(sinkIntoAtHolds act scObj sn dir targetSink rawSpec) then
       [ ]
     else
@@ -1070,7 +1070,7 @@ let
         (h.isForwardSpec rawSpec);
 
   sinkForwardRuns =
-    decl: tree: act: activeRecvs: memo: peersByAsm:
+    decl: tree: act: activeRecvs: memo:
     b.concatMap (
       sn:
       b.concatMap (
@@ -1088,12 +1088,12 @@ let
             (
               sDecl:
               b.concatLists (
-                h.mapAttrsToList (runForwardTarget decl tree act memo peersByAsm scObj kd sn false "into") (
+                h.mapAttrsToList (runForwardTarget decl tree act memo scObj kd sn false "into") (
                   if b.isAttrs (sDecl.into or null) then sDecl.into else { }
                 )
               )
               ++ b.concatLists (
-                h.mapAttrsToList (runForwardTarget decl tree act memo peersByAsm scObj kd sn true "intoParent") (
+                h.mapAttrsToList (runForwardTarget decl tree act memo scObj kd sn true "intoParent") (
                   if b.isAttrs (sDecl.intoParent or null) then sDecl.intoParent else { }
                 )
               )
@@ -1296,9 +1296,9 @@ let
                       )
                         (map (e: routeUpward decl tree act e.from.rup e) (b.concatMap (x: x.emissions) fwdRuns))
                     )
-                      (sinkForwardRuns decl tree act activeRecvs st.memo peersByAsm)
+                      (sinkForwardRuns decl tree act activeRecvs st.memo)
                   )
-                    (activeReceiversFrom decl tree act directRouted)
+                    (activeReceiversFrom decl act directRouted)
                 )
                   (map (e: routeUpward decl tree act e.from.rup e) directEmits)
               )
@@ -1317,7 +1317,7 @@ let
         )
           (b.concatMap (
             scObj:
-            map (aKey: evalAspectAtScope decl tree act st.memo st.peersByAsm scObj aKey decl.aspects.${aKey}) (
+            map (aKey: evalAspectAtScope decl tree act st.memo scObj aKey decl.aspects.${aKey}) (
               act.activeByScope.${scObj.id} or [ ]
             )
           ) tree.scopes)
