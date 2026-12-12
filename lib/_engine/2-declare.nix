@@ -1479,18 +1479,9 @@ let
 in
 {
   inherit
-    reservedTop
-    kindKeys
-    sinkKeys
-    reservedSourceArgs
-    buildTrie
     matNode
     trieAt
-    mkKindRef
     mkInstRef
-    mkFieldRefs
-    mkSinkRef
-    mkRelRef
     hasTargetKey
     buildRefEnv
     declare

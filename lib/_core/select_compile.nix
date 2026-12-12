@@ -8,7 +8,6 @@ let
   h = self._core.helpers;
   m = self._core.match;
   s = self._core.select;
-  d = self._core.datalog;
   dr = self._core.datalog_ref;
 
   v = name: { var = name; };
@@ -131,20 +130,16 @@ let
         (v "V${toString id}")
         (v "V${toString (id + 1)}")
     else if matcher.__match == "exists" then
-      (
-        aux:
-        (emptyOut (id + 1))
-        // {
-          pos = [
-            [
-              "hasField"
-              fKey
-              curV
-            ]
-          ];
-        }
-      )
-        null
+      (emptyOut (id + 1))
+      // {
+        pos = [
+          [
+            "hasField"
+            fKey
+            curV
+          ]
+        ];
+      }
     else if matcher.__match == "isNull" then
       (emptyOut id)
       // {

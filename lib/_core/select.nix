@@ -516,25 +516,6 @@ let
       || b.any (x: x) sub
     ) (toAst sel);
 
-  nodeOwnRefs =
-    node:
-    if node.__sel == "kind" then
-      [ "kind:${h.renderKind node.kind}" ]
-    else if node.__sel == "instance" then
-      [ "inst:${h.renderKind node.kind}:${node.name}" ]
-    else if node.__sel == "aspect" then
-      [ "aspect:${h.renderKind node.path}" ]
-    else if node.__sel == "kitRole" then
-      [ "krole:${node.kit}:${node.role}" ]
-    else if node.__sel == "assemblyRole" then
-      [ "arole:${node.assembly}:${node.role}" ]
-    else if node.__sel == "rel" then
-      [ node.rel ]
-    else
-      [ ];
-
-  refsOf = sel: fold (node: sub: nodeOwnRefs node ++ b.concatLists sub) (toAst sel);
-
   # ── static validation ──
   knownKindIn =
     items:
@@ -654,65 +635,6 @@ let
     validateWithKind kinds from kindName (toAst sel);
 
   # Canonical JSON-safe selector key (used by Cycle Tree Driver requests — zero `throw`!)
-  selKey =
-    node:
-    if node.__sel == "bool" then
-      { b = node.val; }
-    else if node.__sel == "kind" then
-      { k = node.kind; }
-    else if node.__sel == "instance" then
-      {
-        i = node.kind;
-        n = node.name;
-      }
-    else if node.__sel == "aspect" then
-      { a = node.path; }
-    else if node.__sel == "kitRole" then
-      {
-        kr = [
-          node.kit
-          node.role
-        ];
-      }
-    else if node.__sel == "assemblyRole" then
-      {
-        ar = [
-          node.assembly
-          node.role
-        ];
-      }
-    else if node.__sel == "rel" then
-      { r = node.rel; }
-    else if node.__sel == "where" then
-      { w = self._core.types.jsonSafe node.match; }
-    else if node.__sel == "all" then
-      { all = map selKey node.items; }
-    else if node.__sel == "any" then
-      { any = map selKey node.items; }
-    else if node.__sel == "not" then
-      { not = selKey node.item; }
-    else if node.__sel == "axis" then
-      {
-        ax = node.axis;
-        it = selKey node.item;
-      }
-      // (if node ? of then { of = selKey node.of; } else { })
-    else if node.__sel == "via" then
-      {
-        via = h.refKey node.field;
-        it = selKey node.item;
-      }
-    else if node.__sel == "targetOf" then
-      {
-        tof = h.refKey node.field;
-        it = selKey node.item;
-      }
-    else if node.__sel == "pred" then
-      { pred = node.label; }
-    else if node.__sel == "rule" then
-      { rule = b.attrNames (b.functionArgs node.fn); }
-    else
-      { err = node.code or "bad"; };
 
   # Fast local static evaluator for Stage 3 `spawns` (upward/data-only predicates, no downward axes).
   scopeKindKey =
@@ -830,13 +752,9 @@ in
     isSelector
     toAst
     attachMethods
-    fold
     hasDownward
-    refsOf
     validate
-    selKey
     evalStatic
-    conjKeys
     ;
   inherit (m)
     neq

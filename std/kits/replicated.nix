@@ -7,10 +7,8 @@ let
   instanceNameOf =
     svcName: replicas: i:
     if replicas == 1 then svcName else "${svcName}-${toString (i + 1)}";
-  hasPrefix =
-    pre: s: b.stringLength s >= b.stringLength pre && b.substring 0 (b.stringLength pre) s == pre;
   lbTable =
-    svcName: settings:
+    settings:
     (
       entries:
       (
@@ -155,7 +153,7 @@ in
                           {
                             networking.nftables = {
                               enable = lib.mkDefault true;
-                              tables."yen_lb_${svcName}" = lbTable svcName settings;
+                              tables."yen_lb_${svcName}" = lbTable settings;
                             };
                           }
                         else
@@ -230,7 +228,7 @@ in
                                     )
                                       ((if !hasNet && settings.containerHostNetwork then [ "--network=host" ] else [ ]) ++ rawOpts)
                                   )
-                                    (b.any (hasPrefix "--network") rawOpts)
+                                    (b.any (o: b.match "--network.*" o != null) rawOpts)
                                 )
                                   (userContainer.extraOptions or [ ])
                               )

@@ -400,16 +400,6 @@ let
 
   secretHash = v: "sha256:${b.hashString "sha256" (b.toJSON (jsonSafe v))}";
 
-  hasSecret =
-    t:
-    (
-      ty:
-      ty.secret
-      || (ty.elemType != null && hasSecret ty.elemType)
-      || ((ty.outerKind or null) == "record" && b.any hasSecret (b.attrValues ty.fields))
-    )
-      (toType t);
-
   redactTy =
     ty: val:
     if val == null then
@@ -445,7 +435,6 @@ let
 in
 {
   inherit
-    mkType
     isType
     toType
     str
@@ -478,8 +467,6 @@ in
     secret
     checkWith
     jsonSafe
-    secretHash
-    hasSecret
     redactByType
     redactTree
     ;

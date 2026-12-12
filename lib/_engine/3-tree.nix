@@ -679,8 +679,6 @@ let
         (if scope.parent == null then null else mkScopeViewWith instData scope.parent)
     );
 
-  mkScopeView = mkScopeViewWith { };
-
   instEntryData =
     instDataByKind: entry:
     if h.isInstRef entry then
@@ -1517,8 +1515,6 @@ in
 {
   inherit
     buildTree
-    mkScopeView
     mkScopeViewWith
-    extractScopeFacts
     ;
 }

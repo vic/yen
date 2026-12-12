@@ -106,7 +106,7 @@ let
         );
 
   sccsWith =
-    g: rg: ord:
+    rg: ord:
     h.reverse
       (b.foldl' (sccStep rg) {
         seen = { };
@@ -115,7 +115,7 @@ let
 
   # If edge u -> v means "u depends on v", Kosaraju on g / rg returns components
   # ordered so dependencies come strictly BEFORE dependents.
-  sccs = g: sccsWith g (reverseGraph g) (topo g);
+  sccs = g: sccsWith (reverseGraph g) (topo g);
 
   waveStepWith =
     g: remaining: next:

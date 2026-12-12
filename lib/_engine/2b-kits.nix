@@ -936,13 +936,9 @@ let
 in
 {
   inherit
-    roleMetaKeys
-    kitKeys
     normalizeKitDecl
     normalizeAll
-    mkKitRoleRef
     mkKitRef
-    mkAsmRoleRef
     mkAsmRef
     expandAll
     ;

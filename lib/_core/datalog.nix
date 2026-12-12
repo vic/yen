@@ -397,20 +397,18 @@ let
 
   runStratifiedWith =
     ext: budget: colMap: stratum: st: fresh0: db1:
-    if !stratum.recursive || fresh0.count == 0 then
+    (
+      next:
+      if !stratum.recursive || fresh0.count == 0 then
+        next
+        // {
+          deltaDb = { };
+          deltaCount = 0;
+        }
+      else
+        semiNaiveLoop ext budget colMap stratum.delta next
+    )
       {
-        prevDb = st.db;
-        db = db1;
-        deltaDb = { };
-        deltaCount = 0;
-        derived = st.derived + fresh0.count;
-        stage = st.stage + 1;
-        prov = st.prov ++ map (d: d // { inherit (st) stage; }) fresh0.prov;
-        inherit (st) undefined wfsCerts;
-        budgetHit = false;
-      }
-    else
-      semiNaiveLoop ext budget colMap stratum.delta {
         prevDb = st.db;
         db = db1;
         deltaDb = mkDeltaDb colMap fresh0.byRel;
@@ -647,7 +645,7 @@ let
   allFactsFromDb = db: b.attrValues (index (b.concatLists (h.mapAttrsToList (_: tab: tab.rows) db)));
 
   buildResult =
-    ext: budget: facts: normRules: planned: final:
+    budget: facts: planned: final:
     (
       trueAtoms:
       (
@@ -747,7 +745,7 @@ let
               rules = [ ];
             }
           else
-            buildResult allExt budget facts normRules planned (
+            buildResult budget facts planned (
               execAllStrata allExt budget colMap planned {
                 db = initDb colMap facts;
                 prevDb = { };
@@ -1038,10 +1036,7 @@ in
   inherit
     mkVar
     comparisons
-    term
     atom
-    ruleNorm
-    solveRules
     solveProgram
     solveProgramWith
     verifyCertificate

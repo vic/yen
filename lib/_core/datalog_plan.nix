@@ -14,27 +14,7 @@ let
 
   varsInAtom = a: h.uniq (map (t: t.var) (b.filter isVar (b.tail a)));
 
-  varsInAgg =
-    ag:
-    h.uniq (
-      (if isVar (ag.out or null) then [ ag.out.var ] else [ ])
-      ++ (if isVar (ag.expr or null) then [ ag.expr.var ] else [ ])
-      ++ b.concatMap varsInAtom (ag.pos or [ ])
-      ++ b.concatMap varsInAtom (ag.neg or [ ])
-    );
-
   # External predicate names (comparisons + built-in string/collection matchers)
-  extNames = [
-    "eq"
-    "neq"
-    "lt"
-    "lte"
-    "gt"
-    "gte"
-    "matches"
-    "hasInfix"
-    "nonEmpty"
-  ];
 
   isExtName = ext: rel: ext ? ${rel};
 
@@ -171,7 +151,7 @@ let
       );
 
   stratifyWith =
-    rels: deps: comps:
+    deps: comps:
     (
       compOf:
       (
@@ -192,7 +172,7 @@ let
 
   stratify =
     ext: rules:
-    (rels: deps: stratifyWith rels deps (g.sccs (buildDepGraph rels deps))) (allRelsIn ext rules) (
+    (rels: deps: stratifyWith deps (g.sccs (buildDepGraph rels deps))) (allRelsIn ext rules) (
       depEdgesFor ext rules
     );
 
@@ -606,10 +586,6 @@ in
 {
   inherit
     isVar
-    varsInAtom
-    varsInAgg
-    extNames
-    stratify
     planVariant
     planProgram
     ;
