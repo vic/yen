@@ -44,12 +44,16 @@ let
     inherit (st) cycles;
   };
 
+  # The DFS path from where `node` was entered, closed back on `node`.
+  loopFrom =
+    stack: node: if b.head stack == node then stack ++ [ node ] else loopFrom (b.tail stack) node;
+
   dfsVisit =
     g: st: node:
     if st.done ? ${node} then
       st
     else if st.active ? ${node} then
-      st // { cycles = st.cycles ++ [ (st.stack ++ [ node ]) ]; }
+      st // { cycles = st.cycles ++ [ (loopFrom st.stack node) ]; }
     else
       finishNode node (
         b.foldl' (dfsVisit g) (

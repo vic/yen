@@ -374,6 +374,31 @@ in
         ];
         sccs = 3;
       };
+  graphs-cycle-is-the-loop-only =
+    eq
+      (yen.graphs.cycles (
+        yen.graphs.fromEdges [
+          {
+            from = "a";
+            to = "b";
+          }
+          {
+            from = "b";
+            to = "c";
+          }
+          {
+            from = "c";
+            to = "b";
+          }
+        ]
+      ))
+      [
+        [
+          "b"
+          "c"
+          "b"
+        ]
+      ];
 
   datalog-sum-min-max = yes q.aggregates;
   datalog-budget = eq q.budget [ "datalog-budget" ];
