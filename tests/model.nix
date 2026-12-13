@@ -130,6 +130,16 @@ let
     }
   );
 
+  # `a` extends into the `b <-> c` cycle but is not part of it.
+  extendsIntoCycle = yen.eval (
+    { yen, ... }:
+    {
+      yen.kinds.a.extends = yen.kinds.b;
+      yen.kinds.b.extends = yen.kinds.c;
+      yen.kinds.c.extends = yen.kinds.b;
+    }
+  );
+
   # Regression: extends deep-merges sink maps (preserves parent `reduce`), `scope.parent.<field>` works,
   # and `yen.types.any` / `outPath` / `legacyPackages` blobs are never forced during EDB/trie walks!
   realWorldRegressions = yen.eval (
@@ -369,6 +379,15 @@ in
   spawn-stratification-caught = yes (hasCode badStrat "spawn-stratification");
   two-answers-caught = yes (hasCode twoAns "two-answers");
   extends-cycle-caught = yes (hasCode badExtends "extends-cycle");
+  extends-cycle-names-only-the-loop =
+    eq (map (e: e.cycle) (b.filter (e: e.code == "extends-cycle") extendsIntoCycle.errors))
+      [
+        [
+          "b"
+          "c"
+          "b"
+        ]
+      ];
   extends-sink-deep-merge-and-parent-view = eq realWorldRegressions.out.items.web [ "prod-web:42" ];
   opaque-any-blob-never-forced = yes realWorldRegressions.ok;
   spawned-instance-errors-reported-once =
