@@ -6,8 +6,9 @@
 #     without nixpkgs. ../default.nix checks every one.
 #   repl.page / repl.template: the scope of the guest's `nix repl` (`yen`, `checks`, the `help`
 #     tour, and small helpers). `:r` in the REPL evaluates it again, so edits show at once.
-#   start: the REPL lines tmux types when the guest starts, per page and template.
-#     ../flake.nix publishes them in pins.json.
+#   start: the REPL lines tuios types when the guest starts, per page and template.
+#   docs: the Markdown tour opened in its own tuios pane, per page and template.
+#     ../flake.nix publishes both in pins.json.
 { root }:
 let
   b = builtins;
@@ -128,8 +129,8 @@ let
     aspect = "<aspect>";
     scope = "<scope>";
   };
-  # The tour: `#` lines explain, every other line is one REPL command to type. Do not type the
-  # `#` lines: the REPL reads one as the start of an expression. Examples use names from this fleet.
+  # The Markdown tour opened in the `docs` tuios pane (never clutters `/w` or the REPL).
+  # Examples use names from this fleet.
   tour =
     {
       yen,
@@ -142,93 +143,89 @@ let
         onPair: offPair: queries: kinds:
         lines (
           [
-            "# ── Yen REPL tour ───────────────────────────────────────────────"
-            "# `yen` holds the evaluation of the files on the left. Type the lines without `#` to run them."
-            "# Type `yen.` and press Tab to list every value. A plain value prints one level deep;"
-            "# `:p <value>` prints all of it."
-            "#"
-            "# 1. Did every type check, sink merge, and invariant pass?"
-            "yen.ok"
-            "# 2. When it did not: structured errors with a code, the file, and a fix."
-            ":p yen.errors"
-            "# 3. Every instance in the fleet (fields of kind `yen.types.secret` are redacted)."
-            "yen.inventory"
+            "# Yen REPL Tour"
+            ""
+            "`yen` holds the evaluation of the files in `editor`. Type any command below in `repl`."
+            "Type `yen.` + `Tab` to list fields; `:p <value>` prints recursively."
+            ""
+            "## Edit and reload"
+            ""
+            "1. Edit a file in `editor` and save with `:w`."
+            "2. Click `repl` and run `:r` to re-evaluate."
+            "3. Press `q` here to close this pane."
+            ""
+            "## Inspect this fleet"
+            ""
+            "1. Type checks, sink merges, and invariants:"
+            "   - `yen.ok`"
+            "   - `:p yen.errors`"
+            "2. Fleet inventory (`yen.types.secret` fields are redacted):"
+            "   - `yen.inventory`"
           ]
-          ++ map (k: "yen.inventory.${k}") kinds
+          ++ map (k: "   - `yen.inventory.${k}`") kinds
           ++ [
-            "# 4. The schema: kinds with their fields and sinks, kits with their roles."
-            ":p yen.schema.kinds"
-            "# 5. Where each aspect is active (`true`) or not (`false`), per scope."
-            "builtins.attrNames yen.active"
-            "activeOn ${str onPair.scope}"
-            "# 6. Why is an aspect active on a scope? The proof lists the rules that fired."
-            ":p yen.explain ${str onPair.aspect} ${str onPair.scope}"
-            "# ...and why is one not active? `whyNot` names the missing facts."
-            ":p (yen.explain ${str offPair.aspect} ${str offPair.scope}).whyNot"
-            "# 7. Blast radius: the scopes that read from this one."
-            ":p yen.impact ${str onPair.scope}"
-            "# 8. Fleet invariants (top-level `yen.invariants` plus inline `aspect.invariant` / `role.invariant`):"
-            ":p yen.check.violations"
-            "yen.check.certified"
-            ":p yen.check.seal"
-            "# 9. The derivation certificate (null when the fleet has no invariants)."
-            "# `yen.datalog.verifyCertificate` checks it again, independently."
-            "yen.check.certificate == null"
-            "# 10. Stored questions (`yen.queries`), each called with `{ }` or its parameters."
-            "builtins.attrNames yen.ask"
+            "3. Schema (kinds, fields, sinks, kits, roles):"
+            "   - `:p yen.schema.kinds`"
+            "4. Aspect activation per scope:"
+            "   - `builtins.attrNames yen.active`"
+            "   - `activeOn ${str onPair.scope}`"
+            "5. Activation proofs (`explain` and `whyNot`):"
+            "   - `:p yen.explain ${str onPair.aspect} ${str onPair.scope}`"
+            "   - `:p (yen.explain ${str offPair.aspect} ${str offPair.scope}).whyNot`"
+            "6. Blast radius (scopes reading from this one):"
+            "   - `:p yen.impact ${str onPair.scope}`"
+            "7. Invariants and derivation certificate:"
+            "   - `:p yen.check.violations`"
+            "   - `yen.check.certified`"
+            "   - `:p yen.check.seal`"
+            "   - `yen.check.certificate == null`"
+            "8. Stored queries (`yen.queries`):"
+            "   - `builtins.attrNames yen.ask`"
           ]
-          ++ (if queries == [ ] then [ ] else [ ":p yen.ask.${b.head queries} { }" ])
+          ++ (if queries == [ ] then [ ] else [ "   - `:p yen.ask.${b.head queries} { }`" ])
           ++ [
-            "# 11. The dependency graph: one edge per sink value that flows between scopes."
-            "builtins.length yen.graph.edges"
+            "9. Dependency graph and Datalog facts:"
+            "   - `builtins.length yen.graph.edges`"
           ]
-          ++ (if yen.graph.edges == [ ] then [ ] else [ ":p builtins.head yen.graph.edges" ])
+          ++ (if yen.graph.edges == [ ] then [ ] else [ "   - `:p builtins.head yen.graph.edges`" ])
           ++ [
-            "# 12. The Datalog facts behind every answer, and the settings of each aspect."
-            "builtins.length yen.facts"
-            ":p yen.settings"
-            "# 13. The scope ids that `explain` and `impact` take."
-            "scopes"
+            "   - `builtins.length yen.facts`"
+            "   - `:p yen.settings`"
+            "   - `scopes`"
           ]
           ++ (
             if nixpkgs then
               [
-                "# 14. This fleet builds NixOS systems. `yen.out`, `yen.targets`, `yen.warnings`,"
-                "# and `yen.declaredIn` need its flake inputs (nixpkgs, home-manager), which this"
-                "# browser does not have. Run them on your own machine (see the end of the tour)."
+                "10. NixOS outputs:"
+                "   - This fleet needs flake inputs (`nixpkgs`, `home-manager`) not present in the browser."
+                "   - On your machine, run `nix repl` in a Yen flake and type `:lf .`."
               ]
             else
               [
-                "# 14. The fleet outputs, the per-instance target modules, and dead-sink warnings."
-                ":p yen.out"
-                "builtins.attrNames yen.targets"
-                ":p yen.warnings"
-                "# 15. Which file declared each kind, instance, and aspect."
-                ":p yen.declaredIn"
+                "10. Fleet outputs, targets, warnings, and origins:"
+                "   - `:p yen.out`"
+                "   - `builtins.attrNames yen.targets`"
+                "   - `:p yen.warnings`"
+                "   - `:p yen.declaredIn`"
               ]
           )
           ++ (
             if checks then
               [
-                "# The checks of this documentation page."
-                ":p checks"
+                "11. Documentation page checks:"
+                "   - `:p checks`"
               ]
             else
               [ ]
           )
           ++ [
-            "#"
-            "# ── Edit and reload ─────────────────────────────────────────────"
-            "# Edit a file in Neovim on the left and save it with :w."
-            "# Then type :r here. The REPL reads the files again and `yen` shows your change."
-            "# :p help shows this tour again. :? lists every REPL command."
-            "# On your own machine, run `nix repl` in a Yen flake and type `:lf .` to get the same `yen`."
-            "#"
-            "# ── Yen 2.0 highlights ───────────────────────────────────────────"
-            "# - `std.modules.nixos`: zero-boilerplate NixOS, embedded/standalone HM, and Darwin outputs."
-            "# - `yen.cycle.block`: boundary middleware blocking listed sinks (used by `home.intercept`)."
-            "# - Reactive `cycle = { tree, ... }:`: query `tree.instances yen.kinds.host` directly (no `tree = [ ... ]` echo)."
-            "# - Inline `invariant` on aspects/roles and direct `yen.facts.has kit.roles.r H` (no `_member`)."
+            ""
+            "## Yen 2.0 highlights"
+            ""
+            "- `std.modules.nixos`: zero-boilerplate NixOS, embedded/standalone HM, and Darwin outputs."
+            "- `yen.cycle.block`: boundary middleware blocking listed sinks (used by `home.intercept`)."
+            "- Reactive `cycle = { tree, ... }:`: query `tree.instances yen.kinds.host` directly."
+            "- Inline `invariant` on aspects/roles and direct `yen.facts.has kit.roles.r H`."
           ]
         )
       )
@@ -243,6 +240,16 @@ let
         )
     )
       (pairsOf yen);
+  pageOnlyDocs = lines [
+    "# Yen Page Checks"
+    ""
+    "This page has no example fleet, only the checks that keep it true."
+    ""
+    "- `:p checks` — inspect every assertion on this page."
+    "- Edit `page.nix` in `editor`, save with `:w`, then run `:r` in `repl`."
+    "- Press `q` here to close this pane."
+  ];
+  replHelp = "See the docs pane for the guided tour. Edit files in editor (:w), then :r here to reload.";
   # Helpers in scope next to `yen`.
   helpers = yen: {
     scopes = map (s: s.id) yen.scopes;
@@ -252,15 +259,11 @@ let
   fleetScope =
     {
       yen,
-      nixpkgs,
       checks ? null,
     }:
     {
       inherit yen;
-      help = tour {
-        inherit yen nixpkgs;
-        checks = checks != null;
-      };
+      help = replHelp;
     }
     // helpers yen
     // (if checks == null then { } else { inherit checks; });
@@ -269,28 +272,20 @@ let
     if p ? yen then
       fleetScope {
         inherit (p) yen checks;
-        nixpkgs = false;
       }
     else
       {
         inherit (p) checks;
-        help = lines [
-          "# This page has no example fleet, only the checks that keep it true."
-          ":p checks"
-          "# Edit page.nix on the left, save it with :w, and type :r here to evaluate it again."
-          "# :? lists every REPL command."
-        ];
+        help = replHelp;
       };
-  # What tmux types when the REPL starts: the verdict, the inventory, the certificate when the
-  # fleet has invariants, and then the tour.
+  # What tuios types when the REPL starts: only the live verdict, inventory, and certificate.
   startOf =
     yen:
     [
       "yen.ok"
       "yen.inventory"
     ]
-    ++ (if yen.check.certificate == null then [ ] else [ ":p yen.check.certificate" ])
-    ++ [ ":p help" ];
+    ++ (if yen.check.certificate == null then [ ] else [ ":p yen.check.certificate" ]);
   pageDirs = b.attrNames (b.readDir (root + "/docs/examples"));
 in
 {
@@ -307,7 +302,6 @@ in
       args:
       fleetScope {
         yen = templateEval args;
-        inherit (templates.${args.name}) nixpkgs;
       };
   };
 
@@ -315,7 +309,9 @@ in
     pages = b.listToAttrs (
       map (n: {
         name = n;
-        value = (p: if p ? yen then startOf p.yen else [ ":p help" ]) (page (root + "/docs/examples/${n}"));
+        value = (p: if p ? yen then startOf p.yen else [ ":p checks" ]) (
+          page (root + "/docs/examples/${n}")
+        );
       }) pageDirs
     );
     templates = b.mapAttrs (
@@ -323,6 +319,37 @@ in
       startOf (templateEval {
         inherit name;
       })
+    ) templates;
+  };
+
+  docs = {
+    pages = b.listToAttrs (
+      map (n: {
+        name = n;
+        value =
+          (
+            p:
+            if p ? yen then
+              tour {
+                inherit (p) yen;
+                nixpkgs = false;
+                checks = true;
+              }
+            else
+              pageOnlyDocs
+          )
+            (page (root + "/docs/examples/${n}"));
+      }) pageDirs
+    );
+    templates = b.mapAttrs (
+      name: t:
+      tour {
+        yen = templateEval {
+          inherit name;
+        };
+        inherit (t) nixpkgs;
+        checks = false;
+      }
     ) templates;
   };
 }

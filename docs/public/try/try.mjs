@@ -40,14 +40,16 @@ const kinds = {
     json: `pages/${name}.json`,
     entry: "(import /yen/docs/try { root = /yen; }).repl.page ./.",
     dir: (files) => (files._files ? "_files" : "."),
-    // the lines tmux types first come from the docs build (docs/try/default.nix `start`)
+    // the lines tuios types first and the docs-pane tour come from the docs build (docs/try/default.nix)
     start: (pins) => pins.start.pages[name],
+    docs: (pins) => pins.docs.pages[name],
   }),
   template: (name) => ({
     json: `templates/${name}.json`,
     entry: `(import /yen/docs/try { root = /yen; }).repl.template { name = "${name}"; dir = ./.; }`,
     dir: () => "modules",
     start: (pins) => pins.start.templates[name],
+    docs: (pins) => pins.docs.templates[name],
   }),
 };
 const params = new URLSearchParams(location.search);
@@ -67,9 +69,10 @@ async function boot(name, subject) {
     ),
   );
   const work = new MemoryFs(files);
+  const docsFs = new MemoryFs({ "tour.md": subject.docs(pins) });
 
-  say("resolving nix, neovim, tmux and coreutils");
-  const infos = await closure([pins.nix, pins.neovim, pins.tmux, pins.coreutils]);
+  say("resolving nix, neovim and tuios");
+  const infos = await closure([pins.nix, pins.neovim, pins.tuios]);
   let loaded = 0;
   const store = lazyStore(infos, {
     MemoryFs,
@@ -90,37 +93,47 @@ async function boot(name, subject) {
     memoryMiB: 1024,
     cpus,
     worker: isolated,
-    mounts: { "/nix/store": store, "/yen": { fs: yen, readOnly: true }, "/w": work },
+    mounts: { "/nix/store": store, "/yen": { fs: yen, readOnly: true }, "/docs": { fs: docsFs, readOnly: true }, "/w": work },
   });
-  // tmux: Neovim with the file tree on the left, a `nix repl` on the right (a shell stays when it exits).
-  // Each tmux argument is its own argv entry; only the two pane commands pass through a shell.
+  // tuios: Neovim on the left, `nix repl` top-right, and `docs` bottom-right.
   // the file tree (netrw) opens narrow on the example directory, the editor on its main file
+  const sh = (s) => `'${s.replace(/'/g, "'\\''")}'`;
   const dir = subject.dir(files);
   const tree = dir === "." ? files : files[dir];
-  const nvim = `nvim --cmd 'let g:netrw_winsize = 20' --cmd 'let g:netrw_banner = 0' -c 'Lexplore ${dir}' -c 'wincmd l' -c 'edit ${dir}/${openIn(tree)}'`;
-  const tmux = ["-f", "/dev/null", "new-session", "-s", "yen", nvim, ";", "set", "-g", "mouse", "on", ";", "set", "-g", "status", "off"];
-  // The pane turns terminal echo off and only then signals `repl`; tmux waits for it before it types
-  // the start lines, so they show once, at the REPL prompt, and not echoed above the banner.
-  const repl = `stty -echo; tmux wait-for -S repl; nix repl --expr '${subject.entry}'; stty echo; exec sh`;
-  const typed = subject.start(pins).flatMap((line) => [";", "send-keys", "-l", line, ";", "send-keys", "Enter"]);
-  const pty = await vm.spawn("tmux", [...tmux, ";", "split-window", "-h", "-l", "45%", repl, ";", "wait-for", "repl", ...typed], {
+  const typed = subject
+    .start(pins)
+    .map((line) => `tuios send-text -s yen -w repl ${sh(line)} && tuios send-keys -s yen -w repl Enter`)
+    .join(" && ");
+  // Wait for the REPL prompt before typing the start lines so they appear once, at the prompt.
+  const bootScript = [
+    "set -e",
+    "tuios new yen --detach --cwd /w >/dev/null",
+    `tuios new-window -s yen editor --cwd /w -- nvim --cmd 'let g:netrw_winsize = 20' --cmd 'let g:netrw_banner = 0' -c ${sh(`Lexplore ${dir}`)} -c 'wincmd l' -c ${sh(`edit ${dir}/${openIn(tree)}`)} >/dev/null`,
+    "tuios close-window -s yen 0 >/dev/null",
+    `tuios split-window -s yen right --ratio 45 --name repl --cwd /w -- sh -c ${sh(`nix repl --expr ${sh(subject.entry)}; exec sh`)} >/dev/null`,
+    `tuios split-window -s yen down -w repl --ratio 40 --name docs --no-focus --cwd /w -- nvim -R -c 'setlocal wrap linebreak nonumber signcolumn=no laststatus=0' -c 'nnoremap <buffer> q :q<CR>' /docs/tour.md >/dev/null`,
+    `(tuios wait-for window-output -s yen -w repl --pattern 'nix-repl>' --timeout 60000 && ${typed}) >/dev/null 2>&1 &`,
+    "exec tuios attach yen --terminal-mode --no-animations",
+  ].join("\n");
+  const pty = await vm.spawn("sh", ["-c", bootScript], {
     cols: term.cols,
     rows: term.rows,
     cwd: "/w",
     env: {
-      PATH: `${pins.nix}/bin:${pins.neovim}/bin:${pins.tmux}/bin:${pins.coreutils}/bin:/bin:/usr/bin`,
+      PATH: `${pins.nix}/bin:${pins.neovim}/bin:${pins.tuios}/bin:/bin:/usr/bin`,
       HOME: "/tmp",
+      SHELL: "/bin/sh",
       TERM: "xterm-256color",
-      TMUX_TMPDIR: "/tmp",
+      XDG_RUNTIME_DIR: "/tmp",
       // Boehm GC starts with a larger heap so an eval runs fewer collections. Half of the memory the
       // guest really booted with (the SDK may fall back below memoryMiB): the rest is for the kernel,
-      // its page cache, tmux and Neovim. A heap as large as the guest fails ("failed to expand heap").
+      // its page cache, tuios and Neovim. A heap as large as the guest fails ("failed to expand heap").
       GC_INITIAL_HEAP_SIZE: `${Math.floor(vm.memoryMiB / 2)}M`,
       // no network in the guest: never look for substituters or refresh anything online
       NIX_CONFIG: "experimental-features = flakes nix-command\nbuild-users-group =\nstore = /tmp/store\nsubstitute = false\nsubstituters =",
     },
   });
-  say(`${name}: Neovim on the left, nix repl on the right (click a pane to focus it; :r reloads after :w)`);
+  say(`${name}: editor (left), nix repl (top-right), docs (bottom-right) — click a pane to focus; :r reloads after :w`);
   pty.output.pipeTo(new WritableStream({ write: (b) => term.write(b) }));
   term.onData((d) => pty.write(d));
   term.onResize(({ cols, rows }) => pty.resize(cols, rows));

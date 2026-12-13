@@ -53,10 +53,8 @@
       tryPins."docs/public/try/pins.json" = b.toJSON {
         nix = tryPkgs.nix.outPath;
         neovim = tryPkgs.neovim.outPath;
-        tmux = tryPkgs.tmux.outPath;
-        # `stty` for the REPL pane (echo off while tmux types the start lines)
-        coreutils = tryPkgs.coreutils.outPath;
-        inherit (import ./try { root = rootDir; }) start;
+        tuios = tryPkgs.tuios.outPath;
+        inherit (import ./try { root = rootDir; }) start docs;
       };
 
       allGeneratedFiles = pureDocs.repoFiles // pureDocs.siteFiles // tryPins;
