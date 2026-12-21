@@ -18,6 +18,7 @@ let
     ];
   };
   files = res.out.hm.laptop.alice.home.file;
+  homelabKeys = res.out.nixos.homelab.users.users.alice.openssh.authorizedKeys.keys or [ ];
 in
 {
   yen.page.shared-sinks = {
@@ -36,6 +37,7 @@ in
       both-tools-got-rules =
         files.".claude/CLAUDE.md".text == files.".codex/AGENTS.md".text
         && b.match ".*Never force-push main.*" files.".claude/CLAUDE.md".text != null;
+      sibling-host-got-key = homelabKeys == [ "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAliceWorkstation" ];
     };
     body = ''
       When multiple tools consume the same configuration — such as MCP servers and coding rules shared between Claude Code and Codex, or service routes shared between Caddy and Prometheus — putting a **shared sink** in the middle keeps producers and consumers completely decoupled:
@@ -56,6 +58,16 @@ in
       Inspect the Home Manager files generated for Alice:
 
       ${d.output "nix eval .#hm.laptop.alice.home.file" files}
+
+      ## 3. Share between hosts
+
+      Two hosts can share data the same way using a sink on `yen.kinds.root`. The sink sits on `root` because `root` is the ancestor both hosts share; a sink on the `host` kind gives each host its own copy, so `homelab` would read an empty list.
+
+      ${d.file ./_files/hosts.nix "modules/hosts.nix"}
+
+      Inspect the authorized keys generated for `homelab`:
+
+      ${d.output "nix eval .#nixos.homelab.users.users.alice.openssh.authorizedKeys.keys" homelabKeys}
 
       ## Where this pattern shines
 
