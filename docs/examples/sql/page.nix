@@ -38,6 +38,86 @@ let
   ];
   marked = var: b.filter (n: (res.out.nixos.${n}.environment.variables or { }) ? ${var}) hosts;
   dupBad = b.sort b.lessThan (map (v: "${v.invariant}:${v.at}") dupFleet.check.violations);
+  # Ad-hoc `res.query` calls work in `nix repl` (with `{ yen, ... }`) or inside modules.
+  querySqlVault = res.query (
+    { yen, H }:
+    yen.sql {
+      select = H;
+      from = [ (yen.relations.route H yen.host.vault) ];
+    }
+  );
+  queryRawLastHop = res.query (
+    {
+      yen,
+      H,
+      A,
+    }:
+    {
+      head = H;
+      pos = [ (yen.facts.host.addr H A) ];
+      neg = [ (yen.facts.host.jumpVia.set H) ];
+    }
+  );
+  queryActiveOnJumper = res.query (
+    {
+      yen,
+      A,
+      H,
+      Y,
+    }:
+    yen.sql {
+      select = {
+        aspect = A;
+        host = H;
+      };
+      from = [
+        (yen.facts.has A H)
+        (yen.facts.host.jumpVia H Y)
+      ];
+    }
+  );
+  queryRecursive = res.query [
+    (
+      {
+        yen,
+        X,
+        Y,
+      }:
+      yen.sql {
+        select = yen.relations.route X Y;
+        from = [ (yen.facts.host.jumpVia X Y) ];
+      }
+    )
+    (
+      {
+        yen,
+        X,
+        Y,
+        Z,
+      }:
+      yen.sql {
+        select = yen.relations.route X Z;
+        from = [
+          (yen.relations.route X Y)
+          (yen.facts.host.jumpVia Y Z)
+        ];
+      }
+    )
+  ];
+  queryBadLiteral = res.query (
+    { H }:
+    {
+      head = H;
+      pos = [
+        [
+          "kind"
+          "host"
+          H
+        ]
+      ];
+    }
+  );
+  sorted = b.sort b.lessThan;
 in
 {
   yen.page.sql = {
@@ -84,6 +164,34 @@ in
         && b.length refusedFrom == 3
         && b.elem "relation:byString" refusedFrom
         && b.elem "invariant:by-string" refusedFrom;
+      res-query-sql =
+        querySqlVault.ok
+        &&
+          sorted querySqlVault.rows == [
+            "host:bastion"
+            "host:laptop"
+          ];
+      res-query-raw-datalog =
+        queryRawLastHop.ok
+        &&
+          sorted queryRawLastHop.rows == [
+            "host:isolated"
+            "host:vault"
+          ];
+      res-query-record-projection =
+        queryActiveOnJumper.ok
+        && b.any (r: r.aspect == "aspect:sql-vault" && r.host == "host:bastion") queryActiveOnJumper.rows
+        && b.any (r: r.aspect == "aspect:sql-vault" && r.host == "host:laptop") queryActiveOnJumper.rows;
+      res-query-recursive-program =
+        queryRecursive.ok
+        && b.elem [
+          "host:laptop"
+          "host:vault"
+        ] queryRecursive.rows;
+      res-query-refuses-string-literals =
+        !queryBadLiteral.ok
+        && queryBadLiteral.rows == [ ]
+        && b.any (e: e.code == "not-a-literal") queryBadLiteral.errors;
     };
     body = ''
       `sql` writes the body of a rule with SQL words.
@@ -123,6 +231,52 @@ in
       Add a host `clone` with the address of `laptop`, and both invariants refuse the fleet:
 
       ${d.output "violations" dupBad}
+
+      ## Ad-hoc queries with `res.query`
+
+      Any evaluated fleet exposes `res.query`, which runs the same pure-Nix `yen.sql` or raw Datalog rules directly against the solved fleet facts (including active `has` facts, derived relations, and routed edges).
+      Include `yen` in the rule arguments when running from `nix repl`:
+
+      ```nix
+      # Which hosts reach vault? (SQL surface)
+      res.query (
+        { yen, H }:
+        yen.sql {
+          select = H;
+          from = [ (yen.relations.route H yen.host.vault) ];
+        }
+      )
+
+      # Which aspects are active on hosts that jump somewhere? (record projection)
+      res.query (
+        { yen, A, H, Y }:
+        yen.sql {
+          select = { aspect = A; host = H; };
+          from = [
+            (yen.facts.has A H)
+            (yen.facts.host.jumpVia H Y)
+          ];
+        }
+      )
+
+      # Same engine without `yen.sql` (raw Datalog negation)
+      res.query (
+        { yen, H, A }:
+        {
+          head = H;
+          pos = [ (yen.facts.host.addr H A) ];
+          neg = [ (yen.facts.host.jumpVia.set H) ];
+        }
+      )
+      ```
+
+      `res.query` also accepts a list of rules for recursive queries, returns `{ ok; rows; errors; }`, and fails closed with `not-a-literal` if given a hand-written string list:
+
+      ${d.output "res.query results" {
+        sqlVault = sorted querySqlVault.rows;
+        rawLastHop = sorted queryRawLastHop.rows;
+        badLiteralCodes = map (e: e.code) queryBadLiteral.errors;
+      }}
 
       ## Refs, never strings
 

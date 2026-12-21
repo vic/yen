@@ -12,7 +12,7 @@ let
 
   eval =
     rawSpec:
-    (pipe: s7.finalize pipe.loaded pipe.decl pipe.tree pipe.act pipe.routed pipe.checked) (
+    (pipe: s7.finalize pipe.refEnv pipe.loaded pipe.decl pipe.tree pipe.act pipe.routed pipe.checked) (
       h.fix (p: {
         refEnv = s2.buildRefEnv p.loaded.modules p.decl;
         loaded = s1.load p.refEnv rawSpec;

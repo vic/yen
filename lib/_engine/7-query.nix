@@ -6,6 +6,10 @@ let
   h = self._core.helpers;
   t = self._core.types;
   g = self._core.graphs;
+  d = self._core.datalog;
+  dp = self._core.datalog_plan;
+  dr = self._core.datalog_ref;
+  c6 = self._engine."6-check";
   d2 = self._engine."2-declare";
 
   # Recursively redact ALL secret fields on a scope AND its `parent`/`up`/`rup`!
@@ -242,6 +246,164 @@ let
       )
         (h.names schema);
 
+  # Ad-hoc pure-Nix Datalog query runner (works identically with `yen.sql` or raw Datalog rules, in config or `nix repl`).
+  # Head / `select` may be a ref literal, a single variable, a list of terms, or a plain attrset record of terms.
+  queryHeadSpec =
+    body:
+    (
+      raw:
+      if raw == null then
+        {
+          lit = null;
+          pred = null;
+          kind = "none";
+          keys = [ ];
+        }
+      else if dp.isVar raw then
+        {
+          lit = {
+            atom = [
+              "__query"
+              raw
+            ];
+            join = [ ];
+          };
+          pred = "__query";
+          kind = "scalar";
+          keys = [ ];
+        }
+      else if b.isList raw then
+        {
+          lit = {
+            atom = [ "__query" ] ++ raw;
+            join = [ ];
+          };
+          pred = "__query";
+          kind = "tuple";
+          keys = [ ];
+        }
+      else if b.isAttrs raw && b.isList (raw.atom or null) then
+        {
+          lit = raw;
+          pred = b.head raw.atom;
+          kind = "tuple";
+          keys = [ ];
+        }
+      else if h.isPlainAttrs raw then
+        (ks: {
+          lit = {
+            atom = [ "__query" ] ++ map (k: raw.${k}) ks;
+            join = [ ];
+          };
+          pred = "__query";
+          kind = "record";
+          keys = ks;
+        })
+          (h.names raw)
+      else
+        {
+          lit = raw;
+          pred = null;
+          kind = "raw";
+          keys = [ ];
+        }
+    )
+      (body.select or body.head or body.scope or body.bad or null);
+
+  projectQueryRow =
+    spec: row:
+    if spec.kind == "scalar" then
+      b.elemAt row 1
+    else if spec.kind == "record" then
+      b.listToAttrs (
+        b.genList (i: {
+          name = b.elemAt spec.keys i;
+          value = b.elemAt row (i + 1);
+        }) (b.length spec.keys)
+      )
+    else
+      b.tail row;
+
+  buildQuery =
+    refEnv: decl: tree: act: routed: allErrors:
+    (
+      facts: q:
+      (
+        fns:
+        if fns == [ ] then
+          {
+            ok = false;
+            rows = [ ];
+            errors = [
+              (h.errWith "query" "expected a Datalog rule function or list of rule functions" {
+                code = "not-a-rule";
+                fix = "pass `{ ... }: yen.sql { select = ...; from = [ ... ]; }` or a Datalog rule `{ ... }: { head = ...; pos = [ ... ]; }`";
+              })
+            ];
+          }
+        else
+          (
+            compiled:
+            (
+              errs:
+              if errs != [ ] then
+                {
+                  ok = false;
+                  rows = [ ];
+                  errors = errs;
+                }
+              else
+                (
+                  lastFn:
+                  (
+                    spec:
+                    (
+                      solved:
+                      if solved.errors != [ ] then
+                        {
+                          ok = false;
+                          rows = [ ];
+                          inherit (solved) errors;
+                        }
+                      else
+                        {
+                          ok = true;
+                          rows = map (projectQueryRow spec) (solved.db.${spec.pred}.rows or [ ]);
+                          errors = [ ];
+                        }
+                    )
+                      (d.solveProgram { } (map (x: x.rule) compiled) facts)
+                  )
+                    (
+                      queryHeadSpec (
+                        lastFn (b.mapAttrs (x: _: if x == "yen" then refEnv else d.mkVar x) (b.functionArgs lastFn))
+                      )
+                    )
+                )
+                  (b.elemAt fns (b.length fns - 1))
+            )
+              (b.concatMap (x: x.errors) compiled)
+          )
+            (
+              b.genList (
+                i:
+                dr.ruleWithEnv { yen = refEnv; } null (body: (queryHeadSpec body).lit) "query:${toString i}" (
+                  b.elemAt fns i
+                )
+              ) (b.length fns)
+            )
+      )
+        (
+          if b.isList q then
+            q
+          else if b.isFunction q then
+            [ q ]
+          else
+            [ ]
+        )
+    )
+      (c6.allFactsOf decl tree act routed allErrors);
+
   # Stored `yen.queries.<name>` callable via `result.ask.<name> params`
   buildAsk =
     decl: tree: result:
@@ -326,7 +488,7 @@ let
       ) decl.aspects;
 
   finalize =
-    loaded: decl: tree: act: routed: checked:
+    refEnv: loaded: decl: tree: act: routed: checked:
     h.fix (
       result:
       (isOk: rawOut: failPayload: {
@@ -363,6 +525,7 @@ let
         targets = buildTargets decl tree routed;
         inherit (decl) queries;
         ask = buildAsk decl tree result;
+        query = buildQuery refEnv decl tree act routed checked.errors;
         facts = tree.edbFacts ++ act.memberFacts;
         meta = {
           engineHash = self._meta.engineHash;
