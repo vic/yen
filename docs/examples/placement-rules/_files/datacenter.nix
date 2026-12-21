@@ -129,4 +129,6 @@
     kind = yen.kinds.person;
     parent = yen.kinds.host.where { owner = yen.at.self; };
   };
+  # Method chaining on instance refs: same as `yen.at.all [ yen.person.ana (yen.at.parent yen.host.web-eu) ]`.
+  yen.aspects.ana-on-web.at = yen.person.ana.parent yen.host.web-eu;
 }

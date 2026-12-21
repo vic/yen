@@ -124,10 +124,10 @@ let
       (imap (j: groundWith resolve from "a${toString i}p${toString j}") (a.pos or [ ]))
       (imap (j: groundWith resolve from "a${toString i}n${toString j}") (a.neg or [ ]));
 
-  # One compiler for every rule: `yen.relations`, `yen.invariants`, `at.rule`, and `yen.datalog`.
+  # One compiler for every rule: `yen.relations`, `yen.invariants`, `at.rule`, `res.query`, and `yen.datalog`.
   # headOf picks the head literal from the body (`head`, the `bad` row of an invariant, or the `at.rule` scope).
-  ruleWith =
-    resolve: headOf: from: fn:
+  ruleWithEnv =
+    env: resolve: headOf: from: fn:
     if !b.isFunction fn then
       {
         rule = null;
@@ -152,7 +152,9 @@ let
           (map (whenOf from) (body.when or [ ]))
           (imap (aggOf resolve from) (body.aggs or [ ]))
       )
-        (fn (b.mapAttrs (x: _: d.mkVar x) (b.functionArgs fn)));
+        (fn (b.mapAttrs (x: _: env.${x} or (d.mkVar x)) (b.functionArgs fn)));
+
+  ruleWith = ruleWithEnv { };
 
   ruleOf = ruleWith byIdentity (body: body.head or null);
 
@@ -186,6 +188,7 @@ in
     solveProgramWith
     ask
     ruleWith
+    ruleWithEnv
     ;
   solveProgram = solveProgramWith { };
   why =

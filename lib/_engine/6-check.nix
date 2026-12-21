@@ -416,5 +416,5 @@ let
       );
 in
 {
-  inherit checkAll;
+  inherit allFactsOf checkAll;
 }

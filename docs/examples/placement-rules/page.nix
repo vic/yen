@@ -41,6 +41,7 @@ let
     "retired-host-notice"
     "prod-shell"
     "owner-sudo"
+    "ana-on-web"
   ];
   sorted = b.sort b.lessThan;
 in
@@ -114,6 +115,7 @@ in
           retired-host-notice = [ bo ];
           prod-shell = [ ana ];
           owner-sudo = [ ana ];
+          ana-on-web = [ ana ];
         };
       where-typo-is-an-error-with-suggestion =
         !typo.ok && b.any (e: e.code == "unknown-field" && b.elem "cores" (e.near or [ ])) typo.errors;
@@ -179,6 +181,11 @@ in
             "`owner-sudo`"
             "`yen.at.self` inside `parent`"
             "a person whose host names that same person as `owner`"
+          ]
+          [
+            "`ana-on-web`"
+            "`yen.person.ana.parent yen.host.web-eu`"
+            "method-chaining shorthand for `yen.at.all [ yen.person.ana (yen.at.parent yen.host.web-eu) ]`"
           ]
         ]
       }

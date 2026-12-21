@@ -10,6 +10,7 @@ let
   g = self._core.graphs;
   c = self._core.cycle;
   d = self._core.datalog;
+  dp = self._core.datalog_plan;
   kitsMod = self._engine."2b-kits";
   aspMod = self._engine."2a-aspects";
 
@@ -647,7 +648,9 @@ let
 
   hasTargetKey =
     a:
-    if h.isAspectRef a then
+    if dp.isVar a then
+      a
+    else if h.isAspectRef a then
       "aspect:${h.renderKind a.__aspect.path}"
     else if h.isKitRoleRef a then
       "krole:${a.__kitRole.kit}:${a.__kitRole.role}"
