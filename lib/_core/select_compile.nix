@@ -11,15 +11,14 @@ let
   d = self._core.datalog;
   dr = self._core.datalog_ref;
 
-  # The scope under test. Helper relations keep it next to the current node, so `at.self` stays
-  # intact across every branch and negation.
+  # The scope under test.
   root = {
     var = "S0";
   };
   varAt = id: { var = "V${toString id}"; };
 
   # What a node compiles to: body atoms for the current rule, helper rules, external predicates,
-  # and the next free id. `unsat` matches nothing.
+  # and the next free id. `unsat` matches nothing. `readsRoot`: an `at.self` below reads the root.
   nothing = {
     pos = [ ];
     neg = [ ];
@@ -27,6 +26,7 @@ let
     rules = [ ];
     exts = { };
     unsat = false;
+    readsRoot = false;
   };
   never =
     id:
@@ -44,30 +44,61 @@ let
     exts = a.exts // c.exts;
     inherit (c) nextId;
     unsat = a.unsat || c.unsat;
+    readsRoot = a.readsRoot || c.readsRoot;
   };
 
-  # The rule `aux S0 cur` for one compiled branch.
-  auxRule =
-    aux: cur: branch:
-    h.optional (!branch.unsat) {
-      head = [
+  # A helper relation holds the current node, next to the root only when `at.self` needs it:
+  # with another current node the pair would hold every root times every match.
+  helperAtom =
+    readsRoot: aux: cur:
+    if readsRoot || cur == root then
+      [
         aux
         root
         cur
-      ];
-      pos = [
-        [
-          "node"
-          root
-        ]
-        [
-          "node"
-          cur
-        ]
       ]
-      ++ branch.pos;
+    else
+      [
+        aux
+        cur
+      ];
+  helperNodes =
+    readsRoot: cur:
+    h.optional (readsRoot || cur == root) [
+      "node"
+      root
+    ]
+    ++ [
+      [
+        "node"
+        cur
+      ]
+    ];
+
+  # The rule of a helper relation for one compiled branch.
+  helperRule =
+    readsRoot: aux: cur: branch:
+    h.optional (!branch.unsat) {
+      head = helperAtom readsRoot aux cur;
+      pos = helperNodes readsRoot cur ++ branch.pos;
       inherit (branch) neg aggs;
     };
+
+  # A node that one of the branches of the helper relation `aux` has to match.
+  helped =
+    aux: cur: branches:
+    (
+      readsRoot:
+      nothing
+      // {
+        inherit readsRoot;
+        inherit (b.elemAt branches (b.length branches - 1)) nextId;
+        pos = [ (helperAtom readsRoot aux cur) ];
+        rules = b.concatMap (branch: branch.rules ++ helperRule readsRoot aux cur branch) branches;
+        exts = b.foldl' (acc: branch: acc // branch.exts) { } branches;
+      }
+    )
+      (b.any (branch: branch.readsRoot) branches);
 
   # Conjunction: every part adds its atoms to the same rule.
   allOf =
@@ -77,37 +108,18 @@ let
   # Disjunction: one helper rule per branch.
   anyOf =
     aux: cur: compile: id: parts:
-    (
-      out:
+    if parts == [ ] then
       nothing
       // {
-        inherit (out) rules exts nextId;
-        pos = [
-          [
-            aux
-            root
-            cur
-          ]
-        ];
+        nextId = id;
+        pos = [ (helperAtom false aux cur) ];
       }
-    )
-      (
-        b.foldl'
-          (
-            acc: part:
-            (branch: {
-              rules = acc.rules ++ branch.rules ++ auxRule aux cur branch;
-              exts = acc.exts // branch.exts;
-              inherit (branch) nextId;
-            })
-              (compile acc.nextId part)
-          )
-          {
-            rules = [ ];
-            exts = { };
-            nextId = id;
-          }
-          parts
+    else
+      helped aux cur (
+        b.foldl' (
+          acc: part:
+          acc ++ [ (compile (if acc == [ ] then id else (b.elemAt acc (b.length acc - 1)).nextId) part) ]
+        ) [ ] parts
       );
 
   # Negation: no helper row for the current node.
@@ -115,25 +127,10 @@ let
     aux: cur: branch:
     nothing
     // {
-      inherit (branch) exts nextId;
-      pos = [
-        [
-          "node"
-          root
-        ]
-        [
-          "node"
-          cur
-        ]
-      ];
-      neg = [
-        [
-          aux
-          root
-          cur
-        ]
-      ];
-      rules = branch.rules ++ auxRule aux cur branch;
+      inherit (branch) exts nextId readsRoot;
+      pos = helperNodes branch.readsRoot cur;
+      neg = [ (helperAtom branch.readsRoot aux cur) ];
+      rules = branch.rules ++ helperRule branch.readsRoot aux cur branch;
     };
 
   # Atoms in front of a compiled part.
@@ -196,6 +193,7 @@ let
       nothing
       // {
         nextId = id + 2;
+        readsRoot = true;
         pos = [
           [
             "ref"
@@ -324,33 +322,17 @@ let
   compileNested =
     prefix: cur: path: id: matcher:
     (
-      aux: direct:
-      (
-        hopped:
-        nothing
-        // {
-          inherit (hopped) nextId;
-          pos = [
-            [
-              aux
-              root
-              cur
-            ]
-          ];
-          rules = direct.rules ++ auxRule aux cur direct ++ hopped.rules ++ auxRule aux cur hopped;
-          exts = direct.exts // hopped.exts;
-        }
-      )
-        (
-          hop (h.renderKind path) cur direct.nextId (
-            target:
-            allOf (nextId: k: compileField prefix target [ k ] nextId matcher.${k}) (direct.nextId + 3) (
-              h.names matcher
-            )
+      direct:
+      helped "${prefix}_nst_${toString id}" cur [
+        direct
+        (hop (h.renderKind path) cur direct.nextId (
+          target:
+          allOf (nextId: k: compileField prefix target [ k ] nextId matcher.${k}) (direct.nextId + 3) (
+            h.names matcher
           )
-        )
+        ))
+      ]
     )
-      "${prefix}_nst_${toString id}"
       (
         allOf (nextId: k: compileField prefix cur (path ++ [ k ]) nextId matcher.${k}) (id + 1) (
           h.names matcher
@@ -468,48 +450,33 @@ let
     ok: bad: cur: child: item:
     nothing
     // {
-      inherit (item) exts nextId;
+      inherit (item) exts nextId readsRoot;
       pos = [
         [
           "hasChild"
           cur
         ]
       ];
-      neg = [
-        [
-          bad
-          root
-          cur
-        ]
-      ];
+      neg = [ (helperAtom item.readsRoot bad cur) ];
       rules =
         item.rules
-        ++ auxRule ok child item
+        ++ helperRule item.readsRoot ok child item
         ++ [
           {
-            head = [
-              bad
-              root
-              cur
-            ];
-            pos = [
-              [
+            head = helperAtom item.readsRoot bad cur;
+            pos =
+              h.optional (item.readsRoot || cur == root) [
                 "node"
                 root
               ]
-              [
-                "parent"
-                child
-                cur
-              ]
-            ];
-            neg = [
-              [
-                ok
-                root
-                child
-              ]
-            ];
+              ++ [
+                [
+                  "parent"
+                  child
+                  cur
+                ]
+              ];
+            neg = [ (helperAtom item.readsRoot ok child) ];
             aggs = [ ];
           }
         ];
