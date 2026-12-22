@@ -25,32 +25,87 @@ let
       columns (b.length atom - 1);
 
   # ── Strata ──
-  # relation -> relations its rules read, in rule order; a relation without rules reads none
+  # relation -> the relations its rules read, as `{ name; value; }`, in rule order
   readsOf =
-    ext: rulesOf:
-    (
-      reads:
-      b.listToAttrs (
-        map (name: {
-          inherit name;
-          value = [ ];
-        }) (b.concatLists (b.attrValues reads))
-      )
-      // reads
-    )
+    ext:
+    b.mapAttrs (
+      _: rules:
+      b.concatMap (
+        a:
+        if ext ? ${b.head a} then
+          [ ]
+        else
+          [
+            {
+              name = b.head a;
+              value = null;
+            }
+          ]
+      ) (b.concatMap bodyOf rules)
+    );
+
+  # Depth first over the sorted relations. A relation joins the current wave unless it reads a member
+  # of it. `seen` is false while a relation is still open: meeting it again is a cycle.
+  visit =
+    reads: st: dep:
+    visitName reads st dep.name;
+  visitName =
+    reads: st: rel:
+    if st.seen ? ${rel} then
+      if st.seen.${rel} then st else st // { cyclic = true; }
+    else if (reads.${rel} or [ ]) == [ ] then
+      st
+      // {
+        seen = st.seen // {
+          ${rel} = true;
+        };
+        wave = st.wave ++ [ rel ];
+        members = st.members // {
+          ${rel} = true;
+        };
+      }
+    else
       (
-        b.mapAttrs (
-          _: rules: h.uniqStrings (b.filter (rel: !(ext ? ${rel})) (map b.head (b.concatMap bodyOf rules)))
-        ) rulesOf
-      );
+        inner:
+        if b.any (dep: inner.members ? ${dep.name}) reads.${rel} then
+          {
+            inherit (inner) cyclic;
+            seen = inner.seen // {
+              ${rel} = true;
+            };
+            waves = inner.waves ++ [ { rels = inner.wave; } ];
+            wave = [ rel ];
+            members.${rel} = true;
+          }
+        else
+          {
+            inherit (inner) cyclic waves;
+            seen = inner.seen // {
+              ${rel} = true;
+            };
+            wave = inner.wave ++ [ rel ];
+            members = inner.members // {
+              ${rel} = true;
+            };
+          }
+      )
+        (
+          b.foldl' (visit reads) (
+            st
+            // {
+              seen = st.seen // {
+                ${rel} = false;
+              };
+            }
+          ) reads.${rel}
+        );
 
-  isRecursive = reads: rels: b.length rels > 1 || b.elem (b.head rels) reads.${b.head rels};
-
-  waveStep =
+  # With recursion the components come from Kosaraju; a recursive one is a stratum of its own.
+  componentStep =
     reads: acc: rels:
-    if isRecursive reads rels then
+    if b.length rels > 1 || b.elem (b.head rels) (reads.${b.head rels} or [ ]) then
       {
-        done = acc.done ++ [
+        waves = acc.waves ++ [
           { rels = acc.wave; }
           {
             inherit rels;
@@ -58,31 +113,49 @@ let
           }
         ];
         wave = [ ];
-        seen = { };
+        members = { };
       }
-    else if b.any (rel: acc.seen ? ${rel}) reads.${b.head rels} then
+    else if b.any (rel: acc.members ? ${rel}) (reads.${b.head rels} or [ ]) then
       {
-        done = acc.done ++ [ { rels = acc.wave; } ];
+        waves = acc.waves ++ [ { rels = acc.wave; } ];
         wave = rels;
-        seen.${b.head rels} = true;
+        members.${b.head rels} = true;
       }
     else
       {
-        inherit (acc) done;
+        inherit (acc) waves;
         wave = acc.wave ++ rels;
-        seen = acc.seen // {
+        members = acc.members // {
           ${b.head rels} = true;
         };
       };
 
+  noWaves = {
+    waves = [ ];
+    wave = [ ];
+    members = { };
+  };
   wavesOf =
     reads:
-    (acc: acc.done ++ [ { rels = acc.wave; } ]) (
-      b.foldl' (waveStep reads) {
-        done = [ ];
-        wave = [ ];
-        seen = { };
-      } (g.sccs reads)
+    (acc: acc.waves ++ [ { rels = acc.wave; } ]) (
+      (
+        acc:
+        if acc.cyclic then
+          (names: b.foldl' (componentStep names) noWaves (g.sccs names)) (
+            b.mapAttrs (_: map (dep: dep.name)) reads
+          )
+        else
+          acc
+      )
+        (
+          b.foldl' (visitName reads) (
+            noWaves
+            // {
+              seen = { };
+              cyclic = false;
+            }
+          ) (b.attrNames (b.listToAttrs (b.concatLists (b.attrValues reads)) // reads))
+        )
     );
 
   # ── One-variable rules ──
@@ -537,28 +610,40 @@ let
   # Null: the relation has facts, or a rule with an aggregate or an external predicate.
   signatureOf =
     cx: leaderOf: rel: rules:
-    (atoms: if cx.known ? ${rel} || b.elem null (b.concatLists atoms) then null else k atoms) (
-      b.concatMap (
-        r:
-        if r.aggs != [ ] then
-          [ [ null ] ]
-        else
-          [
-            (b.tail r.head)
-            (map (sharedAtom cx leaderOf) r.pos)
-            (map (sharedAtom cx leaderOf) r.neg)
-          ]
-      ) rules
-    );
-  sharedAtom =
-    cx: leaderOf: a:
-    if cx.isExt a then
+    if cx.known ? ${rel} then
       null
     else
-      [
-        (leaderOf.${b.head a} or (b.head a))
-        (b.tail a)
-      ];
+      (
+        bodies:
+        if b.elem null (b.concatLists bodies) then
+          null
+        else
+          k [
+            bodies
+            (map (r: [
+              (b.length r.pos)
+              (b.tail r.head)
+            ]) rules)
+          ]
+      )
+        (
+          map (
+            r:
+            if r.aggs != [ ] then
+              [ null ]
+            else
+              map (
+                a:
+                if cx.ext ? ${b.head a} then
+                  null
+                else
+                  [
+                    (leaderOf.${b.head a} or (b.head a))
+                    (b.tail a)
+                  ]
+              ) (r.pos ++ r.neg)
+          ) rules
+        );
 
   planGroup =
     cx: rel: rules:
@@ -690,7 +775,7 @@ let
 
   # `known` holds the relations that have rows before any rule runs.
   context = ext: known: counts: {
-    inherit known counts;
+    inherit ext known counts;
     isExt = a: ext ? ${b.head a};
     scc = { };
   };

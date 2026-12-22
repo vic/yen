@@ -6,6 +6,7 @@ let
   # ── lists & attrsets ──
   toList = x: if b.isList x then x else [ x ];
   optional = cond: x: if cond then [ x ] else [ ];
+  optionals = cond: xs: if cond then xs else [ ];
   first =
     p: xs:
     b.foldl' (
@@ -329,6 +330,7 @@ in
   inherit
     toList
     optional
+    optionals
     first
     reverse
     genAttrs
