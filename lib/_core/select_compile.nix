@@ -36,17 +36,6 @@ let
       unsat = true;
     };
 
-  mergeOut = a: c: {
-    pos = a.pos ++ c.pos;
-    neg = a.neg ++ c.neg;
-    aggs = a.aggs ++ c.aggs;
-    rules = a.rules ++ c.rules;
-    exts = a.exts // c.exts;
-    inherit (c) nextId;
-    unsat = a.unsat || c.unsat;
-    readsRoot = a.readsRoot || c.readsRoot;
-  };
-
   # A helper relation holds the current node, next to the root only when `at.self` needs it:
   # with another current node the pair would hold every root times every match.
   helperAtom =
@@ -102,8 +91,24 @@ let
 
   # Conjunction: every part adds its atoms to the same rule.
   allOf =
-    compile: id:
-    b.foldl' (acc: part: mergeOut acc (compile acc.nextId part)) (nothing // { nextId = id; });
+    compile: id: parts:
+    if b.length parts == 1 then
+      compile id (b.head parts)
+    else
+      b.foldl' (
+        acc: part:
+        (out: {
+          pos = acc.pos ++ out.pos;
+          neg = acc.neg ++ out.neg;
+          aggs = acc.aggs ++ out.aggs;
+          rules = acc.rules ++ out.rules;
+          exts = acc.exts // out.exts;
+          inherit (out) nextId;
+          unsat = acc.unsat || out.unsat;
+          readsRoot = acc.readsRoot || out.readsRoot;
+        })
+          (compile acc.nextId part)
+      ) (nothing // { nextId = id; }) parts;
 
   # Disjunction: one helper rule per branch.
   anyOf =

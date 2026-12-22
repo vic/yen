@@ -25,7 +25,8 @@ let
       columns (b.length atom - 1);
 
   # ── Strata ──
-  # relation -> { atoms; deps; }: the relations its rules read, in rule order and as a set.
+  # relation -> { atoms; deps; isPlain; }: the relations its rules read, in rule order and as a set.
+  # `isPlain`: no rule has an aggregate or an external predicate.
   readsOf =
     ext:
     b.mapAttrs (
@@ -33,6 +34,9 @@ let
       (atoms: {
         inherit atoms;
         deps = b.listToAttrs atoms;
+        isPlain =
+          b.length atoms == b.length (b.concatMap (r: r.pos ++ r.neg) rules)
+          && b.all (r: r.aggs == [ ]) rules;
       })
         (
           b.concatMap (
@@ -272,11 +276,12 @@ let
   # ── Join steps ──
   # `bound` maps a variable to `{ at; col; }`: column `col` of the row stored under `at`.
   itemsOf =
-    atoms:
+    cx: atoms:
     b.genList (i: {
       inherit i;
       atom = b.elemAt atoms i;
       vars = varsOf (b.elemAt atoms i);
+      weight = weightOf cx (b.elemAt atoms i) (cx.counts.${b.head (b.elemAt atoms i)} or 100);
     }) (b.length atoms);
 
   isBound = bound: x: b.all (v: bound ? ${v}) x.vars;
@@ -360,20 +365,17 @@ let
 
   # An atom that shares a bound variable first: any other one multiplies the environments.
   # Then the most bound columns, then relations outside the recursion, then the fewest facts.
+  weightOf =
+    cx: atom: facts:
+    (b.length atom - 1) * 1000000 + (if cx.scc ? ${b.head atom} then 0 else 100000)
+    - (if facts > 90000 then 90000 else facts);
   score =
-    cx: bound: x:
-    (
-      free: facts:
-      (if free == 0 || free < b.length x.vars then 1000000000 else 0)
-      + (b.length x.atom - 1 - free) * 1000000
-      + (if cx.scc ? ${b.head x.atom} then 0 else 100000)
-      - (if facts > 90000 then 90000 else facts)
-    )
-      (b.length (b.filter (v: !(bound ? ${v})) x.vars))
-      (cx.counts.${b.head x.atom} or 100);
+    bound: x:
+    (free: x.weight - free * 1000000 + (if free == 0 || free < b.length x.vars then 1000000000 else 0))
+      (b.length (b.filter (v: !(bound ? ${v})) x.vars));
 
   pick =
-    cx: st:
+    st:
     if st.delta != null then
       b.elemAt st.pos st.delta
     else if b.length st.pos == 1 then
@@ -391,7 +393,7 @@ let
             else
               best
           )
-            (score cx st.bound x)
+            (score st.bound x)
         )
         {
           n = -1000000;
@@ -461,7 +463,7 @@ let
     )
       (b.partition (c: !(isFree st.bound (b.elemAt x.atom c))) (columnsOf x.atom));
 
-  order = cx: st0: (st: if st.pos == [ ] then st else order cx (join st (pick cx st))) (settle st0);
+  order = st0: (st: if st.pos == [ ] then st else order (join st (pick st))) (settle st0);
 
   aggregate =
     cx: st: ag:
@@ -517,12 +519,12 @@ let
     })
       (
         settle (
-          b.foldl' (aggregate cx) (order cx {
+          b.foldl' (aggregate cx) (order {
             inherit (q) bound delta;
-            pos = itemsOf q.pos.wrong;
-            tests = itemsOf q.pos.right;
-            bans = itemsOf q.neg.right;
-            negs = itemsOf q.neg.wrong;
+            pos = itemsOf cx q.pos.wrong;
+            tests = itemsOf cx q.pos.right;
+            bans = itemsOf cx q.neg.right;
+            negs = itemsOf cx q.neg.wrong;
             steps = [ ];
             errors = [ ];
           }) q.aggs
@@ -625,16 +627,17 @@ let
   # stand for equal relations too. Only the first one, the leader, is planned and run.
   # Null: the relation has facts, or a rule with an aggregate or an external predicate.
   signatureOf =
-    cx: leaderOf: rel: atoms: rules:
-    if
-      cx.known ? ${rel}
-      || b.any (r: r.aggs != [ ]) rules
-      || b.length atoms != b.length (b.concatMap (r: r.pos ++ r.neg) rules)
-    then
+    cx: leaderOf: rel: read: rules:
+    if cx.known ? ${rel} || !read.isPlain then
       null
     else
       k [
-        (map (dep: leaderOf.${dep.name} or dep.name) atoms)
+        (
+          if b.intersectAttrs read.deps leaderOf == { } then
+            read.atoms
+          else
+            map (dep: dep // { name = leaderOf.${dep.name} or dep.name; }) read.atoms
+        )
         (map (r: [
           (b.tail r.head)
           (map b.tail r.pos)
@@ -683,7 +686,7 @@ let
           })
             (planGroup cx rel rulesOf.${rel})
       )
-        (signatureOf cx acc.leaderOf rel reads.${rel}.atoms rulesOf.${rel});
+        (signatureOf cx acc.leaderOf rel reads.${rel} rulesOf.${rel});
 
   readsRec = cx: b.any (a: cx.scc ? ${b.head a});
 

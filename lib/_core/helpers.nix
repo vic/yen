@@ -237,43 +237,43 @@ let
     };
 
   chars = s: b.genList (i: b.substring i 1 s) (b.stringLength s);
-  min2 = x: y: if x < y then x else y;
-  min3 =
-    x: y: z:
-    min2 (min2 x y) z;
-  levCell =
-    cs: ch: prev: row: j:
-    row
-    ++ [
-      (min3 (b.elemAt row (b.length row - 1) + 1) (b.elemAt prev (j + 1) + 1) (
-        b.elemAt prev j + (if b.elemAt cs j == ch then 0 else 1)
-      ))
-    ];
+  # One row of the edit distance matrix: each cell is the least of its left, upper, and diagonal way.
   levStep =
-    cs: ch: prev:
-    b.foldl' (levCell cs ch prev) [ (b.head prev + 1) ] (b.genList (j: j) (b.length cs));
+    cs: prev: ch:
+    b.foldl' (
+      row: j:
+      row
+      ++ [
+        (b.head (
+          b.sort b.lessThan [
+            (b.elemAt row j + 1)
+            (b.elemAt prev (j + 1) + 1)
+            (b.elemAt prev j + (if b.elemAt cs j == ch then 0 else 1))
+          ]
+        ))
+      ]
+    ) [ (b.head prev + 1) ] (b.genList (j: j) (b.length cs));
   levenshtein =
     s: t:
-    b.elemAt (b.foldl' (prev: ch: levStep (chars s) ch prev) (b.genList (i: i) (b.stringLength s + 1)) (
-      chars t
-    )) (b.stringLength s);
+    b.elemAt (b.foldl' (levStep (chars s)) (b.genList (i: i) (b.stringLength s + 1)) (chars t)) (
+      b.stringLength s
+    );
 
+  # Candidates as `[ distance word ]`, nearest first, then by name.
   rankNear =
     word: cands:
-    b.sort (x: y: if x.d == y.d then x.w < y.w else x.d < y.d) (
-      map (w: {
-        inherit w;
-        d = levenshtein word w;
-      }) cands
+    b.sort b.lessThan (
+      map (w: [
+        (levenshtein word w)
+        w
+      ]) cands
     );
   nearLimit = word: if b.stringLength word <= 3 then 2 else 3;
   near =
     word: cands:
-    map (x: x.w) (
+    map (x: b.elemAt x 1) (
       take 3 (
-        b.filter (x: x.d <= nearLimit word || cands == [ ] || x.d <= b.stringLength word) (
-          rankNear word cands
-        )
+        b.filter (x: b.head x <= nearLimit word || b.head x <= b.stringLength word) (rankNear word cands)
       )
     );
 
