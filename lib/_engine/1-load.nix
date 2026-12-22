@@ -12,13 +12,11 @@ let
     && x ? modules
     && !(x ? yen)
     && !(x ? imports)
-    && b.all (
-      k:
-      b.elem k [
+    &&
+      b.removeAttrs x [
         "args"
         "modules"
-      ]
-    ) (b.attrNames x);
+      ] == { };
 
   normalizeInput =
     spec:
@@ -33,21 +31,25 @@ let
         modules = spec;
       };
 
-  isNixFile = n: b.match ".*\\.nix" n != null;
-  isIgnored = n: h.hasPrefix "_" n;
-
-  walkDirEntry =
-    dir: entries: n:
-    if isIgnored n then
-      [ ]
-    else if entries.${n} == "directory" then
-      walkDir (dir + "/${n}")
-    else if (entries.${n} == "regular" || entries.${n} == "symlink") && isNixFile n then
-      [ (dir + "/${n}") ]
-    else
-      [ ];
-
-  walkDir = dir: (entries: b.concatMap (walkDirEntry dir entries) (h.names entries)) (b.readDir dir);
+  walkDir =
+    dir:
+    (
+      entries:
+      b.concatMap (
+        n:
+        if b.substring 0 1 n == "_" then
+          [ ]
+        else if entries.${n} == "directory" then
+          walkDir (dir + "/${n}")
+        else if
+          (entries.${n} == "regular" || entries.${n} == "symlink") && b.match ".*\\.nix" n != null
+        then
+          [ (dir + "/${n}") ]
+        else
+          [ ]
+      ) (b.attrNames entries)
+    )
+      (b.readDir dir);
 
   expandPath = p: if b.readFileType p == "directory" then walkDir p else [ p ];
 
@@ -69,122 +71,114 @@ let
           want = allowedRootKeys;
           fix = "move `${k}` inside `yen = { ... }` or use `imports`";
         }
-    ) (b.filter (k: !(b.elem k allowedRootKeys)) (h.names body));
+    ) (b.attrNames (b.removeAttrs body allowedRootKeys));
 
-  evalBody = base: item: if b.isFunction item then item base else item;
+  failWith = st: error: st // { errors = st.errors ++ [ error ]; };
 
-  visitPath =
-    base: ancestors: st: p:
+  # `cx`: { base; ancestors; }, the module arguments and the files whose imports led here.
+  # `m`: { origin; file; hash; body; }, one module before and after its function is called.
+  loadPath =
+    cx: st: p:
     (
       key:
-      if ancestors ? ${key} then
-        st
-        // {
-          errors = st.errors ++ [
-            (h.errWith key "cyclic module import `${key}`" {
-              code = "import-cycle";
-              path = [ key ];
-              fix = "break the `imports` cycle between these modules";
-            })
-          ];
-        }
+      if cx.ancestors ? ${key} then
+        failWith st (
+          h.errWith key "cyclic module import `${key}`" {
+            code = "import-cycle";
+            path = [ key ];
+            fix = "break the `imports` cycle between these modules";
+          }
+        )
       else if st.visited ? ${key} then
         st
       else
-        loadBody base (ancestors // { ${key} = true; }) (
-          st
-          // {
-            visited = st.visited // {
-              ${key} = true;
-            };
+        loadModule
+          (
+            cx
+            // {
+              ancestors = cx.ancestors // {
+                ${key} = true;
+              };
+            }
+          )
+          (
+            st
+            // {
+              visited = st.visited // {
+                ${key} = true;
+              };
+            }
+          )
+          {
+            origin = key;
+            file = key;
+            hash = b.hashFile "sha256" p;
+            body = importFile p;
           }
-        ) key key (b.hashFile "sha256" p) (evalBody base (importFile p))
     )
       (toString p);
 
-  visitNonPath =
-    base: ancestors: st: item:
-    if !(b.isAttrs item || b.isFunction item) then
-      st
-      // {
-        errors = st.errors ++ [
-          (h.errWith "<module>" "invalid module of type `${b.typeOf item}`" {
-            code = "bad-module";
-            got = b.typeOf item;
-            fix = "pass a path, directory, attrset, function `{ yen, ... }: { ... }`, or list";
-          })
-        ];
+  loadItem =
+    cx: st: item:
+    if b.isPath item then
+      b.foldl' (loadPath cx) st (expandPath item)
+    else if b.isList item then
+      b.foldl' (loadItem cx) st item
+    else if b.isAttrs item || b.isFunction item then
+      loadModule cx (st // { nextInline = st.nextInline + 1; }) {
+        origin = "<inline:${toString st.nextInline}>";
+        file = null;
+        hash = "inline";
+        body = item;
       }
     else
-      loadBody base ancestors (
-        st // { nextInline = st.nextInline + 1; }
-      ) "<inline:${toString st.nextInline}>" null "inline" (evalBody base item);
+      failWith st (
+        h.errWith "<module>" "invalid module of type `${b.typeOf item}`" {
+          code = "bad-module";
+          got = b.typeOf item;
+          fix = "pass a path, directory, attrset, function `{ yen, ... }: { ... }`, or list";
+        }
+      );
 
-  visitOne =
-    base: ancestors: st: item:
-    if b.isList item then
-      b.foldl' (visitOne base ancestors) st item
-    else if b.isPath item then
-      b.foldl' (visitPath base ancestors) st (expandPath item)
-    else
-      visitNonPath base ancestors st item;
-
-  loadBodyChildren =
-    base: ancestors: st: origin: file: hash: body:
-    if body ? imports && !b.isList body.imports then
-      st
-      // {
-        errors = st.errors ++ [
-          (h.errWith origin "`imports` must be a list of modules or paths" {
+  loadModule =
+    cx: st: m:
+    (
+      body:
+      if !(b.isAttrs body) || h.isRef body then
+        failWith st (
+          h.errWith m.origin "module must return an attrset, got `${b.typeOf body}`" {
+            code = "bad-module";
+            got = b.typeOf body;
+            fix = "return `{ imports ? []; yen ? {}; }`";
+          }
+        )
+      else if body ? imports && !(b.isList body.imports) then
+        failWith st (
+          h.errWith m.origin "`imports` must be a list of modules or paths" {
             code = "bad-module";
             path = [ "imports" ];
             got = b.typeOf body.imports;
             fix = "write `imports = [ ./file.nix ];`";
-          })
-        ];
-      }
-    else
-      (childRes: {
-        modules =
-          st.modules
-          ++ [
-            {
-              inherit origin file hash;
-              yen = body.yen or { };
-            }
-          ]
-          ++ childRes.modules;
-        inherit (childRes) visited nextInline;
-        errors = st.errors ++ rootKeyErrors origin body ++ childRes.errors;
-      })
-        (
-          visitOne base ancestors (
-            st
-            // {
-              modules = [ ];
-              errors = [ ];
-            }
-          ) (body.imports or [ ])
-        );
-
-  loadBody =
-    base: ancestors: st: origin: file: hash: body:
-    if !b.isAttrs body || h.isRef body then
-      st
-      // {
-        errors = st.errors ++ [
-          (h.errWith origin "module must return an attrset, got `${b.typeOf body}`" {
-            code = "bad-module";
-            got = b.typeOf body;
-            fix = "return `{ imports ? []; yen ? {}; }`";
-          })
-        ];
-      }
-    else
-      loadBodyChildren base ancestors st origin file hash body;
+          }
+        )
+      else
+        b.foldl' (loadItem cx) (
+          st
+          // {
+            modules = st.modules ++ [
+              {
+                inherit (m) origin file hash;
+                yen = body.yen or { };
+              }
+            ];
+            errors = st.errors ++ rootKeyErrors m.origin body;
+          }
+        ) (body.imports or [ ])
+    )
+      (if b.isFunction m.body then m.body cx.base else m.body);
 
   loadWith = args: raw: {
-    modules = b.genList (i: (b.elemAt raw.modules i) // { idx = i; }) (b.length raw.modules);
+    modules = b.genList (i: b.elemAt raw.modules i // { idx = i; }) (b.length raw.modules);
     loadErrors = raw.errors;
     inherit args;
     modulesHash = b.hashString "sha256" (
@@ -199,24 +193,23 @@ let
   load =
     refEnv: rawSpec:
     (
-      norm:
-      (
-        base:
-        loadWith norm.args (
-          visitOne base { } {
+      spec:
+      loadWith spec.args (
+        loadItem
+          {
+            base = spec.args // {
+              yen = refEnv;
+            };
+            ancestors = { };
+          }
+          {
             modules = [ ];
             visited = { };
             nextInline = 0;
             errors = [ ];
-          } norm.modules
-        )
-      )
-        (
-          norm.args
-          // {
-            yen = refEnv;
           }
-        )
+          spec.modules
+      )
     )
       (normalizeInput rawSpec);
 in

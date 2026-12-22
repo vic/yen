@@ -22,38 +22,65 @@ let
   # `fixed` holds the value of every absent field, `defaultOk` says which defaults pass their type.
   planField = subtypes: node: {
     ty = t.toType node;
-    fill = t.fillOf node;
     valid = t.validOf subtypes node;
   };
+
+  fieldClass =
+    node:
+    if node ? __kind then
+      "required"
+    else if node.__yenType or false then
+      if node.deriveFn != null then
+        "derived"
+      else if node.hasDefault then
+        "defaulted"
+      else
+        "required"
+    else if h.isPlainAttrs node then
+      "group"
+    else
+      "untyped";
 
   planFields =
     subtypes: path: schema:
     (
-      typed: groups:
-      (defaulted: {
+      classes:
+      (only: typed: groups: {
         inherit
           schema
           path
           typed
           groups
           ;
-        plain = b.removeAttrs schema (b.attrNames groups);
-        fills = b.mapAttrs (_: p: p.fill) (h.filterAttrs (_: p: p.fill != null) typed);
-        derived = h.filterAttrs (_: p: p.ty.deriveFn != null) typed;
-        required = h.filterAttrs (_: p: p.ty.deriveFn == null && !p.ty.hasDefault) typed;
-        defaultOk = b.mapAttrs (_: p: p.valid p.ty.default) defaulted;
+        plain = b.removeAttrs schema (classes.group or [ ]);
+        # only a default or a composite type changes a given value
+        fills = h.filterAttrs (_: fill: fill != null) (
+          b.mapAttrs (_: t.fillOf) (
+            b.removeAttrs schema (
+              b.filter (k: !(typed ? ${k} && (schema.${k} ? outerKind || schema.${k}.hasDefault or false))) (
+                b.attrNames schema
+              )
+            )
+          )
+        );
+        derived = b.intersectAttrs (only "derived") typed;
+        required = only "required";
+        defaultOk = b.mapAttrs (k: ty: typed.${k}.valid ty.default) (only "defaulted");
         fixed =
-          b.mapAttrs (_: _: null) (b.removeAttrs schema (b.attrNames groups))
-          // b.mapAttrs (_: p: t.applyDefaults p.ty p.ty.default) defaulted;
+          b.mapAttrs (_: _: null) (b.removeAttrs schema (classes.group or [ ]))
+          // b.mapAttrs (_: ty: t.applyDefaults ty ty.default) (only "defaulted");
       })
-        (h.filterAttrs (_: p: p.ty.deriveFn == null && p.ty.hasDefault) typed)
-    )
-      (b.mapAttrs (_: planField subtypes) (h.filterAttrs (_: t.isType) schema))
-      (
-        b.mapAttrs (k: planFields subtypes (path ++ [ k ])) (
-          h.filterAttrs (_: node: !(t.isType node) && h.isPlainAttrs node) schema
+        (class: b.removeAttrs schema (b.concatLists (b.attrValues (b.removeAttrs classes [ class ]))))
+        (b.mapAttrs (_: planField subtypes) (
+          b.removeAttrs schema ((classes.group or [ ]) ++ (classes.untyped or [ ]))
+        ))
+        (
+          b.mapAttrs (k: planFields subtypes (path ++ [ k ])) (
+            b.intersectAttrs (h.keySet (classes.group or [ ])) schema
+          )
         )
-      );
+    )
+      (b.groupBy (k: fieldClass schema.${k}) (b.attrNames schema));
 
   # The errors of one field, computed only when some field of the instance is wrong.
   fieldErrors =
@@ -96,7 +123,7 @@ let
     (derived: groups: {
       value =
         plan.fixed
-        // b.mapAttrs (k: v: if plan.typed.${k}.fill == null then v else plan.typed.${k}.fill v) derived
+        // b.mapAttrs (k: v: if plan.fills ? ${k} then plan.fills.${k} v else v) derived
         // b.intersectAttrs plan.plain raw
         // b.mapAttrs (k: fill: fill raw.${k}) (b.intersectAttrs raw plan.fills)
         // b.mapAttrs (_: group: group.value) groups;
@@ -203,7 +230,7 @@ let
     isSound = b.all (soundField decl.subtypes) (b.attrValues kd.fields);
     supers = decl.supertypes.${kKey} or [ kKey ];
     redact = t.redactorOf kd.fields;
-    facts = b.mapAttrs (k: fieldFacts [ k ]) kd.fields;
+    facts = b.mapAttrs (k: factField [ k ]) kd.fields;
   };
   soundField =
     subtypes: node:
@@ -950,99 +977,106 @@ let
       )
         (t.toType schemaNode);
 
-  # Facts of one field, compiled once per kind: `node: value: { atoms; opaque; }`.
-  # An opaque value has no `val` fact; an invariant that reads the field reports it.
-  fieldFacts =
-    path: schema:
-    (
-      fKey: isGroup: isOpaque: element: isElementOpaque: node: val:
-      (
-        present: blind: join:
-        if val == null then
-          {
-            atoms = [ ];
-            opaque = [ ];
-          }
-        else if isOpaque then
-          {
-            atoms = [ present ];
-            opaque = [ blind ];
-          }
-        else if val ? __inst || val ? __scope then
-          {
-            atoms = [
-              present
-              [
-                "ref"
-                fKey
-                node
-                (h.renderKind (val.__inst or val.__scope).kind)
-                (val.__inst or val.__scope).name
-              ]
-            ];
-            opaque = [ ];
-          }
-        else if b.isString val || b.isInt val || b.isBool val || b.isPath val then
-          {
-            atoms = [
-              present
-              [
-                "val"
-                fKey
-                node
-                (if b.isPath val then toString val else val)
-              ]
-            ];
-            opaque = [ ];
-          }
-        else if b.isList val then
-          join (
-            [ present ]
-            ++ h.optional (val != [ ] && !isElementOpaque) [
-              "val"
-              fKey
-              node
-              (t.jsonSafe val)
-            ]
-          ) [ ] (map (element node) val)
-        else if isGroup && h.isPlainAttrs val then
-          join [ present ] [ blind ] (
-            h.mapAttrsToList (k: fieldFacts (path ++ [ k ]) (schema.${k} or null) node) val
-          )
-        else
-          {
-            atoms = [ present ];
-            opaque = [ blind ];
-          }
-      )
+  # One field for the solver, compiled once per kind. `element` is the same field for a list item.
+  factField = path: schema: {
+    inherit path schema;
+    key = h.renderKind path;
+    isOpaque = isOpaqueType schema;
+    isGroup = b.isAttrs schema && !(t.isType schema);
+    element = factField path (if t.isType schema then (t.toType schema).elemType else null);
+  };
+  subField = field: k: factField (field.path ++ [ k ]) (field.schema.${k} or null);
+
+  fieldAtoms =
+    field: node: val:
+    if val == null then
+      [ ]
+    else
+      [
         [
           "hasField"
-          fKey
+          field.key
           node
         ]
+      ]
+      ++ (
+        if field.isOpaque then
+          [ ]
+        else if val ? __inst || val ? __scope then
+          [
+            [
+              "ref"
+              field.key
+              node
+              (h.renderKind (val.__inst or val.__scope).kind)
+              (val.__inst or val.__scope).name
+            ]
+          ]
+        else if b.isString val || b.isInt val || b.isBool val then
+          [
+            [
+              "val"
+              field.key
+              node
+              val
+            ]
+          ]
+        else if b.isPath val then
+          [
+            [
+              "val"
+              field.key
+              node
+              (toString val)
+            ]
+          ]
+        else if b.isList val then
+          h.optional (val != [ ] && !field.element.isOpaque) [
+            "val"
+            field.key
+            node
+            (t.jsonSafe val)
+          ]
+          ++ b.concatMap (fieldAtoms field.element node) val
+        else if field.isGroup && h.isPlainAttrs val then
+          b.concatLists (h.mapAttrsToList (k: fieldAtoms (subField field k) node) val)
+        else
+          [ ]
+      );
+
+  # A value without a `val` or `ref` fact is opaque: an invariant that reads the field reports it.
+  fieldOpaques =
+    field: node: val:
+    if
+      val == null
+      ||
+        !field.isOpaque
+        && (val ? __inst || val ? __scope || b.isString val || b.isInt val || b.isBool val || b.isPath val)
+    then
+      [ ]
+    else if b.isList val && !field.isOpaque then
+      b.concatMap (fieldOpaques field.element node) val
+    else
+      [
         {
-          field = fKey;
+          field = field.key;
           inherit node;
         }
-        (
-          atoms: opaque: parts: {
-            atoms = atoms ++ b.concatMap (x: x.atoms) parts;
-            opaque = opaque ++ b.concatMap (x: x.opaque) parts;
-          }
-        )
-    )
-      (h.renderKind path)
-      (b.isAttrs schema && !(t.isType schema))
-      (isOpaqueType schema)
-      (fieldFacts path (if t.isType schema then (t.toType schema).elemType else null))
-      (isOpaqueType (if t.isType schema then (t.toType schema).elemType else null));
+      ]
+      ++ (
+        if !field.isOpaque && field.isGroup && h.isPlainAttrs val then
+          b.concatLists (h.mapAttrsToList (k: fieldOpaques (subField field k) node) val)
+        else
+          [ ]
+      );
 
   # A node is a scope, or a data-only instance that no scope spawns (`yen.gpu.nvidia`).
   nodeOf = cx: id: kindKey: name: data: {
     inherit id kindKey name;
-    inherit (cx.kinds.${kindKey}) supers;
-    fields = h.mapAttrsToList (k: cx.kinds.${kindKey}.facts.${k} id) (cx.kinds.${kindKey}.redact data);
+    info = cx.kinds.${kindKey};
+    data = cx.kinds.${kindKey}.redact data;
   };
+  perField = f: n: b.concatLists (h.mapAttrsToList (k: f n.info.facts.${k} n.id) n.data);
 
   # The relations of a scope and of a node: `relation -> scope or node -> atoms`.
   scopeRelations = nearestOf: {
@@ -1110,7 +1144,7 @@ let
         "kind"
         superK
         n.id
-      ]) n.supers;
+      ]) n.info.supers;
   };
   nameAtoms = n: [
     [
@@ -1125,7 +1159,7 @@ let
       n.id
     ]
   ];
-  valueAtoms = n: nameAtoms n ++ b.concatMap (x: x.atoms) n.fields;
+  valueAtoms = n: nameAtoms n ++ perField fieldAtoms n;
 
   factsOf =
     scopeRels: scopes: scopeNodes: dataNodes:
@@ -1154,7 +1188,7 @@ let
           ref = valued.ref or [ ];
           hasField = valued.hasField or [ ];
         };
-      opaqueFields = b.concatMap (n: b.concatMap (x: x.opaque) n.fields) nodes;
+      opaqueFields = b.concatMap (perField fieldOpaques) nodes;
     })
       (scopeNodes ++ dataNodes)
       (
@@ -1163,7 +1197,7 @@ let
         ++ nodeRelations.nodeOf n
         ++ nameAtoms n
         ++ nodeRelations.kind n
-        ++ b.concatMap (x: x.atoms) n.fields
+        ++ perField fieldAtoms n
       )
       (b.groupBy b.head (b.concatMap valueAtoms (scopeNodes ++ dataNodes)));
 
