@@ -269,12 +269,19 @@ let
       )
         (b.filter (bindsEq st.bound) st.tests);
 
-  # Most bound columns first, then relations outside the recursion, then the fewest facts.
+  # An atom that shares a bound variable first: any other one multiplies the environments.
+  # Then the most bound columns, then relations outside the recursion, then the fewest facts.
   score =
     cx: bound: x:
-    (b.length x.atom - 1 - b.length (b.filter (v: !(bound ? ${v})) x.vars)) * 1000000
-    + (if cx.scc ? ${b.head x.atom} then 0 else 100000)
-    - (n: if n > 90000 then 90000 else n) (cx.counts.${b.head x.atom} or 100);
+    (
+      free: facts:
+      (if free == 0 || free < b.length x.vars then 1000000000 else 0)
+      + (b.length x.atom - 1 - free) * 1000000
+      + (if cx.scc ? ${b.head x.atom} then 0 else 100000)
+      - (if facts > 90000 then 90000 else facts)
+    )
+      (b.length (b.filter (v: !(bound ? ${v})) x.vars))
+      (cx.counts.${b.head x.atom} or 100);
 
   pick =
     cx: st:
