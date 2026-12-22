@@ -1070,7 +1070,7 @@ let
 
   trieOrigins = trie: path: (n: if n != null then n.origins else [ ]) (trieAt path trie);
 
-  # Invariants declared outside `yen.invariants`: { name; value; origins; }, later names win.
+  # Invariants declared outside `yen.invariants`: { name; value; origins; }.
   aspectInvariants =
     aspects:
     b.concatLists (

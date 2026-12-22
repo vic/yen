@@ -267,7 +267,7 @@ let
       if db.${p.rel}.width == p.width then db.${p.rel}.dom else { }
     else
       # a plan without its index is a bug: it must fail, not answer `no rows`
-      (db.${p.rel}.idx.${p.name}).${p.key} or { };
+      (groups: groups.${p.key} or { }) db.${p.rel}.idx.${p.name};
 
   # The values of the one variable: intersect the domains, then remove the banned and the failing ones.
   valuesOf =
