@@ -629,6 +629,109 @@ let
         ]
       ];
   rowsOf = rel: sharedDefs.db.${rel}.rows;
+
+  # A negation cycle with a comparison: only a position up to 1 may win. `3 -> 2 -> 1 -> 0` and `4 <-> 5`.
+  winWith =
+    tests:
+    (d.solveProgram { }
+      [
+        {
+          head = [
+            "win"
+            X
+          ];
+          pos = [
+            [
+              "move"
+              X
+              Y
+            ]
+          ]
+          ++ tests.pos or [ ];
+          neg = [
+            [
+              "win"
+              Y
+            ]
+          ]
+          ++ tests.neg or [ ];
+        }
+      ]
+      [
+        [
+          "move"
+          3
+          2
+        ]
+        [
+          "move"
+          2
+          1
+        ]
+        [
+          "move"
+          1
+          0
+        ]
+        [
+          "move"
+          4
+          5
+        ]
+        [
+          "move"
+          5
+          4
+        ]
+      ]
+    ).model;
+  winnersOf = model: b.filter (a: b.head a == "win") model.true;
+
+  # The same through `yen.relations`: a host wins by moving to one that does not, if its rank is not above 1.
+  winFleet = yen.eval (
+    { yen, ... }:
+    {
+      yen.kinds.root.spawns.host = _: yen.host;
+      yen.kinds.host.fields = {
+        rank = yen.types.int;
+        next = yen.types.maybe yen.kinds.host;
+      };
+      yen.host = {
+        h0.rank = 0;
+        h1 = {
+          rank = 1;
+          next = yen.host.h0;
+        };
+        h2 = {
+          rank = 2;
+          next = yen.host.h1;
+        };
+        h3 = {
+          rank = 3;
+          next = yen.host.h2;
+        };
+      };
+      yen.relations.win =
+        {
+          X,
+          Y,
+          R,
+          ...
+        }:
+        {
+          head = yen.relations.win X;
+          pos = [
+            (yen.facts.host.next X Y)
+            (yen.facts.host.rank X R)
+          ];
+          neg = [
+            (yen.relations.win Y)
+            (yen.facts.gt R 1)
+          ];
+        };
+      yen.aspects.winner.at = yen.relations.win;
+    }
+  );
 in
 {
   tc-derived-transitive = yes (
@@ -670,6 +773,118 @@ in
     [ "p" ]
     [ "q" ]
   ];
+  wfs-without-test = yes (
+    winnersOf (winWith { }) == [
+      [
+        "win"
+        1
+      ]
+      [
+        "win"
+        3
+      ]
+    ]
+    && b.length (winWith { }).undefined == 2
+  );
+  wfs-negated-comparison-decides = yes (
+    winnersOf (winWith {
+      neg = [
+        [
+          "gt"
+          X
+          1
+        ]
+      ];
+    }) == [
+      [
+        "win"
+        1
+      ]
+    ]
+    &&
+      (winWith {
+        neg = [
+          [
+            "gt"
+            X
+            1
+          ]
+        ];
+      }).undefined == [ ]
+  );
+  wfs-negated-comparison-equals-positive = yes (
+    (winWith {
+      neg = [
+        [
+          "gt"
+          X
+          1
+        ]
+      ];
+    }).true == (winWith {
+      pos = [
+        [
+          "lte"
+          X
+          1
+        ]
+      ];
+    }).true
+  );
+  wfs-negated-comparison-in-fleet = eq winFleet.active.winner {
+    root = false;
+    "host:h0" = false;
+    "host:h1" = true;
+    "host:h2" = false;
+    "host:h3" = false;
+  };
+  lean-certificate-decides-negated-comparison =
+    eq
+      (map (e: e.atom) (
+        b.filter (e: b.head e.atom == b.toJSON "small")
+          (d.leanVerdict { }
+            [
+              {
+                head = [
+                  "small"
+                  X
+                ];
+                pos = [
+                  [
+                    "rank"
+                    X
+                    Y
+                  ]
+                ];
+                neg = [
+                  [
+                    "gte"
+                    Y
+                    2
+                  ]
+                ];
+              }
+            ]
+            [
+              [
+                "rank"
+                "a"
+                3
+              ]
+              [
+                "rank"
+                "b"
+                1
+              ]
+            ]
+          ).certificate.proved
+      ))
+      [
+        (map b.toJSON [
+          "small"
+          "b"
+        ])
+      ];
   wfs-judge-unknown = eq (d.judge wfsSolved.model [ "p" ] [ "good" ]) "refuted";
 
   # End-to-end Datalog-in-`at` + recursive `yen.relations` + invariants!

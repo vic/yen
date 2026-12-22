@@ -800,17 +800,20 @@ let
       (b.groupBy (r: b.head r.head) rules)
       (readsOf ext (b.groupBy (r: b.head r.head) rules));
 
-  # Rules without their negations, as join steps for a closure over `known`.
+  # Rules without their negated relations, as join steps for a closure over `known`.
+  # A negated external predicate stays: it decides on bound values, so it never depends on the model.
   planPositive =
     ext: known: rules:
-    (variants: {
-      inherit variants;
-      groups = groupsOf (context ext known { }) (byRel variants) (byRel variants);
-      specs = specsOf variants;
-    })
-      (
-        map (r: planVariant (context ext known { }) null (r // { neg = [ ]; }) // { single = null; }) rules
-      );
+    (
+      cx:
+      (variants: {
+        inherit variants;
+        groups = groupsOf cx (byRel variants) (byRel variants);
+        specs = specsOf variants;
+      })
+        (map (r: planVariant cx null (r // { neg = b.filter cx.isExt r.neg; }) // { single = null; }) rules)
+    )
+      (context ext known { });
 in
 {
   inherit

@@ -699,8 +699,8 @@ let
 
   solveRules = rules: solvePrepared rules (keyed rules) (index (atomsOf rules));
 
-  # Ground an unstratified SCC using positive closure over already-settled `db`,
-  # keeping every original rule's `neg` atoms intact for exact VRS 3-valued WFS!
+  # Ground an unstratified SCC over the closure of its rules without negated relations.
+  # Every ground instance keeps the negated relations of its rule, for exact VRS 3-valued WFS!
   closureOf =
     ext: planned: db:
     (round: if countFresh (b.attrValues round) == 0 then db else closureOf ext planned (db // round)) (
@@ -710,10 +710,9 @@ let
       } planned.specs db) planned.groups
     );
 
-  # Ground instances of `rules` over the closure of their negation-free plans from `db`.
-  # `keep` drops environments of one rule before they become instances.
+  # Ground instances of `rules` over that closure from `db`. The external predicates are decided here.
   groundRules =
-    ext: keep: rules: db:
+    ext: rules: db:
     (
       planned:
       (
@@ -725,7 +724,7 @@ let
               head = map (valueIn v.body.bound env) rule.head;
               pos = map (map (valueIn v.body.bound env)) v.pos;
               neg = map (map (valueIn v.body.bound env)) (b.filter (a: !(ext ? ${b.head a})) rule.neg);
-            }) (keep rule v (envsOf { inherit ext full; } v))
+            }) (envsOf { inherit ext full; } v)
           ) rules planned.variants
         )
       )
@@ -782,13 +781,7 @@ let
         (solveRules ground)
         stratum.scc
     )
-      (
-        map factRule (rowsOf st.db)
-        ++ groundRules ext (
-          _: _: envs:
-          envs
-        ) stratum.rules st.db
-      );
+      (map factRule (rowsOf st.db) ++ groundRules ext stratum.rules st.db);
 
   # ── Top-level Tupu-inspired solver ──
   execAllStrata =
@@ -1106,16 +1099,6 @@ let
     else
       r;
 
-  # Lean gets no negated external predicate, so an instance whose negated test holds is dropped here.
-  passingTests =
-    ext: rule: v:
-    b.filter (
-      env:
-      !b.any (a: ext.${b.head a} (map (valueIn v.body.bound env) (b.tail a))) (
-        b.filter (a: ext ? ${b.head a}) rule.neg
-      )
-    );
-
   leanCertFor =
     allExt: normRules: edb: hasAggs:
     if
@@ -1149,7 +1132,7 @@ let
         )
           (h.keySet (map k (b.concatMap (r: [ r.head ] ++ r.pos ++ r.neg) ground)))
       )
-        (b.attrValues (index (groundRules allExt (passingTests allExt) normRules (tablesOf { } edb))));
+        (b.attrValues (index (groundRules allExt normRules (tablesOf { } edb))));
 
   leanVerdict =
     ext: rules: facts:
