@@ -194,14 +194,42 @@ let
         )
     ) (b.groupBy (row: if b.length row == spec.size then k (map (b.elemAt row) spec.key) else "") rows);
 
+  unaryOf =
+    rows:
+    b.listToAttrs (
+      b.concatMap (
+        row:
+        if b.length row == 2 then
+          [
+            {
+              name = k (b.elemAt row 1);
+              value = b.elemAt row 1;
+            }
+          ]
+        else
+          [ ]
+      ) rows
+    );
+
   tableOf =
     specs: set:
     (rows: {
       inherit rows set;
-      unary = valuesAt 1 (b.filter (row: b.length row == 2) rows);
+      unary = unaryOf rows;
       idx = b.mapAttrs (_: indexBy rows) specs;
     })
       (b.attrValues set);
+
+  # Facts in any order, maybe twice. A set view reads them as they come; a join needs sorted rows.
+  factTable =
+    specs: facts:
+    (set: rows: {
+      inherit rows set;
+      unary = unaryOf facts;
+      idx = b.mapAttrs (_: spec: indexBy (if spec ? of then facts else rows) spec) specs;
+    })
+      (index facts)
+      (b.attrValues (index facts));
 
   # A table whose rows are all `rel v … v`: `dom` holds the values by key.
   domTable =
@@ -215,7 +243,7 @@ let
       (map (v: [ grp.rel ] ++ b.genList (_: v) grp.width) (b.attrValues dom));
   contentTable = specs: grp: if grp.width == 0 then tableOf specs else domTable specs grp;
 
-  tablesOf = specs: b.mapAttrs (rel: rows: tableOf (specs.${rel} or { }) (index rows));
+  tablesOf = specs: b.mapAttrs (rel: factTable (specs.${rel} or { }));
 
   holdsIn =
     db: a:

@@ -53,16 +53,14 @@ let
           groups
           ;
         plain = b.removeAttrs schema (classes.group or [ ]);
-        # only a default or a composite type changes a given value
+        # a composite type fills the values inside; a scalar default only replaces a null
         fills = h.filterAttrs (_: fill: fill != null) (
-          b.mapAttrs (_: t.fillOf) (
-            b.removeAttrs schema (
-              b.filter (k: !(typed ? ${k} && (schema.${k} ? outerKind || schema.${k}.hasDefault or false))) (
-                b.attrNames schema
-              )
-            )
-          )
+          b.mapAttrs (_: t.fillOf) (h.filterAttrs (_: node: node ? outerKind) schema)
         );
+        nullFills = b.mapAttrs (_: ty: t.applyDefaults ty null) (
+          h.filterAttrs (_: node: !(node ? outerKind) && node.hasDefault or false) schema
+        );
+        combined = h.filterAttrs (_: p: p.ty.combine != null) typed;
         derived = b.intersectAttrs (only "derived") typed;
         required = only "required";
         defaultOk = b.mapAttrs (k: ty: typed.${k}.valid ty.default) (only "defaulted");
@@ -123,9 +121,14 @@ let
     (derived: groups: {
       value =
         plan.fixed
-        // b.mapAttrs (k: v: if plan.fills ? ${k} then plan.fills.${k} v else v) derived
+        // derived
         // b.intersectAttrs plan.plain raw
-        // b.mapAttrs (k: fill: fill raw.${k}) (b.intersectAttrs raw plan.fills)
+        // b.mapAttrs (
+          k: default: if (raw.${k} or derived.${k}) == null then default else raw.${k} or derived.${k}
+        ) (b.intersectAttrs (derived // raw) plan.nullFills)
+        // b.mapAttrs (k: fill: fill (raw.${k} or derived.${k})) (
+          b.intersectAttrs (derived // raw) plan.fills
+        )
         // b.mapAttrs (_: group: group.value) groups;
       errors =
         if allValid plan raw derived groups then
@@ -171,54 +174,45 @@ let
       )
         (evalFields subtypes from inst plan raw);
 
-  # Combine base instance raw data with per-parent override using field `combine` reducers (or replace if explicit).
-  combineFieldRaw =
-    schemaNode: baseVal: ovVal:
-    if t.isType schemaNode then
-      (
-        ty:
-        if ty.combine != null && baseVal != null then
-          ty.combine [
-            {
-              from = "base";
-              aspect = "base";
-              origin = "base";
-              value = baseVal;
-            }
-            {
-              from = "override";
-              aspect = "override";
-              origin = "override";
-              value = ovVal;
-            }
-          ]
-        else
-          {
-            value = ovVal;
-            errors = [ ];
-          }
+  # Join a per-parent override into the base data: a field with a `combine` reducer combines both
+  # values, a group joins per field, and any other field is replaced.
+  overrideFields =
+    plan: base: override:
+    (joined: joined // { value = base // override // joined.value; }) (
+      h.joinResults [ ] (
+        b.mapAttrs (
+          k: p:
+          if base.${k} == null then plainValue override.${k} else combineValues p.ty base.${k} override.${k}
+        ) (b.intersectAttrs base (b.intersectAttrs override plan.combined))
+        // b.mapAttrs (
+          k: group:
+          if h.isPlainAttrs base.${k} && h.isPlainAttrs override.${k} then
+            overrideFields group base.${k} override.${k}
+          else
+            plainValue override.${k}
+        ) (b.intersectAttrs base (b.intersectAttrs override plan.groups))
       )
-        (t.toType schemaNode)
-    else if h.isPlainAttrs schemaNode && h.isPlainAttrs baseVal && h.isPlainAttrs ovVal then
-      (joined: joined // { value = baseVal // joined.value; }) (
-        h.joinResults [ ] (
-          b.mapAttrs (
-            k: v:
-            if baseVal ? ${k} && schemaNode ? ${k} then
-              combineFieldRaw schemaNode.${k} baseVal.${k} v
-            else
-              {
-                value = v;
-                errors = [ ];
-              }
-          ) ovVal
-        )
-      )
-    else
+    );
+  plainValue = value: {
+    inherit value;
+    errors = [ ];
+  };
+  combineValues =
+    ty: base: override:
+    ty.combine [
       {
-        value = ovVal;
-        errors = [ ];
-      };
+        from = "base";
+        aspect = "base";
+        origin = "base";
+        value = base;
+      }
+      {
+        from = "override";
+        aspect = "override";
+        origin = "override";
+        value = override;
+      }
+    ];
 
   # Everything an instance of one kind needs, computed once per kind.
   kindInfo = decl: kKey: kd: {
@@ -602,7 +596,7 @@ let
         )
       )
     )
-      (combineFieldRaw cx.kinds.${kindKey}.fields base.data (stripSpawnRaw entry));
+      (overrideFields cx.kinds.${kindKey}.plan base.data (stripSpawnRaw entry));
 
   # The top-level pass already reports the errors of each declared instance.
   # A spawned copy keeps only the errors its own override adds, so each error is reported once.
@@ -1250,7 +1244,13 @@ let
           (scopeRelations (
             inheritDown scopes (
               sc: above:
-              (if above == null then { } else above) // h.genAttrs cx.kinds.${sc.kindKey}.supers (_: sc.id)
+              (if above == null then { } else above)
+              // b.listToAttrs (
+                map (name: {
+                  inherit name;
+                  value = sc.id;
+                }) cx.kinds.${sc.kindKey}.supers
+              )
             )
           ))
           scopes

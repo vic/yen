@@ -138,7 +138,7 @@ let
     (
       info: up:
       (at: at // { sources = sourcesOf cx scope at; }) {
-        receivers = up.receivers // b.mapAttrs (_: _: scope) (ownSinks cx.act scope info);
+        receivers = up.receivers // b.mapAttrs (_: _: scope) (ownSinks scope info);
         kindArgs = up.kindArgs // b.mapAttrs (_: _: cx.tree.scopeView.${scope.id}) info.leaves;
         mws = up.mws ++ map (scopeMwAtDepth scope.depth) info.mws;
         isWalled = up.isWalled || info.boundary != null;
@@ -161,10 +161,10 @@ let
       );
 
   kindInfo =
-    decl: kKey: kd:
-    (gated: {
-      inherit gated;
-      open = b.removeAttrs kd.sinks (b.attrNames gated);
+    decl: solved: kKey: kd:
+    (gates: {
+      inherit gates;
+      open = b.removeAttrs kd.sinks (b.attrNames gates);
       leaves = b.listToAttrs (
         map (super: {
           name = b.elemAt decl.kinds.${super}.path (b.length decl.kinds.${super}.path - 1);
@@ -173,31 +173,33 @@ let
       );
       mws = b.filter c.isMiddleware kd.intercept;
       inherit (c.compose kd.intercept) boundary;
+      # sink -> its forwards, for the sinks that have one
+      forwards = b.mapAttrs (forwardsOf solved kKey) (
+        h.filterAttrs (_: sDecl: sDecl ? into || sDecl ? intoParent) kd.sinks
+      );
     })
-      (h.filterAttrs (_: sDecl: sDecl ? at) kd.sinks);
+      (
+        b.mapAttrs (sn: _: gateOf solved "sinkAt:${kKey}:${sn}") (
+          h.filterAttrs (_: sDecl: sDecl ? at) kd.sinks
+        )
+      );
 
-  # The sinks that a scope takes: a sink with `at` only where the solved selector holds.
+  # The scopes where a solved selector holds, by the key of the scope id.
+  gateOf = solved: rel: solved.db.${rel}.unary or { };
+  keyOf = scope: b.toJSON scope.id;
+
+  # The sinks that a scope takes: a sink with `at` only where its selector holds.
   ownSinks =
-    act: scope: info:
-    if info.gated == { } then
+    scope: info:
+    if info.gates == { } then
       info.open
     else
-      info.open
-      // h.filterAttrs (
-        sn: _:
-        act.solved.model.holds [
-          "sinkAt:${scope.kindKey}:${sn}"
-          scope.id
-        ]
-      ) info.gated;
-
-  forwardHolds =
-    act: scope: sn: dir: target: spec:
-    !(spec ? at && h.isForwardSpec spec)
-    || act.solved.model.holds [
-      "sinkIntoAt:${scope.kindKey}:${sn}:${dir}:${target}"
-      scope.id
-    ];
+      (
+        key:
+        info.open
+        // b.removeAttrs info.gates (b.filter (sn: !(info.gates.${sn} ? ${key})) (b.attrNames info.gates))
+      )
+        (keyOf scope);
 
   emptyValForSink = sinkDecl: ((sinkDecl.reduce or r.list) [ ]).value;
 
@@ -777,21 +779,37 @@ let
       (b.groupBy (bnd: bnd.roleName) bindings);
 
   # ── Sink forwarding (`into` and `intoParent`) ──
-  # Every forward of one sink: { target; dir; isParent; spec; }, compiled once per kind and sink.
+  # Every forward of one sink: { target; isParent; spec; gate; }, compiled once per kind.
+  # `gate` is null when the forward has no `at`.
   forwardsOf =
-    sDecl:
+    solved: kKey: sn: sDecl:
     b.concatMap
       (
         dir:
         h.mapAttrsToList (target: spec: {
-          inherit target dir spec;
+          inherit target spec;
           isParent = dir == "intoParent";
+          gate =
+            if spec ? at && h.isForwardSpec spec then
+              gateOf solved "sinkIntoAt:${kKey}:${sn}:${dir}:${target}"
+            else
+              null;
         }) (attrsOr (sDecl.${dir} or null))
       )
       [
         "into"
         "intoParent"
       ];
+  forwardsAt =
+    cx: node:
+    (
+      forwards:
+      if b.all (fwd: fwd.gate == null) forwards then
+        forwards
+      else
+        (key: b.filter (fwd: fwd.gate == null || fwd.gate ? ${key}) forwards) (keyOf node.scope)
+    )
+      (cx.kinds.${node.scope.kindKey}.forwards.${node.sink} or [ ]);
 
   # Static reachability of active `(sink, receiver)` pairs so a forward ONLY fires on a non-empty sink!
   forwardTargets =
@@ -800,7 +818,7 @@ let
       fwd:
       (
         recv:
-        if recv == null || !(forwardHolds cx.act node.scope node.sink fwd.dir fwd.target fwd.spec) then
+        if recv == null then
           [ ]
         else
           [
@@ -816,7 +834,7 @@ let
             if fwd.isParent && node.scope.parent != null then node.scope.parent.id else node.scope.id
           }.receivers.${fwd.target} or null
         )
-    ) (cx.forwards.${node.scope.kindKey}.${node.sink} or [ ]);
+    ) (forwardsAt cx node);
 
   activeReceivers =
     cx: routed:
@@ -895,19 +913,12 @@ let
       bySink:
       b.concatMap (
         sink:
-        b.concatMap (
-          node:
-          map (runForward cx node) (
-            b.filter (
-              fwd: forwardHolds cx.act node.scope sink fwd.dir fwd.target fwd.spec
-            ) cx.forwards.${node.scope.kindKey}.${sink}
-          )
-        ) (inTreeOrder cx (bySink.${sink} or [ ]))
+        b.concatMap (node: map (runForward cx node) (forwardsAt cx node)) (inTreeOrder cx bySink.${sink})
       ) (b.filter (sink: bySink ? ${sink}) cx.decl.allSinkNames)
     )
       (
         b.groupBy (node: node.sink) (
-          b.filter (node: cx.forwards.${node.scope.kindKey} ? ${node.sink}) nodes
+          b.filter (node: cx.kinds.${node.scope.kindKey}.forwards ? ${node.sink}) nodes
         )
       );
 
@@ -1045,11 +1056,7 @@ let
           kKey: kd: b.mapAttrs (_: sDecl: sDecl.declaredOn or kKey) kd.sinks
         ) decl.kinds;
       };
-      kinds = b.mapAttrs (kindInfo decl) decl.kinds;
-      forwards = b.mapAttrs (
-        _: kd:
-        b.mapAttrs (_: forwardsOf) (h.filterAttrs (_: sDecl: sDecl ? into || sDecl ? intoParent) kd.sinks)
-      ) decl.kinds;
+      kinds = b.mapAttrs (kindInfo decl act.solved) decl.kinds;
       bySink = b.mapAttrs (_: asp: b.groupBy (x: x.sink) asp.sinks) decl.aspects;
       rawSinks = h.keySet (
         b.filter (sn: b.any (kd: kd.sinks.${sn}.raw or false) (b.attrValues decl.kinds)) decl.allSinkNames
