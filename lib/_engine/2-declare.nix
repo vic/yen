@@ -90,6 +90,8 @@ let
         }
     ) (b.filter (k: b.elem k refEnvNames) topKinds);
 
+  attrsOr = x: if b.isAttrs x then x else { };
+
   # ── Trie builder with provenance (`declaredIn`) and `two-answers` conflict detection ──
   mergeNodes =
     path: a: cNode:
@@ -327,7 +329,7 @@ let
   # ── Shallow lazy discovery for `refEnv` (NEVER forces RHS thunks -> zero cycles!) ──
   attrsOnly = b.filter b.isAttrs;
   sectionTrees = defs: sec: attrsOnly (map (def: def.value) (defs.${sec} or [ ]));
-  shallowSectionKeys = defs: sec: h.uniqStrings (b.concatMap b.attrNames (sectionTrees defs sec));
+  shallowSectionKeys = defs: sec: h.namesIn (sectionTrees defs sec);
 
   shallowSinksUnder =
     node:
@@ -352,31 +354,28 @@ let
   # ── Kind flattening and `extends` inheritance ──
   flattenKindsAt =
     prefix: kindMap:
-    h.concatMapAttrs (
-      k: decl:
-      (
-        path:
-        (
-          kKey:
-          {
-            ${kKey} = {
-              inherit path;
-              key = kKey;
-              raw = if b.isAttrs decl then decl else { };
-              badDecl = !b.isAttrs decl;
-            };
-          }
-          // (
-            if b.isAttrs decl && b.isAttrs (decl.kinds or null) then flattenKindsAt path decl.kinds else { }
-          )
-        )
-          (h.renderKind path)
-      )
-        (prefix ++ [ k ])
-    ) kindMap;
+    b.foldl' (acc: k: acc // flattenKindsAt (prefix ++ [ k ]) kindMap.${k}.kinds) (b.listToAttrs (
+      h.mapAttrsToList (
+        k: decl:
+        (key: {
+          name = key;
+          value = {
+            path = prefix ++ [ k ];
+            inherit key;
+            raw = attrsOr decl;
+            badDecl = !b.isAttrs decl;
+          };
+        })
+          (h.renderKind (prefix ++ [ k ]))
+      ) kindMap
+    )) (b.filter (k: b.isAttrs (kindMap.${k}.kinds or null)) (b.attrNames kindMap));
 
   directSupers =
-    raw: map (x: h.renderKind x.__kind) (b.filter h.isKindRef (h.toList (raw.extends or [ ])));
+    raw:
+    if raw ? extends then
+      map (x: h.renderKind x.__kind) (b.filter h.isKindRef (h.toList raw.extends))
+    else
+      [ ];
 
   extendsErrsFor =
     kKey: raw:
@@ -391,11 +390,7 @@ let
         ];
         fix = "pass `yen.kinds.<superKind>` (or a list of kind refs)";
       }
-    ) (b.filter (x: !(h.isKindRef x)) (h.toList (raw.extends or [ ])));
-
-  foldSupers =
-    acc: supers: field: init: fn:
-    b.foldl' (a: sk: fn a (acc.${sk}.${field} or init)) init supers;
+    ) (if raw ? extends then b.filter (x: !(h.isKindRef x)) (h.toList raw.extends) else [ ]);
 
   mergeOnSpec =
     a: cSpec:
@@ -419,89 +414,130 @@ let
   mergeSinkMaps =
     a: c:
     a
+    // c
     // b.mapAttrs (
-      sn: sDecl:
-      if a ? ${sn} && b.isAttrs a.${sn} && b.isAttrs sDecl then h.recursiveMerge a.${sn} sDecl else sDecl
-    ) c;
+      sn: sDecl: if b.isAttrs a.${sn} && b.isAttrs sDecl then h.recursiveMerge a.${sn} sDecl else sDecl
+    ) (b.intersectAttrs a c);
 
-  mergeOwnSinks =
-    kKey: inherited: own:
-    mergeSinkMaps inherited (
-      b.mapAttrs (
-        sn: sDecl:
-        if b.isAttrs sDecl && !(inherited ? ${sn}) then sDecl // { declaredOn = kKey; } else sDecl
-      ) own
-    );
+  # What a kind takes from its supertypes, before its own declaration.
+  noKind = {
+    fields = { };
+    spawns = { };
+    sinks = { };
+    use = [ ];
+    drop = [ ];
+    set = [ ];
+    intercept = [ ];
+    on = { };
+  };
+  joinKinds = a: c: {
+    fields = h.recursiveMerge a.fields c.fields;
+    spawns = a.spawns // c.spawns;
+    sinks = mergeSinkMaps a.sinks c.sinks;
+    use = a.use ++ c.use;
+    drop = a.drop ++ c.drop;
+    set = a.set ++ c.set;
+    intercept = a.intercept ++ c.intercept;
+    on = mergeOnSpec a.on c.on;
+  };
 
-  buildInheritedKind =
-    acc: flat: kKey:
+  buildKind =
+    supers: above: flat:
     (
-      raw: supers:
-      (baseSinks: {
-        inherit (flat.${kKey}) path key;
+      joined:
+      joined
+      // {
+        inherit (flat) path key;
         inherit supers;
-        fields =
-          if supers == [ ] then
-            raw.fields or { }
-          else
-            h.recursiveMerge (foldSupers acc supers "fields" { } h.recursiveMerge) (raw.fields or { });
-        spawns = (foldSupers acc supers "spawns" { } (a: x: a // x)) // (raw.spawns or { });
-        sinks =
-          if kKey != "root" then
-            baseSinks
-          else
-            rootDefaultOut
-            // baseSinks
-            // (if baseSinks ? out then { out = h.recursiveMerge rootDefaultOut.out baseSinks.out; } else { });
-        use = foldSupers acc supers "use" [ ] (a: x: a ++ x) ++ h.toList (raw.use or [ ]);
-        drop = foldSupers acc supers "drop" [ ] (a: x: a ++ x) ++ h.toList (raw.drop or [ ]);
-        set = foldSupers acc supers "set" [ ] (a: x: a ++ x) ++ h.toList (raw.set or [ ]);
-        intercept = foldSupers acc supers "intercept" [ ] (a: x: a ++ x) ++ h.toList (raw.intercept or [ ]);
-        on = mergeOnSpec (foldSupers acc supers "on" { } mergeOnSpec) (raw.on or { });
-        aspects = raw.aspects or { };
-        childKinds = if b.isAttrs (raw.kinds or null) then h.names raw.kinds else [ ];
-      })
-        (mergeOwnSinks kKey (foldSupers acc supers "sinks" { } mergeSinkMaps) (raw.sinks or { }))
+        aspects = flat.raw.aspects or { };
+        childKinds = if b.isAttrs (flat.raw.kinds or null) then b.attrNames flat.raw.kinds else [ ];
+      }
+      // (
+        if flat.key != "root" then
+          { }
+        else
+          {
+            sinks =
+              rootDefaultOut
+              // joined.sinks
+              // (
+                if joined.sinks ? out then { out = h.recursiveMerge rootDefaultOut.out joined.sinks.out; } else { }
+              );
+          }
+      )
     )
-      flat.${kKey}.raw
-      (directSupers flat.${kKey}.raw);
+      (
+        joinKinds above {
+          fields = flat.raw.fields or { };
+          spawns = flat.raw.spawns or { };
+          sinks = b.mapAttrs (
+            sn: sDecl:
+            if b.isAttrs sDecl && !(above.sinks ? ${sn}) then sDecl // { declaredOn = flat.key; } else sDecl
+          ) (flat.raw.sinks or { });
+          use = h.toList (flat.raw.use or [ ]);
+          drop = h.toList (flat.raw.drop or [ ]);
+          set = h.toList (flat.raw.set or [ ]);
+          intercept = h.toList (flat.raw.intercept or [ ]);
+          on = flat.raw.on or { };
+        }
+      );
+
+  # Supertypes first. In a cycle a supertype that comes later adds nothing.
+  buildKinds =
+    flat: extending: order:
+    (
+      base:
+      base
+      // b.foldl' (
+        acc: kKey:
+        acc
+        // {
+          ${kKey} = buildKind extending.${kKey} (b.foldl' joinKinds noKind (
+            map (super: acc.${super} or base.${super} or noKind) extending.${kKey}
+          )) flat.${kKey};
+        }
+      ) { } order
+    )
+      (b.mapAttrs (_: buildKind [ ] noKind) (b.removeAttrs flat (b.attrNames extending)));
 
   resolveKindsInheritance =
     flat:
     (
       depG:
-      (kinds: supertypes: {
-        inherit kinds supertypes;
-        # every kind is listed under each of its supertypes, itself included
-        subtypes = b.intersectAttrs kinds (
-          b.mapAttrs (_: map (x: x.sub)) (
-            b.groupBy (x: x.super) (
-              b.concatLists (
-                h.mapAttrsToList (
-                  sub:
-                  map (super: {
-                    inherit sub super;
-                  })
-                ) supertypes
+      (
+        extending:
+        (walk: subsOf: {
+          kinds = buildKinds flat extending (b.filter (kKey: extending ? ${kKey}) (h.reverse walk.order));
+          supertypes = b.mapAttrs (
+            kKey: _: if extending ? ${kKey} then g.reachFrom depG kKey else [ kKey ]
+          ) flat;
+          # a kind is its own subtype
+          subtypes = b.mapAttrs (
+            kKey: _: if subsOf ? ${kKey} then b.sort b.lessThan ([ kKey ] ++ subsOf.${kKey}) else [ kKey ]
+          ) flat;
+          errors =
+            map (
+              cy:
+              h.errWith "kinds" "cyclic `extends` inheritance: ${b.concatStringsSep " -> " cy}" {
+                code = "extends-cycle";
+                cycle = cy;
+                fix = "break the `extends` cycle between kinds";
+              }
+            ) walk.cycles
+            ++ b.concatLists (h.mapAttrsToList (k: d: extendsErrsFor k d.raw) flat);
+        })
+          (g.analyze extending)
+          (
+            b.mapAttrs (_: map (x: x.sub)) (
+              b.groupBy (x: x.super) (
+                b.concatMap (
+                  sub: map (super: { inherit sub super; }) (b.filter (super: super != sub) (g.reachFrom depG sub))
+                ) (b.attrNames extending)
               )
             )
           )
-        );
-        errors =
-          map (
-            cy:
-            h.errWith "kinds" "cyclic `extends` inheritance: ${b.concatStringsSep " -> " cy}" {
-              code = "extends-cycle";
-              cycle = cy;
-              fix = "break the `extends` cycle between kinds";
-            }
-          ) (g.cycles depG)
-          ++ b.concatLists (h.mapAttrsToList (k: d: extendsErrsFor k d.raw) flat);
-      })
-        (b.foldl' (
-          acc: kKey: if flat ? ${kKey} then acc // { ${kKey} = buildInheritedKind acc flat kKey; } else acc
-        ) { } (h.reverse (g.topo depG)))
-        (b.mapAttrs (kKey: supers: if supers == [ ] then [ kKey ] else g.reachFrom depG kKey) depG)
+      )
+        (b.removeAttrs depG (b.filter (kKey: depG.${kKey} == [ ]) (b.attrNames depG)))
     )
       (b.mapAttrs (_: d: directSupers d.raw) flat);
 
@@ -945,9 +981,6 @@ let
     )
       (b.filter b.isAttrs (map (m: m.yen.kits.${kn} or null) mods));
 
-  # Attrs under `path` of a value, or `{ }` when something else is there.
-  attrsAt = path: value: (found: if b.isAttrs found then found else { }) (h.getAt path value);
-
   # Private kinds join the kind map as `_kit_<kit>_<kind>`; private sinks join their owner kind.
   injectKitKindsAndSinks =
     rawKits: rawKindsMap:
@@ -977,10 +1010,10 @@ let
               else
                 null
             )
-        ) acc (b.attrNames (attrsAt [ "private" "sinks" ] rawKits.${kn}))
+        ) acc (b.attrNames (attrsOr (rawKits.${kn}.private.sinks or null)))
       )
       (b.foldl' (
-        acc: kn: acc // prefixedNames "_kit_${kn}_" (attrsAt [ "private" "kinds" ] rawKits.${kn})
+        acc: kn: acc // prefixedNames "_kit_${kn}_" (attrsOr (rawKits.${kn}.private.kinds or null))
       ) rawKindsMap (b.attrNames rawKits))
       (b.attrNames rawKits);
 
@@ -1032,7 +1065,7 @@ let
   kitRelationsMap =
     rawKits:
     b.foldl' (
-      acc: kn: acc // prefixedNames "_kit_${kn}_" (attrsAt [ "private" "relations" ] rawKits.${kn})
+      acc: kn: acc // prefixedNames "_kit_${kn}_" (attrsOr (rawKits.${kn}.private.relations or null))
     ) { } (b.attrNames rawKits);
 
   trieOrigins = trie: path: (n: if n != null then n.origins else [ ]) (trieAt path trie);
@@ -1065,7 +1098,7 @@ let
             "invariants"
             name
           ];
-        }) (attrsAt [ "invariants" ] kit)
+        }) (attrsOr (kit.invariants or null))
         ++ h.mapAttrsToList (name: value: {
           name = "_kit_${kn}_${name}";
           inherit value;
@@ -1076,7 +1109,7 @@ let
             "invariants"
             name
           ];
-        }) (attrsAt [ "private" "invariants" ] kit)
+        }) (attrsOr (kit.private.invariants or null))
         ++ b.concatLists (
           h.mapAttrsToList (
             rn: role:
@@ -1092,7 +1125,7 @@ let
               }
             )
               (if role ? invariant then b.filter b.isFunction (h.toList role.invariant) else [ ])
-          ) (attrsAt [ "roles" ] kit)
+          ) (attrsOr (kit.roles or null))
         )
       ) rawKits
     );
@@ -1125,14 +1158,12 @@ let
         h.genAttrs decl.topKindNames (
           tk:
           mkKindRef decl.kinds [ tk ] (
-            b.attrNames (b.foldl' (acc: tree: acc // attrsAt [ tk "kinds" ] tree) { } decl.kindTrees)
+            b.attrNames (b.foldl' (acc: tree: acc // attrsOr (tree.${tk}.kinds or null)) { } decl.kindTrees)
           )
         )
       );
 
   # ── Build complete Stage 2 declarations ──
-  attrsOr = x: if b.isAttrs x then x else { };
-
   # The parts of Stage 2; each reads the ones it needs, and nothing forces the trie but its origins.
   partsOf =
     mods:
@@ -1151,7 +1182,7 @@ let
 
       inheritance = resolveKindsInheritance p.flatKinds;
       inherit (p.inheritance) kinds;
-      allSinkNames = h.uniqStrings (b.concatMap (kd: b.attrNames kd.sinks) (b.attrValues p.kinds));
+      allSinkNames = h.namesIn (map (kd: kd.sinks) (b.attrValues p.kinds));
       kits = kitsMod.normalizeAll p.allSinkNames (attrsOr p.rawKits.value);
       aspects = aspMod.extractAspectsWith (kitAspectFrags p.kits) mods p.kinds p.allSinkNames;
       rawAssemblies = p.section "assemblies" { };

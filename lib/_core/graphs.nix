@@ -146,6 +146,7 @@ let
 in
 {
   inherit
+    analyze
     fromEdges
     nodesOf
     reverseGraph

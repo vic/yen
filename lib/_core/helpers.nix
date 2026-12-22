@@ -58,7 +58,10 @@ let
         }) xs
       )
     );
-  uniqStrings = xs: map (n: n.key) (firstPerKey (map (key: { inherit key; }) xs));
+  uniqStrings =
+    xs: if b.length xs < 2 then xs else map (n: n.key) (firstPerKey (map (key: { inherit key; }) xs));
+  # The names of several attrsets, each once, in order of first appearance.
+  namesIn = b.foldl' (acc: m: acc ++ b.attrNames (b.removeAttrs m acc)) [ ];
   uniq =
     xs:
     if b.all b.isString xs then
@@ -97,9 +100,10 @@ let
   recursiveMerge =
     a: c:
     a
-    // b.mapAttrs (
-      k: v: if a ? ${k} && isPlainAttrs a.${k} && isPlainAttrs v then recursiveMerge a.${k} v else v
-    ) c;
+    // c
+    // b.mapAttrs (k: v: if isPlainAttrs a.${k} && isPlainAttrs v then recursiveMerge a.${k} v else v) (
+      b.intersectAttrs a c
+    );
   fix = f: f (fix f);
 
   # One `{ value; errors; }` result per key, joined into one result.
@@ -342,7 +346,9 @@ in
     concatMapAttrs
     uniqBy
     uniqStrings
+    namesIn
     uniq
+
     take
     drop
     zipWith

@@ -581,19 +581,19 @@ let
   # ── Compile `at` on sinks and on their forwards ──
   compileForwards =
     kKey: sn: dir: targets:
-    if !(b.isAttrs targets) then
-      [ ]
-    else
-      b.concatLists (
-        h.mapAttrsToList (
-          target: spec:
-          h.optional (spec ? at && h.isForwardSpec spec && s.isSelector spec.at) (
-            sc.compile "sink${dir}_${kKey}_${sn}_${target}" [
+    b.concatLists (
+      h.mapAttrsToList (
+        target: spec:
+        if spec ? at && h.isForwardSpec spec && s.isSelector spec.at then
+          [
+            (sc.compile "sink${dir}_${kKey}_${sn}_${target}" [
               "sinkIntoAt:${kKey}:${sn}:${dir}:${target}"
-            ] spec.at
-          )
-        ) targets
-      );
+            ] spec.at)
+          ]
+        else
+          [ ]
+      ) targets
+    );
 
   compileSinkAtRules =
     decl:
@@ -604,10 +604,20 @@ let
           b.concatLists (
             h.mapAttrsToList (
               sn: sDecl:
-              h.optional (sDecl ? at) (sc.compile "sinkat_${kKey}_${sn}" [ "sinkAt:${kKey}:${sn}" ] sDecl.at)
-              ++ compileForwards kKey sn "into" (sDecl.into or null)
-              ++ compileForwards kKey sn "intoParent" (sDecl.intoParent or null)
-            ) (kd.sinks or { })
+              (
+                if sDecl ? at then
+                  [ (sc.compile "sinkat_${kKey}_${sn}" [ "sinkAt:${kKey}:${sn}" ] sDecl.at) ]
+                else
+                  [ ]
+              )
+              ++ (if b.isAttrs (sDecl.into or null) then compileForwards kKey sn "into" sDecl.into else [ ])
+              ++ (
+                if b.isAttrs (sDecl.intoParent or null) then
+                  compileForwards kKey sn "intoParent" sDecl.intoParent
+                else
+                  [ ]
+              )
+            ) kd.sinks
           )
         ) decl.kinds
       )
