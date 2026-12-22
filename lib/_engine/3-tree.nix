@@ -530,7 +530,7 @@ let
         (b.mapAttrs (_: m: if b.isAttrs m.value then m.value else { }) declared)
         (collectProviderRoles cx.decl)
     )
-      (h.genAttrs cx.decl.topKindNames (tk: d2.sectionOf cx.decl.trie tk { }));
+      (h.genAttrs cx.decl.topKindNames (tk: cx.decl.section tk { }));
 
   # ── Stage 3b: Scope tree expansion (`spawns` + nested kinds + deterministic ordering) ──
   stripSpawnRaw =
