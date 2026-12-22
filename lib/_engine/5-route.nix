@@ -9,8 +9,8 @@ let
   b = builtins;
   h = self._core.helpers;
   t = self._core.types;
-  r = self._core.reduce;
   s = self._core.select;
+  r = self._core.reduce;
   c = self._core.cycle;
   d = self._core.datalog;
   sc = self._core.select_compile;
@@ -127,25 +127,140 @@ let
     else
       null;
 
-  # ── Upward receiver lookup & boundary interception (`wall` / `passUp` / `intercept`) ──
-  sinkAtHolds =
-    act: scope: sinkName: sinkDecl:
-    !(sinkDecl ? at)
+  # ── One context per scope, shared by every component that runs there ──
+  # Each part is built from the part of the parent scope, so a scope pays only for its own kind:
+  # `receivers`: sink -> the nearest scope at or above that takes it
+  # `kindArgs`:  kind leaf -> the view of the nearest scope of that kind
+  # `mws`:       ancestor kind `intercept` middlewares, outer to inner
+  # `isWalled`:  some kind at or above has a boundary, so routing walks scope by scope
+  contextOf =
+    cx: scope: above:
+    (
+      info: up:
+      (at: at // { sources = sourcesOf cx scope at; }) {
+        receivers = up.receivers // b.mapAttrs (_: _: scope) (ownSinks cx.act scope info);
+        kindArgs = up.kindArgs // b.mapAttrs (_: _: cx.tree.scopeView.${scope.id}) info.leaves;
+        mws = up.mws ++ map (scopeMwAtDepth scope.depth) info.mws;
+        isWalled = up.isWalled || info.boundary != null;
+        middleware = c.compose (up.mws ++ map (scopeMwAtDepth scope.depth) info.mws) // {
+          errors = [ ];
+        };
+      }
+    )
+      cx.kinds.${scope.kindKey}
+      (
+        if above == null then
+          {
+            receivers = { };
+            kindArgs = { };
+            mws = [ ];
+            isWalled = false;
+          }
+        else
+          above
+      );
+
+  kindInfo =
+    decl: kKey: kd:
+    (gated: {
+      inherit gated;
+      open = b.removeAttrs kd.sinks (b.attrNames gated);
+      leaves = b.listToAttrs (
+        map (super: {
+          name = b.elemAt decl.kinds.${super}.path (b.length decl.kinds.${super}.path - 1);
+          value = null;
+        }) (decl.supertypes.${kKey} or [ kKey ])
+      );
+      mws = b.filter c.isMiddleware kd.intercept;
+      inherit (c.compose kd.intercept) boundary;
+    })
+      (h.filterAttrs (_: sDecl: sDecl ? at) kd.sinks);
+
+  # The sinks that a scope takes: a sink with `at` only where the solved selector holds.
+  ownSinks =
+    act: scope: info:
+    if info.gated == { } then
+      info.open
+    else
+      info.open
+      // h.filterAttrs (
+        sn: _:
+        act.solved.model.holds [
+          "sinkAt:${scope.kindKey}:${sn}"
+          scope.id
+        ]
+      ) info.gated;
+
+  forwardHolds =
+    act: scope: sn: dir: target: spec:
+    !(spec ? at && h.isForwardSpec spec)
     || act.solved.model.holds [
-      "sinkAt:${scope.kindKey}:${sinkName}"
+      "sinkIntoAt:${scope.kindKey}:${sn}:${dir}:${target}"
       scope.id
     ];
 
-  sinkIntoAtHolds =
-    act: scope: sinkName: dir: targetSink: spec:
-    !(h.isForwardSpec spec && spec ? at)
-    || act.solved.model.holds [
-      "sinkIntoAt:${scope.kindKey}:${sinkName}:${dir}:${targetSink}"
-      scope.id
-    ];
+  emptyValForSink = sinkDecl: ((sinkDecl.reduce or r.list) [ ]).value;
 
-  boundaryMwForKind = kd: c.compose (kd.intercept or [ ]);
+  # The value of a sink as a source: the reduced value at its receiver, or the empty reduction.
+  sinkSource =
+    cx: at: sn: _:
+    if !(at.receivers ? ${sn}) then
+      null
+    else if (cx.memo.${sn} or { }) ? ${at.receivers.${sn}.id} then
+      cx.memo.${sn}.${at.receivers.${sn}.id}.value
+    else
+      emptyValForSink cx.decl.kinds.${at.receivers.${sn}.kindKey}.sinks.${sn};
 
+  # The sources of every component at a scope, without its own `settings` and role arguments.
+  sourcesOf =
+    cx: scope: at:
+    (
+      view: sinks:
+      at.kindArgs
+      // sinks
+      // {
+        scope = view;
+        self = view;
+        parent = if scope.parent == null then null else cx.tree.scopeView.${scope.parent.id};
+        inherit sinks;
+        tree = c.mkTree (q: if knownReq q then answerTreeReq cx.decl cx.tree cx.act scope q else null);
+        __yenSinkMeta = {
+          inherit (cx.decl) subtypes;
+          declared = cx.decl.sinkDeclared;
+          kindArgKeys = at.kindArgs;
+          targets = b.mapAttrs (
+            sn: _:
+            if at.receivers ? ${sn} then
+              {
+                kind = at.receivers.${sn}.kindKey;
+                declaredOn = cx.decl.sinkDeclared.${at.receivers.${sn}.kindKey}.${sn} or at.receivers.${sn}.kindKey;
+                inherit (at.receivers.${sn}) depth;
+              }
+            else
+              null
+          ) cx.sinkSet;
+        };
+      }
+    )
+      cx.tree.scopeView.${scope.id}
+      (b.mapAttrs (sinkSource cx at) cx.sinkSet);
+
+  # Ancestor kind-level `intercept` middlewares apply outer-to-inner to Cycle components:
+  # - Non-boundary middlewares (`interceptTree`, `isolateSource`, `wrap`) always run via `before`/`after`.
+  # - Boundary-capable middlewares (`isolateSink`, `filterSink`, `redirect`) run in `after` ONLY when the
+  #   emission's receiver is at or below `anc.depth` (otherwise they run once in `routeUpward`).
+  # - Pure boundary middlewares (`wall`, `block`, `onBoundary`) have no-op `after` and run in `routeUpward`.
+  scopeMwAtDepth =
+    depth: mw:
+    if mw.boundary == null then
+      mw
+    else
+      mw
+      // {
+        after = sources: sinks: mw.after (sources // { __yenInterceptDepth = depth; }) sinks;
+      };
+
+  # ── Boundary interception (`wall` / `passUp` / `intercept`) ──
   # One boundary crossing. The whole element decides routing (dropped or not, which sink), so
   # routing never forces a value: values may depend on the fixpoint being routed. The value of a
   # `yen.many` stays lazy and gets the boundary per element, dropping elements it maps to null.
@@ -227,188 +342,68 @@ let
     else
       boundary ctx elem;
 
-  # Walk upward along `rup`, applying kind boundary interceptors when leaving a scope!
-  routeUpward =
-    decl: tree: act: rup: elem:
-    if rup == [ ] then
+  # The receiver of an element, found scope by scope when a kind boundary is on the way.
+  route1 =
+    cx: elem:
+    if cx.at.${elem.from.id}.isWalled then
+      routeUpward cx elem.from.rup elem
+    else
       {
-        receiver = null;
+        receiver = cx.at.${elem.from.id}.receivers.${elem.sink} or null;
+        inherit elem;
+        blocked = false;
+      };
+
+  routeUpward =
+    cx: rup: elem:
+    if
+      rup == [ ] || (cx.at.${(b.head rup).id}.receivers.${elem.sink}.id or null) == (b.head rup).id
+    then
+      {
+        receiver = if rup == [ ] then null else b.head rup;
         inherit elem;
         blocked = false;
       }
     else
       (
-        cur: rest:
-        (
-          kd:
-          if
-            kd != null
-            && (kd.sinks or { }) ? ${elem.sink}
-            && sinkAtHolds act cur elem.sink kd.sinks.${elem.sink}
-          then
-            {
-              receiver = cur;
-              inherit elem;
-              blocked = false;
-            }
-          else
+        cur: boundary:
+        if boundary == null then
+          routeUpward cx (b.tail rup) elem
+        else
+          (
+            next:
+            if next == null then
+              {
+                receiver = null;
+                inherit elem;
+                blocked = true;
+              }
+            else
+              routeUpward cx (b.tail rup) next
+          )
             (
-              mw:
               (
-                nextRecv:
-                (
-                  nextElem:
-                  if nextElem == null then
-                    {
-                      receiver = null;
-                      inherit elem;
-                      blocked = true;
-                    }
-                  else
-                    routeUpward decl tree act rest nextElem
-                )
-                  (
-                    if kd != null && mw.boundary != null then
-                      boundaryStep mw.boundary (
-                        ancestorKindArgs decl tree cur
-                        // {
-                          scope = tree.scopeView.${cur.id};
-                          __targetKind = if nextRecv == null then null else nextRecv.kindKey;
-                          __targetDeclaredOn =
-                            if nextRecv == null then
-                              null
-                            else
-                              decl.sinkDeclared.${nextRecv.kindKey}.${elem.sink} or nextRecv.kindKey;
-                          __subtypes = decl.subtypes;
-                          __sinkDeclared = decl.sinkDeclared;
-                        }
-                      ) elem
-                    else
-                      elem
-                  )
+                target:
+                boundaryStep boundary (
+                  cx.at.${cur.id}.kindArgs
+                  // {
+                    scope = cx.tree.scopeView.${cur.id};
+                    __targetKind = if target == null then null else target.kindKey;
+                    __targetDeclaredOn =
+                      if target == null then
+                        null
+                      else
+                        cx.decl.sinkDeclared.${target.kindKey}.${elem.sink} or target.kindKey;
+                    __subtypes = cx.decl.subtypes;
+                    __sinkDeclared = cx.decl.sinkDeclared;
+                  }
+                ) elem
               )
-                (findReceiverForRead decl act rest elem.sink)
+                (if cur.parent == null then null else cx.at.${cur.parent.id}.receivers.${elem.sink} or null)
             )
-              (if kd != null then boundaryMwForKind kd else c.empty)
-        )
-          (decl.kinds.${cur.kindKey} or null)
       )
         (b.head rup)
-        (b.tail rup);
-
-  findReceiverForRead =
-    decl: act: rup: sinkName:
-    h.first (
-      scObj:
-      (
-        kd:
-        kd != null && (kd.sinks or { }) ? ${sinkName} && sinkAtHolds act scObj sinkName kd.sinks.${sinkName}
-      )
-        (decl.kinds.${scObj.kindKey} or null)
-    ) rup;
-
-  # ── Build `sources` for a scope (with ancestor kinds respecting `extends`, sinks, tree, settings, peers) ──
-  ancestorKindArgs =
-    decl: tree: scope:
-    b.foldl' (
-      acc: anc:
-      (
-        view:
-        b.foldl' (
-          a2: superK:
-          (leaf: if a2 ? ${leaf} then a2 else a2 // { ${leaf} = view; }) (
-            b.elemAt decl.kinds.${superK}.path (b.length decl.kinds.${superK}.path - 1)
-          )
-        ) acc (decl.supertypes.${anc.kindKey} or [ anc.kindKey ])
-      )
-        (tree.scopeView.${anc.id})
-    ) { } (b.filter (x: !(x.isMember or false)) scope.rup);
-
-  emptyValForSink = sinkDecl: ((sinkDecl.reduce or r.list) [ ]).value;
-
-  sinkSourceVal =
-    decl: act: memo: scope: sinkName:
-    (
-      recv:
-      if recv == null then
-        null
-      else if (memo.${sinkName} or { }) ? ${recv.id} then
-        memo.${sinkName}.${recv.id}.value
-      else
-        emptyValForSink decl.kinds.${recv.kindKey}.sinks.${sinkName}
-    )
-      (findReceiverForRead decl act scope.rup sinkName);
-
-  mkSources =
-    decl: tree: act: memo: scope: settings: memberCtx:
-    (
-      view: sinksMap: kindArgs: treeSrc: sinkMeta:
-      kindArgs
-      // sinksMap
-      // {
-        scope = view;
-        self = view;
-        parent = if scope.parent == null then null else (tree.scopeView.${scope.parent.id});
-        sinks = sinksMap;
-        inherit settings;
-        tree = treeSrc;
-        __yenSinkMeta = sinkMeta;
-      }
-      // (if memberCtx == null then { } else memberCtx)
-    )
-      (tree.scopeView.${scope.id})
-      (h.genAttrs decl.allSinkNames (sinkSourceVal decl act memo scope))
-      (ancestorKindArgs decl tree scope)
-      (c.mkTree (q: if knownReq q then answerTreeReq decl tree act scope q else null))
-      {
-        inherit (decl) subtypes;
-        declared = decl.sinkDeclared;
-        kindArgKeys = h.keySet (h.names (ancestorKindArgs decl tree scope));
-        targets = h.genAttrs decl.allSinkNames (
-          sn:
-          (
-            recv:
-            if recv == null then
-              null
-            else
-              {
-                kind = recv.kindKey;
-                declaredOn = decl.sinkDeclared.${recv.kindKey}.${sn} or recv.kindKey;
-                inherit (recv) depth;
-              }
-          )
-            (findReceiverForRead decl act scope.rup sn)
-        );
-      };
-
-  scopeMwAtDepth =
-    depth: mw:
-    if mw.boundary == null then
-      mw
-    else
-      mw
-      // {
-        after = sources: sinks: mw.after (sources // { __yenInterceptDepth = depth; }) sinks;
-      };
-
-  # Ancestor kind-level `intercept` middlewares apply outer-to-inner to Cycle components:
-  # - Non-boundary middlewares (`interceptTree`, `isolateSource`, `wrap`) always run via `before`/`after`.
-  # - Boundary-capable middlewares (`isolateSink`, `filterSink`, `redirect`) run in `after` ONLY when the
-  #   emission's receiver is at or below `anc.depth` (otherwise they run once in `routeUpward`).
-  # - Pure boundary middlewares (`wall`, `block`, `onBoundary`) have no-op `after` and run in `routeUpward`.
-  scopeKindMiddleware =
-    decl: scope:
-    c.compose (
-      b.concatMap (
-        anc:
-        if anc.isMember or false then
-          [ ]
-        else
-          map (scopeMwAtDepth anc.depth) (
-            b.filter c.isMiddleware (decl.kinds.${anc.kindKey}.intercept or [ ])
-          )
-      ) scope.up
-    );
+        cx.kinds.${(b.head rup).kindKey}.boundary;
 
   # ── Collision-free partial arg filling (preserves unknown args like `config`, `pkgs`, `lib` for evalModules!) ──
   evalModReserved = [
@@ -419,50 +414,46 @@ let
     "modulesPath"
   ];
 
-  fillElementFor =
-    fromSink: isRaw: sources: val:
-    if b.isAttrs val && val ? __yenLit then
+  # `reserved`: the sinks named like an evalModules argument; a module gets that argument, not the sink.
+  fill =
+    reserved: isRaw: sources: val:
+    if val ? __yenLit then
       val.__yenLit
     else if isRaw || !(h.isCallable val) then
       val
     else
-      (
-        shadowed:
-        (
-          fillSrc:
-          (
-            fArgs:
-            (
-              known: unknown:
-              if fArgs == { } then
-                val fillSrc
-              else if unknown == { } then
-                val (b.intersectAttrs known fillSrc)
-              else if known == { } then
-                if b.isFunction val || (val ? __functionArgs) then val else val // { __functionArgs = fArgs; }
-              else
-                {
-                  __functor = _: extra: val (b.intersectAttrs known fillSrc // extra);
-                  __functionArgs = unknown;
-                }
-            )
-              (b.intersectAttrs fillSrc fArgs)
-              (b.removeAttrs fArgs (h.names fillSrc))
+      fillArgs (
+        if reserved == [ ] then
+          sources
+        else
+          b.removeAttrs sources (
+            b.filter (
+              k:
+              (sources.__yenSinkMeta.targets or { }) ? ${k}
+              && !((sources.__yenSinkMeta.kindArgKeys or { }) ? ${k})
+            ) reserved
           )
-            (h.fnArgs val)
-        )
-          (if shadowed == [ ] then sources else b.removeAttrs sources shadowed)
-      )
-        (
-          b.filter (
-            k:
-            k != fromSink
-            && (sources.__yenSinkMeta.targets or { }) ? ${k}
-            && !((sources.__yenSinkMeta.kindArgKeys or { }) ? ${k})
-          ) evalModReserved
-        );
+      ) val (h.fnArgs val);
 
-  fillElement = fillElementFor null;
+  fillArgs =
+    sources: val: args:
+    if args == { } then
+      val sources
+    else
+      (
+        given: unknown:
+        if unknown == { } then
+          val given
+        else if given == { } then
+          if b.isFunction val || val ? __functionArgs then val else val // { __functionArgs = args; }
+        else
+          {
+            __functor = _: extra: val (given // extra);
+            __functionArgs = unknown;
+          }
+      )
+        (b.intersectAttrs args sources)
+        (b.removeAttrs args (b.attrNames (b.intersectAttrs args sources)));
 
   # Expand `yen.many`, `yen.emit`, and `null` emissions into flat emission records.
   unpackEmission =
@@ -541,746 +532,613 @@ let
         (flattenEmitVal rawOut.emit);
 
   # ── Run one unified Cycle component (`sources -> sinks`) with `wrap` + kind `intercept` ──
-  runCycleComp =
-    decl: tree: act: memo: scope: settings: memberCtx: wraps: comp:
-    (
-      mw:
-      c.apply mw (src: expandCompEmits (comp src)) (mkSources decl tree act memo scope settings memberCtx)
-    )
-      # kind `intercept` errors are reported once, by `validateKind`; `wrap` errors land on `errors` here
-      (c.compose ([ ((scopeKindMiddleware decl scope) // { errors = [ ]; }) ] ++ wraps));
+  # kind `intercept` errors are reported once, by `validateKind`; `wrap` errors land on `errors` here
+  runComponent =
+    at: wraps: sources: comp:
+    if at.mws == [ ] && wraps == [ ] then
+      expandCompEmits (comp sources)
+    else
+      c.apply (c.compose ([ at.middleware ] ++ wraps)) (src: expandCompEmits (comp src)) sources;
 
-  unpackRunList = baseMeta: errScopeId: allRuns: {
-    emissions = b.concatLists (
+  errorAt =
+    scopeId: item:
+    if b.isAttrs item then
+      h.errWith scopeId (item.error or "error") (b.removeAttrs item [ "from" ])
+    else
+      h.err scopeId (toString item);
+  emittedErrors = scopeId: run: map (errorAt scopeId) (h.toList (run.errors or [ ]));
+
+  # The emission records of the runs of one aspect or role. `meta`: { from; aspect; aspectRef; origin; }.
+  emissionsOf =
+    meta: runs:
+    b.concatLists (
       b.genList (
-        ri:
+        fileIdx:
         (
-          sinkOut:
-          b.concatMap (
-            sk:
-            if sk == "errors" || sk == "exports" then
-              [ ]
-            else if sk == "emit" then
-              b.concatMap (
-                ev:
-                unpackEmission (
-                  baseMeta
+          run:
+          b.concatMap
+            (
+              sink:
+              if sink == "emit" then
+                b.concatMap (unpackEmission (
+                  meta
                   // {
-                    fileIdx = ri;
+                    sink = "";
+                    inherit fileIdx;
                     multiIdx = 0;
                   }
-                ) ev
-              ) (h.toList sinkOut.emit)
-            else
-              [
-                (
-                  baseMeta
-                  // {
-                    sink = sk;
-                    fileIdx = ri;
-                    multiIdx = 0;
-                    value = sinkOut.${sk};
-                  }
-                )
-              ]
-          ) (h.names sinkOut)
+                )) (h.toList run.emit)
+              else
+                [
+                  (
+                    meta
+                    // {
+                      inherit sink fileIdx;
+                      multiIdx = 0;
+                      value = run.${sink};
+                    }
+                  )
+                ]
+            )
+            (
+              b.attrNames (
+                b.removeAttrs run [
+                  "errors"
+                  "exports"
+                ]
+              )
+            )
         )
-          ((run: if b.isAttrs run then run else { }) (b.elemAt allRuns ri))
-      ) (b.length allRuns)
+          (attrsOr (b.elemAt runs fileIdx))
+      ) (b.length runs)
     );
-    emittedErrors = b.concatMap (
-      run:
-      map (
-        errItem:
-        if b.isAttrs errItem then
-          h.errWith errScopeId (errItem.error or "error") (b.removeAttrs errItem [ "from" ])
-        else
-          h.err errScopeId (toString errItem)
-      ) (h.toList (run.errors or [ ]))
-    ) allRuns;
-  };
+  attrsOr = x: if b.isAttrs x then x else { };
+
+  # A sink with `raw = true` takes functions as they are.
+  isRawAt =
+    cx: at: sn:
+    cx.rawSinks ? ${sn}
+    && at.receivers ? ${sn}
+    && cx.decl.kinds.${at.receivers.${sn}.kindKey}.sinks.${sn}.raw or false;
 
   # Convert a declarative aspect + its `cycle` functions into unified sink/error emissions at `scope`.
-  evalAspectAtScope =
-    decl: tree: act: memo: scope: aKey: asp:
+  runAspect =
+    cx: scope: aKey:
     (
-      settings:
-      (
-        # Declarative sinks + `emit` + `errors` wrapped as a Cycle component so `wrap` & `intercept` apply uniformly!
-        declComp:
+      asp: at: sources:
+      (runs: {
+        emissions = emissionsOf {
+          from = scope;
+          aspect = aKey;
+          aspectRef = asp.ref;
+          origin = "aspect:${aKey}";
+        } runs;
+        errors = b.concatMap (emittedErrors scope.id) runs;
+      })
         (
-          declRun: cycleRuns:
-          unpackRunList {
-            sink = "";
-            from = scope;
-            aspect = aKey;
-            aspectRef = asp.ref;
-            origin = "aspect:${aKey}";
-          } scope.id ([ declRun ] ++ cycleRuns)
-        )
-          (runCycleComp decl tree act memo scope settings null asp.wraps declComp)
-          (map (cy: runCycleComp decl tree act memo scope settings null asp.wraps cy.fn) asp.cycles)
-      )
-        (
-          sources:
-          (
-            groupedSinks:
-            b.mapAttrs (
-              sn: items:
-              (
-                isRaw:
-                if b.length items == 1 then
-                  fillElement isRaw sources (b.head items).value
-                else
-                  h.many (map (it: fillElement isRaw sources it.value) items)
-              )
-                (
-                  (recv: recv != null && (decl.kinds.${recv.kindKey}.sinks.${sn}.raw or false)) (
-                    findReceiverForRead decl act scope.rup sn
-                  )
-                )
-            ) groupedSinks
-            // (
-              if asp.emits == [ ] then { } else { emit = map (e: fillElement false sources e.value) asp.emits; }
-            )
-            // (
-              if asp.errorsElems == [ ] then
-                { }
-              else
-                {
-                  errors = b.concatMap (e: h.toList (fillElement false sources e.value)) asp.errorsElems;
-                }
-            )
-          )
-            (b.groupBy (x: x.sink) asp.sinks)
+          # Declarative sinks + `emit` + `errors` wrapped as a Cycle component so `wrap` & `intercept` apply uniformly!
+          [ (runComponent at asp.wraps sources (declaredSinks cx at aKey asp)) ]
+          ++ map (cy: runComponent at asp.wraps sources cy.fn) asp.cycles
         )
     )
-      (act.settings.${aKey}.${scope.id} or { });
+      cx.decl.aspects.${aKey}
+      cx.at.${scope.id}
+      (cx.at.${scope.id}.sources // { settings = cx.act.settings.${aKey}.${scope.id} or { }; });
+
+  declaredSinks =
+    cx: at: aKey: asp: sources:
+    b.mapAttrs (
+      sn: items:
+      if b.length items == 1 then
+        fill cx.reserved (isRawAt cx at sn) sources (b.head items).value
+      else
+        h.many (map (item: fill cx.reserved (isRawAt cx at sn) sources item.value) items)
+    ) cx.bySink.${aKey}
+    // (
+      if asp.emits == [ ] then
+        { }
+      else
+        { emit = map (e: fill cx.reserved false sources e.value) asp.emits; }
+    )
+    // (
+      if asp.errorsElems == [ ] then
+        { }
+      else
+        { errors = b.concatMap (e: h.toList (fill cx.reserved false sources e.value)) asp.errorsElems; }
+    );
 
   # Evaluate one assembly role binding directly on real scope `S` (role sinks, `emit`, `cycle`, `errors`, `exports`)!
-  evalMember =
-    decl: tree: act: memo: peersByAsm: bnd:
+  runRole =
+    cx: bnd:
     (
-      rd: scObj: memberCtx:
+      role: at: sources: from:
       (
-        roleSinkKeys:
-        (
-          comp:
-          (
-            run:
-            (
-              extraCycle:
-              (
-                allRuns:
-                (
-                  rawExports:
-                  (expCheckErrs: {
-                    inherit (bnd) assemblyName roleName;
-                    scopeId = scObj.id;
-                    exports = rawExports;
-                    emissions = b.concatLists (
-                      b.genList (
-                        ri:
-                        (
-                          rn:
-                          b.concatMap (
-                            sk:
-                            if sk == "errors" || sk == "exports" then
-                              [ ]
-                            else if sk == "emit" then
-                              b.concatMap (
-                                ev:
-                                unpackEmission {
-                                  sink = "";
-                                  from = scObj;
-                                  aspect = "arole:${bnd.assemblyName}:${bnd.roleName}";
-                                  aspectRef = bnd.asmRoleRef;
-                                  origin = "assembly:${bnd.assemblyName}.${bnd.roleName}";
-                                  fileIdx = ri;
-                                  multiIdx = 0;
-                                } ev
-                              ) (h.toList rn.emit)
-                            else
-                              [
-                                {
-                                  sink = sk;
-                                  from = scObj;
-                                  aspect = "arole:${bnd.assemblyName}:${bnd.roleName}";
-                                  aspectRef = bnd.asmRoleRef;
-                                  origin = "assembly:${bnd.assemblyName}.${bnd.roleName}";
-                                  fileIdx = ri;
-                                  multiIdx = 0;
-                                  value = rn.${sk};
-                                }
-                              ]
-                          ) (h.names (if b.isAttrs rn then rn else { }))
-                        )
-                          (b.elemAt allRuns ri)
-                      ) (b.length allRuns)
-                    );
-                    emittedErrors =
-                      expCheckErrs
-                      ++ b.concatMap (
-                        rn:
-                        map (
-                          errItem:
-                          if b.isAttrs errItem then
-                            h.errWith scObj.id (errItem.error or "error") (b.removeAttrs errItem [ "from" ])
-                          else
-                            h.err scObj.id (toString errItem)
-                        ) (h.toList (rn.errors or [ ]))
-                      ) allRuns;
-                  })
-                    (
-                      b.concatLists (
-                        h.mapAttrsToList (
-                          ek: eType:
-                          if rawExports ? ${ek} then
-                            t.checkWith decl.subtypes "assembly:${bnd.assemblyName}.${bnd.roleName}" [
-                              "exports"
-                              ek
-                            ] eType rawExports.${ek}
-                          else if (t.toType eType).hasDefault then
-                            [ ]
-                          else
-                            [
-                              (h.errWith "assembly:${bnd.assemblyName}.${bnd.roleName}" "missing required export `${ek}`" {
-                                code = "missing-export";
-                                assembly = bnd.assemblyName;
-                                role = bnd.roleName;
-                                path = [
-                                  "exports"
-                                  ek
-                                ];
-                                fix = "return `exports.${ek}` from `emit` or `cycle` in role `${bnd.roleName}`";
-                              })
-                            ]
-                        ) bnd.exportsSchema
-                      )
-                    )
-                )
-                  (
-                    b.foldl' (acc: rn: acc // (if b.isAttrs (rn.exports or null) then rn.exports else { })) { } allRuns
-                  )
-              )
-                ([ run ] ++ extraCycle)
-            )
-              (
-                if rd ? cycle then
-                  [
-                    (runCycleComp decl tree act memo scObj bnd.roleSettings memberCtx (h.toList (
-                      rd.wrap or [ ]
-                    )) rd.cycle)
-                  ]
-                else
-                  [ ]
-              )
-          )
-            (runCycleComp decl tree act memo scObj bnd.roleSettings memberCtx (h.toList (rd.wrap or [ ])) comp)
-        )
-          (
-            sources:
-            (
-              emittedVal:
-              (
-                emittedAttrs:
-                h.genAttrs roleSinkKeys (
-                  sk:
-                  (isRaw: fillElement isRaw sources rd.${sk}) (
-                    (recv: recv != null && (decl.kinds.${recv.kindKey}.sinks.${sk}.raw or false)) (
-                      findReceiverForRead decl act scObj.rup sk
-                    )
-                  )
-                )
-                // (if rd ? errors then { errors = h.toList (fillElement false sources rd.errors); } else { })
-                // emittedAttrs
-              )
-                (
-                  if emittedVal == null then
-                    { }
-                  else if
-                    b.isList emittedVal || (b.isAttrs emittedVal && (emittedVal ? __yenEmit || emittedVal ? __yenMany))
-                  then
-                    { emit = emittedVal; }
-                  else if b.isAttrs emittedVal then
-                    emittedVal
-                  else
-                    { }
-                )
-            )
-              (if rd ? emit then fillElement false sources rd.emit else null)
-          )
+        runs:
+        (exports: {
+          inherit (bnd) assemblyName roleName;
+          inherit exports;
+          scopeId = bnd.scope.id;
+          emissions = emissionsOf {
+            from = bnd.scope;
+            aspect = "arole:${bnd.assemblyName}:${bnd.roleName}";
+            aspectRef = bnd.asmRoleRef;
+            origin = from;
+          } runs;
+          errors =
+            exportErrors cx.decl.subtypes from bnd exports ++ b.concatMap (emittedErrors bnd.scope.id) runs;
+        })
+          (b.foldl' (acc: run: acc // attrsOr (run.exports or null)) { } runs)
       )
-        (b.filter (k: b.elem k decl.allSinkNames) (h.names rd))
+        (
+          map (runComponent at (h.toList (role.wrap or [ ])) sources) (
+            [ (roleSinks cx at role) ] ++ h.optional (role ? cycle) role.cycle
+          )
+        )
     )
       bnd.roleDecl
-      bnd.scope
-      {
-        assembly = bnd.assemblyRef;
-        role = bnd.roleRef;
-        peers = peersByAsm.${bnd.assemblyName} or { };
-        inherit (bnd) slots;
-      };
+      cx.at.${bnd.scope.id}
+      (
+        cx.at.${bnd.scope.id}.sources
+        // {
+          settings = bnd.roleSettings;
+          assembly = bnd.assemblyRef;
+          role = bnd.roleRef;
+          peers = cx.peers.${bnd.assemblyName} or { };
+          inherit (bnd) slots;
+        }
+      )
+      "assembly:${bnd.assemblyName}.${bnd.roleName}";
+
+  roleSinks =
+    cx: at: role: sources:
+    b.mapAttrs (sn: _: fill cx.reserved (isRawAt cx at sn) sources role.${sn}) (
+      b.intersectAttrs cx.sinkSet role
+    )
+    // (
+      if role ? errors then { errors = h.toList (fill cx.reserved false sources role.errors); } else { }
+    )
+    //
+      (
+        emitted:
+        if emitted ? __yenEmit || emitted ? __yenMany || b.isList emitted then
+          { emit = emitted; }
+        else
+          attrsOr emitted
+      )
+        (if role ? emit then fill cx.reserved false sources role.emit else null);
+
+  exportErrors =
+    subtypes: from: bnd: exports:
+    b.concatLists (
+      h.mapAttrsToList (
+        ek: eType:
+        if exports ? ${ek} then
+          t.checkWith subtypes from [
+            "exports"
+            ek
+          ] eType exports.${ek}
+        else if (t.toType eType).hasDefault then
+          [ ]
+        else
+          [
+            (h.errWith from "missing required export `${ek}`" {
+              code = "missing-export";
+              assembly = bnd.assemblyName;
+              role = bnd.roleName;
+              path = [
+                "exports"
+                ek
+              ];
+              fix = "return `exports.${ek}` from `emit` or `cycle` in role `${bnd.roleName}`";
+            })
+          ]
+      ) bnd.exportsSchema
+    );
 
   # ── Build assembly-isolated `peers.<role>.{ all, one, maybe }` ──
-  buildPeersForAsm =
-    tree: memberExports: asm: asmBindings:
-    h.genAttrs (h.names asm.roles) (
-      rn:
-      (
-        roleBnds:
+  peerError = asm: role: want: got: {
+    scope = null;
+    self = null;
+    settings = { };
+    exports = { };
+    __peerCardinalityErr = {
+      assembly = asm.name;
+      inherit role want got;
+    };
+  };
+
+  peersOf =
+    cx: asm: bindings:
+    (
+      byRole:
+      b.mapAttrs (
+        role: _:
         (entries: {
           all = entries;
-          one =
-            if b.length entries == 1 then
-              b.head entries
-            else
-              {
-                scope = null;
-                self = null;
-                settings = { };
-                exports = { };
-                __peerCardinalityErr = {
-                  assembly = asm.name;
-                  role = rn;
-                  want = 1;
-                  got = b.length entries;
-                };
-              };
+          one = if b.length entries == 1 then b.head entries else peerError asm role 1 (b.length entries);
           maybe =
             if entries == [ ] then
               null
             else if b.length entries == 1 then
               b.head entries
             else
-              {
-                scope = null;
-                self = null;
-                settings = { };
-                exports = { };
-                __peerCardinalityErr = {
-                  assembly = asm.name;
-                  role = rn;
-                  want = "0..1";
-                  got = b.length entries;
-                };
-              };
+              peerError asm role "0..1" (b.length entries);
         })
           (
-            map (
-              bnd:
-              (pView: {
-                scope = pView;
-                self = pView;
-                settings = bnd.roleSettings;
-                exports = memberExports.${asm.name}.${rn}.${bnd.scope.id} or { };
-              })
-                (tree.scopeView.${bnd.scope.id})
-            ) roleBnds
+            map (bnd: {
+              scope = cx.tree.scopeView.${bnd.scope.id};
+              self = cx.tree.scopeView.${bnd.scope.id};
+              settings = bnd.roleSettings;
+              exports = cx.exports.${asm.name}.${role}.${bnd.scope.id} or { };
+            }) (byRole.${role} or [ ])
           )
-      )
-        (b.filter (bnd: bnd.roleName == rn) asmBindings)
-    );
+      ) asm.roles
+    )
+      (b.groupBy (bnd: bnd.roleName) bindings);
 
-  # ── Static reachability of active `(sink, receiver)` pairs so `into`/`intoParent` ONLY fires on non-empty sinks! ──
-  forwardTargetsOf =
-    decl: act: node:
-    (
-      scObj:
+  # ── Sink forwarding (`into` and `intoParent`) ──
+  # Every forward of one sink: { target; dir; isParent; spec; }, compiled once per kind and sink.
+  forwardsOf =
+    sDecl:
+    b.concatMap
       (
-        kd:
-        if kd == null || !((kd.sinks or { }) ? ${node.sink}) then
+        dir:
+        h.mapAttrsToList (target: spec: {
+          inherit target dir spec;
+          isParent = dir == "intoParent";
+        }) (attrsOr (sDecl.${dir} or null))
+      )
+      [
+        "into"
+        "intoParent"
+      ];
+
+  # Static reachability of active `(sink, receiver)` pairs so a forward ONLY fires on a non-empty sink!
+  forwardTargets =
+    cx: node:
+    b.concatMap (
+      fwd:
+      (
+        recv:
+        if recv == null || !(forwardHolds cx.act node.scope node.sink fwd.dir fwd.target fwd.spec) then
           [ ]
         else
-          (
-            sDecl:
-            (
-              hop:
-              b.concatMap (hop false "into" (if b.isAttrs (sDecl.into or null) then sDecl.into else { })) (
-                h.names (if b.isAttrs (sDecl.into or null) then sDecl.into else { })
-              )
-              ++ b.concatMap (hop true "intoParent" (
-                if b.isAttrs (sDecl.intoParent or null) then sDecl.intoParent else { }
-              )) (h.names (if b.isAttrs (sDecl.intoParent or null) then sDecl.intoParent else { }))
-            )
-              (
-                strictParent: dir: fwdMap: targetSink:
-                if !(sinkIntoAtHolds act scObj node.sink dir targetSink fwdMap.${targetSink}) then
-                  [ ]
-                else
-                  (
-                    startRup:
-                    (
-                      recv:
-                      h.optional (recv != null) {
-                        key = "${targetSink}@${recv.id}";
-                        sink = targetSink;
-                        recvId = recv.id;
-                      }
-                    )
-                      (findReceiverForRead decl act startRup targetSink)
-                  )
-                    (if strictParent && scObj.parent != null then scObj.parent.rup else scObj.rup)
-              )
-          )
-            kd.sinks.${node.sink}
-      )
-        (decl.kinds.${scObj.kindKey} or null)
-    )
-      act.byId.${node.recvId};
-
-  activeReceiversFrom =
-    decl: act: directRouted:
-    h.keySet (
-      map (n: n.key) (
-        b.genericClosure {
-          startSet = b.concatMap (
-            x:
-            h.optional (x.receiver != null) {
-              key = "${x.elem.sink}@${x.receiver.id}";
-              sink = x.elem.sink;
-              recvId = x.receiver.id;
+          [
+            {
+              key = "${fwd.target}@${recv.id}";
+              sink = fwd.target;
+              scope = recv;
             }
-          ) directRouted;
-          operator = forwardTargetsOf decl act;
-        }
+          ]
       )
-    );
-
-  # ── Sink forwarding (`into` and `intoParent`) through unified `runCycleComp` ──
-  runForwardTarget =
-    decl: tree: act: memo: scObj: kd: sn: strictParent: dir: targetSink: rawSpec:
-    if !(sinkIntoAtHolds act scObj sn dir targetSink rawSpec) then
-      [ ]
-    else
-      (
-        isSpec:
         (
-          emitVal: wraps: emitFrom: sinkRef: origin:
-          (
-            comp:
-            (run: [
-              {
-                emissions = [
-                  {
-                    sink = targetSink;
-                    from = emitFrom;
-                    forwardFrom = scObj.id;
-                    fromSink = sn;
-                    aspect = "sink:${scObj.kindKey}.${sn}";
-                    aspectRef = sinkRef;
-                    inherit origin;
-                    fileIdx = 0;
-                    multiIdx = 0;
-                    isForward = true;
-                    value = run.${targetSink} or null;
-                  }
-                ];
-                emittedErrors = map (
-                  errItem:
-                  if b.isAttrs errItem then
-                    h.errWith scObj.id (errItem.error or "error") (b.removeAttrs errItem [ "from" ])
-                  else
-                    h.err scObj.id (toString errItem)
-                ) (h.toList (run.errors or [ ]));
-              }
-            ])
-              (runCycleComp decl tree act memo scObj { } null wraps comp)
-          )
-            (
-              sources:
-              (
-                res:
-                if
-                  h.isPlainAttrs res
-                  && (
-                    (
-                      res ? emit
-                      && b.any (ev: b.isAttrs ev && ev ? __yenEmit && h.isSinkRef ev.__yenEmit.sink) (
-                        flattenEmitVal res.emit
-                      )
-                    )
-                    || (res ? ${targetSink} && (res ? errors || res ? emit))
-                  )
-                then
-                  res
-                else
-                  { ${targetSink} = res; }
-              )
-                (fillElementFor sn false sources emitVal)
-            )
+          cx.at.${
+            if fwd.isParent && node.scope.parent != null then node.scope.parent.id else node.scope.id
+          }.receivers.${fwd.target} or null
         )
-          (if isSpec then rawSpec.emit else rawSpec)
-          (if isSpec then h.toList (rawSpec.wrap or [ ]) else [ ])
-          (if strictParent && scObj.parent != null then scObj.parent else scObj)
+    ) (cx.forwards.${node.scope.kindKey}.${node.sink} or [ ]);
+
+  activeReceivers =
+    cx: routed:
+    b.genericClosure {
+      startSet = map (x: {
+        key = "${x.elem.sink}@${x.receiver.id}";
+        inherit (x.elem) sink;
+        scope = x.receiver;
+      }) (b.filter (x: x.receiver != null) routed);
+      operator = forwardTargets cx;
+    };
+
+  runForward =
+    cx: node: fwd:
+    (
+      isSpec: scope: at:
+      (run: {
+        emissions = [
           {
-            __sink = {
-              kind = kd.path;
-              name = sn;
+            sink = fwd.target;
+            from = if fwd.isParent && scope.parent != null then scope.parent else scope;
+            forwardFrom = scope.id;
+            fromSink = node.sink;
+            aspect = "sink:${scope.kindKey}.${node.sink}";
+            aspectRef = {
+              __sink = {
+                inherit (scope) kind;
+                name = node.sink;
+              };
+              _key = "sink:${scope.kindKey}:${node.sink}";
+              name = node.sink;
             };
-            _key = "sink:${scObj.kindKey}:${sn}";
-            name = sn;
+            origin = "sink:${scope.kindKey}.${node.sink}->${fwd.target}";
+            fileIdx = 0;
+            multiIdx = 0;
+            isForward = true;
+            value = run.${fwd.target} or null;
           }
-          "sink:${scObj.kindKey}.${sn}->${targetSink}"
-      )
-        (h.isForwardSpec rawSpec);
-
-  sinkForwardRuns =
-    decl: tree: act: activeRecvs: memo:
-    b.concatMap (
-      sn:
-      b.concatMap (
-        scObj:
+        ];
+        errors = emittedErrors scope.id run;
+      })
         (
-          kd:
-          if
-            kd == null
-            || !((kd.sinks or { }) ? ${sn})
-            || !(activeRecvs ? "${sn}@${scObj.id}")
-            || !(sinkAtHolds act scObj sn kd.sinks.${sn})
-          then
-            [ ]
-          else
-            (
-              sDecl:
-              b.concatLists (
-                h.mapAttrsToList (runForwardTarget decl tree act memo scObj kd sn false "into") (
-                  if b.isAttrs (sDecl.into or null) then sDecl.into else { }
-                )
-              )
-              ++ b.concatLists (
-                h.mapAttrsToList (runForwardTarget decl tree act memo scObj kd sn true "intoParent") (
-                  if b.isAttrs (sDecl.intoParent or null) then sDecl.intoParent else { }
-                )
-              )
-            )
-              kd.sinks.${sn}
+          runComponent at (if isSpec then h.toList (fwd.spec.wrap or [ ]) else [ ]) (
+            at.sources // { settings = { }; }
+          ) (forwarded cx node.sink fwd.target (if isSpec then fwd.spec.emit else fwd.spec))
         )
-          (decl.kinds.${scObj.kindKey} or null)
-      ) tree.scopes
-    ) decl.allSinkNames;
+    )
+      (h.isForwardSpec fwd.spec)
+      node.scope
+      cx.at.${node.scope.id};
+
+  # The result of a forward is the value of the target sink, unless it names sinks itself.
+  forwarded =
+    cx: sink: target: spec: sources:
+    (
+      res:
+      if
+        h.isPlainAttrs res
+        && (
+          (
+            res ? emit && b.any (ev: ev ? __yenEmit && h.isSinkRef ev.__yenEmit.sink) (flattenEmitVal res.emit)
+          )
+          || (res ? ${target} && (res ? errors || res ? emit))
+        )
+      then
+        res
+      else
+        { ${target} = res; }
+    )
+      (fill (b.filter (k: k != sink) cx.reserved) false sources spec);
+
+  # Forwards run per sink in declaration order, then per scope in tree order.
+  runForwards =
+    cx: nodes:
+    (
+      bySink:
+      b.concatMap (
+        sink:
+        b.concatMap (
+          node:
+          map (runForward cx node) (
+            b.filter (
+              fwd: forwardHolds cx.act node.scope sink fwd.dir fwd.target fwd.spec
+            ) cx.forwards.${node.scope.kindKey}.${sink}
+          )
+        ) (inTreeOrder cx (bySink.${sink} or [ ]))
+      ) (b.filter (sink: bySink ? ${sink}) cx.decl.allSinkNames)
+    )
+      (
+        b.groupBy (node: node.sink) (
+          b.filter (node: cx.forwards.${node.scope.kindKey} ? ${node.sink}) nodes
+        )
+      );
+
+  inTreeOrder =
+    cx: nodes:
+    if b.length nodes < 2 then
+      nodes
+    else
+      map (key: b.elemAt nodes (b.elemAt key 1)) (
+        b.sort b.lessThan (
+          b.genList (i: [
+            cx.rank.${(b.elemAt nodes i).scope.id}
+            i
+          ]) (b.length nodes)
+        )
+      );
 
   # ── Structural dedup key & reduction at each `(sinkName, receiver)` ──
   dedupKey =
-    routed:
-    if routed.elem.isForward or false then
-      "fwd:${routed.elem.fromSink}@${routed.elem.forwardFrom}->${routed.elem.sink}@${routed.receiver.id}#${toString routed.elem.multiIdx}"
+    x:
+    if x.elem.isForward or false then
+      "fwd:${x.elem.fromSink}@${x.elem.forwardFrom}->${x.elem.sink}@${x.receiver.id}#${toString x.elem.multiIdx}"
     else
-      "dir:${routed.elem.aspect}#${toString routed.elem.fileIdx}#${toString routed.elem.multiIdx}@${routed.elem.from.id}->${routed.elem.sink}@${routed.receiver.id}";
+      "dir:${x.elem.aspect}#${toString x.elem.fileIdx}#${toString x.elem.multiIdx}@${x.elem.from.id}->${x.elem.sink}@${x.receiver.id}";
 
-  expandRouted =
-    routedItems:
-    b.concatMap (x: map (e: x // { elem = e; }) (unpackEmission x.elem x.elem.value)) routedItems;
+  expandRouted = b.concatMap (
+    x:
+    if x.elem.value == null || x.elem.value ? __yenMany || x.elem.value ? __yenEmit then
+      map (elem: x // { inherit elem; }) (unpackEmission x.elem x.elem.value)
+    else
+      [ x ]
+  );
 
   reduceReceiver =
-    decl: sn: recv: routedItems:
+    decl: sn: recv: routed:
     (
-      sDecl:
-      (
-        deduped:
-        (
-          ofErrs:
-          (red: {
-            inherit (red) value;
-            elements = deduped;
-            errors =
-              ofErrs
-              ++ map (
-                e:
-                e
-                // {
-                  from = recv.id;
-                  sink = sn;
-                }
-              ) red.errors;
-          })
-            (
-              (sDecl.reduce or r.list) (
-                map (x: {
-                  from = x.elem.forwardFrom or x.elem.from.id;
-                  inherit (x.elem)
-                    aspect
-                    origin
-                    value
-                    multiIdx
-                    sink
-                    ;
-                }) deduped
-              )
-            )
-        )
+      sDecl: elements:
+      (red: {
+        inherit (red) value;
+        inherit elements;
+        errors =
           (
-            if !(sDecl ? of) then
-              [ ]
-            else
+            if sDecl ? of then
               b.concatMap (
                 x:
                 t.checkWith decl.subtypes "${x.elem.origin}@${x.elem.forwardFrom or x.elem.from.id}" [
                   sn
                 ] sDecl.of x.elem.value
-              ) deduped
+              ) elements
+            else
+              [ ]
           )
-      )
-        (h.uniqBy dedupKey (expandRouted routedItems))
+          ++ map (
+            e:
+            e
+            // {
+              from = recv.id;
+              sink = sn;
+            }
+          ) red.errors;
+      })
+        (
+          (sDecl.reduce or r.list) (
+            map (x: {
+              from = x.elem.forwardFrom or x.elem.from.id;
+              inherit (x.elem)
+                aspect
+                origin
+                value
+                multiIdx
+                sink
+                ;
+            }) elements
+          )
+        )
     )
-      decl.kinds.${recv.kindKey}.sinks.${sn};
+      decl.kinds.${recv.kindKey}.sinks.${sn}
+      ((xs: if b.length xs < 2 then xs else h.uniqBy dedupKey xs) (expandRouted routed));
 
-  buildMemberExports =
-    runs:
-    b.foldl' (
-      acc: mr:
-      acc
-      // {
-        ${mr.assemblyName} = (acc.${mr.assemblyName} or { }) // {
-          ${mr.roleName} = (acc.${mr.assemblyName}.${mr.roleName} or { }) // {
-            ${mr.scopeId} = mr.exports;
-          };
+  # An element that no scope takes: an unknown sink, or a sink without a receiver above.
+  orphanErrors =
+    decl: x:
+    if x.blocked || x.elem.value == null then
+      [ ]
+    else if !(b.elem x.elem.sink decl.allSinkNames) then
+      [
+        (h.errWith x.elem.origin "unknown sink `${x.elem.sink}` emitted from `${x.elem.from.id}`" {
+          code = "unknown-sink";
+          sink = x.elem.sink;
+          from = x.elem.from.id;
+          near = h.near x.elem.sink decl.allSinkNames;
+          want = decl.allSinkNames;
+          fix =
+            if x.elem.sink == "tree" then
+              "call `tree.instances` / `tree.select` directly instead of returning `tree = [ ... ]` (removed in Yen 2.0)"
+            else
+              "declare `sinks.${x.elem.sink}` on an ancestor kind";
+        })
+      ]
+    else if b.any (kd: kd.sinks.${x.elem.sink}.allowOrphan or false) (b.attrValues decl.kinds) then
+      [ ]
+    else
+      [
+        (h.errWith x.elem.origin
+          "orphan emission to sink `${x.elem.sink}` from `${x.elem.from.id}` (no receiver above)"
+          {
+            code = "orphan-sink";
+            sink = x.elem.sink;
+            from = x.elem.from.id;
+            fix = "declare `sinks.${x.elem.sink}` on an ancestor kind or set `allowOrphan = true`";
+          }
+        )
+      ];
+
+  exportsBy = b.foldl' (
+    acc: run:
+    acc
+    // {
+      ${run.assemblyName} = (acc.${run.assemblyName} or { }) // {
+        ${run.roleName} = (acc.${run.assemblyName}.${run.roleName} or { }) // {
+          ${run.scopeId} = run.exports;
         };
-      }
-    ) { } runs;
-
-  sinkDeclaredMap =
-    decl:
-    b.mapAttrs (kKey: kd: b.mapAttrs (_: sDecl: sDecl.declaredOn or kKey) (kd.sinks or { })) decl.kinds;
+      };
+    }
+  ) { };
 
   # ── Main Stage 5 reactive fixpoint runner ──
+  # What routing knows before any component runs.
+  staticOf =
+    decl: tree: act:
+    (sinkSet: {
+      inherit tree act sinkSet;
+      decl = decl // {
+        sinkDeclared = b.mapAttrs (
+          kKey: kd: b.mapAttrs (_: sDecl: sDecl.declaredOn or kKey) kd.sinks
+        ) decl.kinds;
+      };
+      kinds = b.mapAttrs (kindInfo decl) decl.kinds;
+      forwards = b.mapAttrs (
+        _: kd:
+        b.mapAttrs (_: forwardsOf) (h.filterAttrs (_: sDecl: sDecl ? into || sDecl ? intoParent) kd.sinks)
+      ) decl.kinds;
+      bySink = b.mapAttrs (_: asp: b.groupBy (x: x.sink) asp.sinks) decl.aspects;
+      rawSinks = h.keySet (
+        b.filter (sn: b.any (kd: kd.sinks.${sn}.raw or false) (b.attrValues decl.kinds)) decl.allSinkNames
+      );
+      reserved = b.filter (k: sinkSet ? ${k}) evalModReserved;
+      rank = b.listToAttrs (
+        b.genList (i: {
+          name = (b.elemAt tree.scopes i).id;
+          value = i;
+        }) (b.length tree.scopes)
+      );
+    })
+      (h.keySet decl.allSinkNames);
+
   route =
-    decl0: tree: act:
+    decl: tree: act:
     (
-      decl:
+      static:
       h.fix (
         st:
         (
-          aspectRuns: memberRuns:
+          cx:
           (
-            memberExports:
+            aspectRuns: roleRuns:
             (
-              peersByAsm:
+              direct:
               (
-                directEmits:
+                forwardRuns:
                 (
-                  directRouted:
-                  (
-                    activeRecvs:
-                    (
-                      fwdRuns:
-                      (
-                        fwdRouted:
-                        (
-                          routedAll:
-                          (
-                            landed: orphanErrs:
-                            (
-                              bySinkAndRecv:
-                              (memo: {
-                                inherit
-                                  memo
-                                  peersByAsm
-                                  memberExports
-                                  ;
-                                reduced = b.mapAttrs (_: b.mapAttrs (_: x: x.value)) memo;
-                                edges = map (x: {
-                                  sink = x.elem.sink;
-                                  from = x.elem.forwardFrom or x.elem.from.id;
-                                  to = x.receiver.id;
-                                  aspect = x.elem.aspect;
-                                  aspectRef = x.elem.aspectRef;
-                                  origin = x.elem.origin;
-                                  isForward = x.elem.isForward or false;
-                                }) landed;
-                                routeErrors =
-                                  orphanErrs
-                                  ++ b.concatMap (x: x.emittedErrors) aspectRuns
-                                  ++ b.concatMap (x: x.emittedErrors) memberRuns
-                                  ++ b.concatMap (x: x.emittedErrors) fwdRuns
-                                  ++ b.concatLists (
-                                    h.mapAttrsToList (_: perRecv: b.concatLists (h.mapAttrsToList (_: x: x.errors) perRecv)) memo
-                                  );
-                                rootSources = mkSources decl tree act memo tree.root { } null;
-                              })
-                                (
-                                  h.genAttrs decl.allSinkNames (
-                                    sn:
-                                    b.mapAttrs (recvId: items: reduceReceiver decl sn act.byId.${recvId} items) (
-                                      b.groupBy (x: x.receiver.id) (bySinkAndRecv.${sn} or [ ])
-                                    )
-                                  )
-                                )
-                            )
-                              (b.groupBy (x: x.elem.sink) landed)
-                          )
-                            (b.filter (x: x.receiver != null) routedAll)
-                            (
-                              b.concatMap (
-                                x:
-                                if x.receiver != null || x.blocked || x.elem.value == null then
-                                  [ ]
-                                else if !(b.elem x.elem.sink decl.allSinkNames) then
-                                  [
-                                    (h.errWith x.elem.origin "unknown sink `${x.elem.sink}` emitted from `${x.elem.from.id}`" {
-                                      code = "unknown-sink";
-                                      sink = x.elem.sink;
-                                      from = x.elem.from.id;
-                                      near = h.near x.elem.sink decl.allSinkNames;
-                                      want = decl.allSinkNames;
-                                      fix =
-                                        if x.elem.sink == "tree" then
-                                          "call `tree.instances` / `tree.select` directly instead of returning `tree = [ ... ]` (removed in Yen 2.0)"
-                                        else
-                                          "declare `sinks.${x.elem.sink}` on an ancestor kind";
-                                    })
-                                  ]
-                                else
-                                  (
-                                    anyAllowOrphan:
-                                    h.optional (!anyAllowOrphan) (
-                                      h.errWith x.elem.origin
-                                        "orphan emission to sink `${x.elem.sink}` from `${x.elem.from.id}` (no receiver above)"
-                                        {
-                                          code = "orphan-sink";
-                                          sink = x.elem.sink;
-                                          from = x.elem.from.id;
-                                          fix = "declare `sinks.${x.elem.sink}` on an ancestor kind or set `allowOrphan = true`";
-                                        }
-                                    )
-                                  )
-                                    (b.any (kd: (kd.sinks.${x.elem.sink}.allowOrphan or false)) (b.attrValues decl.kinds))
-                              ) routedAll
-                            )
-                        )
-                          (directRouted ++ fwdRouted)
+                  routed:
+                  (bySink: {
+                    at = tree.inheritDown (contextOf cx);
+                    peersByAsm = b.mapAttrs (name: asm: peersOf cx asm (cx.bindings.${name} or [ ])) decl.assemblies;
+                    memberExports = exportsBy roleRuns;
+                    memo = b.mapAttrs (
+                      sn: _:
+                      b.mapAttrs (recvId: reduceReceiver cx.decl sn act.byId.${recvId}) (
+                        b.groupBy (x: x.receiver.id) (bySink.${sn} or [ ])
                       )
-                        (map (e: routeUpward decl tree act e.from.rup e) (b.concatMap (x: x.emissions) fwdRuns))
-                    )
-                      (sinkForwardRuns decl tree act activeRecvs st.memo)
-                  )
-                    (activeReceiversFrom decl act directRouted)
+                    ) cx.sinkSet;
+                    reduced = b.mapAttrs (_: b.mapAttrs (_: x: x.value)) st.memo;
+                    edges = map (x: {
+                      inherit (x.elem)
+                        sink
+                        aspect
+                        aspectRef
+                        origin
+                        ;
+                      from = x.elem.forwardFrom or x.elem.from.id;
+                      to = x.receiver.id;
+                      isForward = x.elem.isForward or false;
+                    }) routed.right;
+                    routeErrors =
+                      b.concatMap (orphanErrors cx.decl) routed.wrong
+                      ++ b.concatMap (run: run.errors) (aspectRuns ++ roleRuns ++ forwardRuns)
+                      ++ b.concatMap (perRecv: b.concatMap (x: x.errors) (b.attrValues perRecv)) (b.attrValues st.memo);
+                    rootSources = cx.at.${tree.root.id}.sources // {
+                      settings = { };
+                    };
+                  })
+                    (b.groupBy (x: x.elem.sink) routed.right)
                 )
-                  (map (e: routeUpward decl tree act e.from.rup e) directEmits)
-              )
-                (b.concatMap (x: x.emissions) aspectRuns ++ b.concatMap (x: x.emissions) memberRuns)
-            )
-              (
-                b.mapAttrs (
-                  asmName: asm:
-                  buildPeersForAsm tree memberExports asm (
-                    b.filter (bnd: bnd.assemblyName == asmName) act.memberBindings
+                  (
+                    b.partition (x: x.receiver != null) (
+                      direct ++ map (route1 cx) (b.concatMap (run: run.emissions) forwardRuns)
+                    )
                   )
-                ) decl.assemblies
               )
-          )
-            (buildMemberExports memberRuns)
-        )
-          (b.concatMap (
-            scObj:
-            map (x: evalAspectAtScope decl tree act st.memo scObj x.aKey decl.aspects.${x.aKey}) (
-              act.activeAt.${scObj.id} or [ ]
+                (runForwards cx (activeReceivers cx direct))
             )
-          ) tree.scopes)
-          (map (evalMember decl tree act st.memo st.peersByAsm) act.memberBindings)
+              (map (route1 cx) (b.concatMap (run: run.emissions) (aspectRuns ++ roleRuns)))
+          )
+            (b.concatMap (
+              scope: map (x: runAspect cx scope x.aKey) (act.activeAt.${scope.id} or [ ])
+            ) tree.scopes)
+            (map (runRole cx) act.memberBindings)
+        )
+          (
+            static
+            // {
+              inherit (st) memo at;
+              peers = st.peersByAsm;
+              exports = st.memberExports;
+              bindings = b.groupBy (bnd: bnd.assemblyName) act.memberBindings;
+            }
+          )
       )
     )
-      (decl0 // { sinkDeclared = sinkDeclaredMap decl0; });
+      (staticOf decl tree act);
 in
 {
   inherit route;
