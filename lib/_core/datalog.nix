@@ -205,14 +205,14 @@ let
 
   # A table whose rows are all `rel v … v`: `dom` holds the values by key.
   domTable =
-    specs: rel: width: dom:
+    specs: grp: dom:
     (rows: {
       inherit rows dom;
       set = index rows;
-      unary = if width == 1 then dom else { };
+      unary = if grp.width == 1 then dom else { };
       idx = b.mapAttrs (_: indexBy rows) specs;
     })
-      (map (v: [ rel ] ++ b.genList (_: v) width) (b.attrValues dom));
+      (map (v: [ grp.rel ] ++ b.genList (_: v) grp.width) (b.attrValues dom));
 
   tablesOf = specs: b.mapAttrs (rel: rows: tableOf (specs.${rel} or { }) (index rows));
 
@@ -405,142 +405,169 @@ let
         (fill look v.rule.head)
     ) (lookupsOf v m);
 
-  # New rows of one relation. The proofs are lazy: only a certificate reads them.
-  deriveGroup =
+  runsOf =
     cx: grp:
+    map (v: {
+      inherit v;
+      m = matchesOf cx v;
+    }) grp.variants;
+
+  # A relation with the rules of its leader reuses the matches, with its own atoms in the proofs.
+  runsLike =
+    leader: rules:
+    h.zipWith (run: rule: {
+      inherit (run) m;
+      v = run.v // {
+        inherit rule;
+        inherit (rule) pos neg;
+      };
+    }) leader.runs rules;
+
+  # The rows that the runs add to `old`, by key.
+  freshOf =
+    grp: old: runs:
     (
-      runs:
-      (fresh: {
-        inherit (grp) rel width;
-        inherit fresh;
-        count = b.length (b.attrNames fresh);
-        prov = b.attrValues (
-          b.intersectAttrs fresh (b.listToAttrs (b.concatMap (r: proofsBy grp.width r.v r.m) runs))
-        );
-      })
-        (
-          b.removeAttrs (b.foldl' (acc: r: acc // derivedBy grp.width r.v r.m) { } runs) (
-            if cx.full ? ${grp.rel} then
-              b.attrNames
-                cx.full.${grp.rel}.${
-                  if grp.width == 0 then
-                    "set"
-                  else if grp.width == 1 then
-                    "unary"
-                  else
-                    "dom"
-                }
+      derived:
+      if old == null then
+        derived
+      else
+        b.removeAttrs derived (
+          b.attrNames (
+            if grp.width == 0 then
+              old.set
+            else if grp.width == 1 then
+              old.unary
             else
-              [ ]
+              old.dom
           )
         )
     )
       (
-        map (v: {
-          inherit v;
-          m = matchesOf cx v;
-        }) grp.variants
+        if b.length runs == 1 then
+          derivedBy grp.width (b.head runs).v (b.head runs).m
+        else
+          b.foldl' (acc: run: acc // derivedBy grp.width run.v run.m) { } runs
       );
 
-  roundOf =
-    cx: groups:
-    (derived: {
-      inherit derived;
-      count = b.foldl' (n: x: n + x.count) 0 derived;
-    })
-      (map (deriveGroup cx) groups);
+  contentTable =
+    specs: grp: rows:
+    if grp.width == 0 then tableOf specs rows else domTable specs grp rows;
 
-  freshTable =
-    specs: x:
-    if x.width == 0 then
-      tableOf (specs.${x.rel} or { }) x.fresh
-    else
-      domTable (specs.${x.rel} or { }) x.rel x.width x.fresh;
-
+  # The table of a relation after a round, with the new rows, their count, and their lazy proofs.
   grownTable =
-    specs: db: x:
-    if !(db ? ${x.rel}) then
-      freshTable specs x
-    else if db.${x.rel} ? dom then
-      domTable (specs.${x.rel} or { }) x.rel x.width (db.${x.rel}.dom // x.fresh)
+    specs: grp: old: runs: fresh:
+    (
+      if old == null then
+        contentTable specs grp fresh
+      else if old ? dom then
+        domTable specs grp (old.dom // fresh)
+      else
+        tableOf specs (old.set // (contentTable { } grp fresh).set)
+    )
+    // {
+      inherit (grp) rel;
+      inherit runs fresh;
+      count = b.length (b.attrNames fresh);
+      prov = b.attrValues (
+        b.intersectAttrs fresh (b.listToAttrs (b.concatMap (run: proofsBy grp.width run.v run.m) runs))
+      );
+    };
+
+  # `now` is the database of this round: a leader can be in the same wave.
+  waveTable =
+    cx: specs: now: grp:
+    if grp ? leader then
+      (
+        leader: runs:
+        grownTable (specs.${grp.rel} or { }) (grp // { inherit (leader) width; }) null runs (
+          if leader.width == 0 then freshOf { width = 0; } null runs else leader.fresh
+        )
+        // {
+          inherit (leader) width;
+        }
+      )
+        now.${grp.leader}
+        (runsLike now.${grp.leader} grp.rules)
     else
-      tableOf (specs.${x.rel} or { }) (db.${x.rel}.set // (freshTable specs x).set);
+      (
+        old:
+        (
+          runs:
+          grownTable (specs.${grp.rel} or { }) grp old runs (freshOf grp old runs) // { inherit (grp) width; }
+        )
+          (runsOf cx grp)
+      )
+        (cx.full.${grp.rel} or null);
 
   tablesBy =
-    f: derived:
+    f: groups:
     b.listToAttrs (
-      map (x: {
-        name = x.rel;
-        value = f x;
-      }) derived
+      map (grp: {
+        name = grp.rel;
+        value = f grp;
+      }) groups
     );
 
   # Proofs of one round in key order: relations sort like the keys of their atoms.
   stagedProofs =
-    stage: derived:
+    stage: tables:
     map (p: p // { inherit stage; }) (
       b.concatLists (
         b.attrValues (
           b.listToAttrs (
-            map (x: {
-              name = k x.rel;
-              value = x.prov;
-            }) derived
+            map (tab: {
+              name = k tab.rel;
+              value = tab.prov;
+            }) tables
           )
         )
       )
     );
 
-  advance =
-    specs: st: round:
-    st
-    // {
-      db = st.db // tablesBy (grownTable specs st.db) round.derived;
-      delta = tablesBy (freshTable specs) round.derived;
-      derived = st.derived + round.count;
-      stage = st.stage + 1;
-      prov = st.prov ++ stagedProofs st.stage round.derived;
-    };
+  # One round: the tables of `groups` over `st.db`. `next` continues when the round added rows.
+  roundOf =
+    ext: budget: specs: groups: st: idle: next:
+    (
+      tables:
+      (
+        count:
+        if st.derived + count > budget then
+          st // { budgetHit = true; }
+        else if count == 0 then
+          idle (st // { db = st.db // tables; })
+        else
+          next (
+            st
+            // {
+              db = st.db // tables;
+              derived = st.derived + count;
+              stage = st.stage + 1;
+              prov = st.prov ++ stagedProofs st.stage (b.attrValues tables);
+            }
+          ) tables
+      )
+        (b.foldl' (n: tab: n + tab.count) 0 (b.attrValues tables))
+    )
+      (
+        h.fix (
+          tables:
+          tablesBy (waveTable {
+            inherit ext;
+            inherit (st) delta;
+            full = st.db;
+          } specs (st.db // tables)) groups
+        )
+      );
 
   # Semi-naive rounds: each delta plan reads one recursive atom from the rows of the last round.
   recurse =
-    ext: budget: specs: groups: st:
-    (
-      round:
-      if st.derived + round.count > budget then
-        st // { budgetHit = true; }
-      else if round.count == 0 then
-        st // { stage = st.stage + 1; }
-      else
-        recurse ext budget specs groups (advance specs st round)
-    )
-      (
-        roundOf {
-          inherit ext;
-          inherit (st) delta;
-          full = st.db;
-        } groups
-      );
-
-  runStratified =
-    ext: budget: specs: stratum: st:
-    (
-      round:
-      if st.derived + round.count > budget then
-        st // { budgetHit = true; }
-      else if round.count == 0 then
-        st
-      else if stratum.recursive then
-        recurse ext budget specs stratum.delta (advance specs st round)
-      else
-        advance specs st round
-    )
-      (
-        roundOf {
-          inherit ext;
-          full = st.db;
-        } stratum.naive
-      );
+    ext: budget: specs: groups: st: tables:
+    roundOf ext budget specs groups (
+      st
+      // {
+        delta = b.mapAttrs (rel: tab: contentTable (specs.${rel} or { }) tab tab.fresh) tables;
+      }
+    ) (last: last // { stage = last.stage + 1; }) (recurse ext budget specs groups);
 
   # ── Single-pass VRS 3-valued WFS solver (used ONLY on unstratified SCCs with negation cycles!) ──
   atomsOf =
@@ -658,16 +685,13 @@ let
     ext: planned: db:
     (
       round:
-      if round.count == 0 then
-        db
-      else
-        closureOf ext planned (db // tablesBy (grownTable planned.specs db) round.derived)
+      if b.all (tab: tab.count == 0) (b.attrValues round) then db else closureOf ext planned (db // round)
     )
       (
-        roundOf {
+        tablesBy (waveTable {
           inherit ext;
           full = db;
-        } planned.groups
+        } planned.specs db) planned.groups
       );
 
   # Ground instances of `rules` over the closure of their negation-free plans from `db`.
@@ -757,10 +781,14 @@ let
       st: stratum:
       if st.budgetHit then
         st
+      else if stratum ? groups then
+        roundOf ext budget planned.specs stratum.groups st (idle: idle) (next: _: next)
       else if stratum.hasNegCycle then
         runUnstratified ext planned.specs stratum st
       else
-        runStratified ext budget planned.specs stratum st
+        roundOf ext budget planned.specs stratum.naive st (idle: idle) (
+          recurse ext budget planned.specs stratum.delta
+        )
     );
 
   # Atoms of every relation in key order: relations sort like the keys of their atoms.

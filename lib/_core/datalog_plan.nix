@@ -531,36 +531,135 @@ let
       }) variantsOf
     );
 
+  # ── Shared definitions ──
+  # Two relations whose rules differ only in relation names hold the same rows when those names
+  # stand for equal relations too. Only the first one, the leader, is planned and run.
+  # Null: the relation has facts, or a rule with an aggregate or an external predicate.
+  signatureOf =
+    cx: leaderOf: rel: rules:
+    (atoms: if cx.known ? ${rel} || b.elem null (b.concatLists atoms) then null else k atoms) (
+      b.concatMap (
+        r:
+        if r.aggs != [ ] then
+          [ [ null ] ]
+        else
+          [
+            (b.tail r.head)
+            (map (sharedAtom cx leaderOf) r.pos)
+            (map (sharedAtom cx leaderOf) r.neg)
+          ]
+      ) rules
+    );
+  sharedAtom =
+    cx: leaderOf: a:
+    if cx.isExt a then
+      null
+    else
+      [
+        (leaderOf.${b.head a} or (b.head a))
+        (b.tail a)
+      ];
+
+  planGroup =
+    cx: rel: rules:
+    (variants: {
+      inherit rel variants;
+      width = widthOf cx rel variants;
+      errors = b.concatMap (v: v.errors) variants;
+    })
+      (map (planVariant cx null) rules);
+
+  # `acc`: { groups; leaders; leaderOf; }, the leader group per signature and the leader per relation.
+  shareStep =
+    cx: rulesOf: acc: rel:
+    if !(rulesOf ? ${rel}) then
+      acc
+    else
+      (
+        sig:
+        if sig != null && acc.leaders ? ${sig} && acc.leaders.${sig}.errors == [ ] then
+          {
+            inherit (acc) leaders;
+            leaderOf = acc.leaderOf // {
+              ${rel} = acc.leaders.${sig}.rel;
+            };
+            groups = acc.groups ++ [
+              {
+                inherit rel;
+                leader = acc.leaders.${sig}.rel;
+                rules = rulesOf.${rel};
+                variants = [ ];
+                errors = [ ];
+              }
+            ];
+          }
+        else
+          (group: {
+            inherit (acc) leaderOf;
+            leaders = if sig == null then acc.leaders else acc.leaders // { ${sig} = group; };
+            groups = acc.groups ++ [ group ];
+          })
+            (planGroup cx rel rulesOf.${rel})
+      )
+        (signatureOf cx acc.leaderOf rel rulesOf.${rel});
+
   readsRec = cx: b.any (a: cx.scc ? ${b.head a});
 
-  planStratum =
-    cx: s: rules:
+  # A recursive component: semi-naive rounds, or the well-founded fallback on a negation cycle.
+  planRecursive =
+    cx: rels: rules:
     (
       naive: hasNegCycle:
       (naiveOf: delta: {
         inherit rules hasNegCycle;
         inherit (cx) scc;
-        recursive = s ? scc;
         naive = groupsOf cx naiveOf naiveOf;
         delta = groupsOf cx naiveOf (byRel delta);
         variants = naive ++ delta;
         errors =
           h.optional (b.any (r: b.any (ag: readsRec cx (ag.pos ++ ag.neg)) r.aggs) rules) (
             h.errWith "datalog"
-              "cyclic dependency through aggregate in stratum `${b.concatStringsSep "," s.rels}`"
+              "cyclic dependency through aggregate in stratum `${b.concatStringsSep "," rels}`"
               {
                 code = "agg-cycle";
-                inherit (s) rels;
+                inherit rels;
                 fix = "break recursion across `count`/`sum`/`min`/`max` aggregates";
               }
           )
           ++ b.concatMap (v: v.errors) naive;
       })
         (byRel naive)
-        (if s ? scc && !hasNegCycle then b.concatMap (deltaVariants cx) naive else [ ])
+        (if hasNegCycle then [ ] else b.concatMap (deltaVariants cx) naive)
     )
       (map (planVariant cx null) rules)
-      (s ? scc && b.any (r: readsRec cx r.neg) rules);
+      (b.any (r: readsRec cx r.neg) rules);
+
+  planStep =
+    cx: rulesOf: rules: acc: s:
+    if s ? scc then
+      acc
+      // {
+        strata = acc.strata ++ [
+          (planRecursive (cx // { inherit (s) scc; }) s.rels (b.filter (r: s.scc ? ${b.head r.head}) rules))
+        ];
+      }
+    else
+      (wave: {
+        inherit (wave) leaders leaderOf;
+        strata =
+          acc.strata
+          ++ h.optional (wave.groups != [ ]) {
+            inherit (wave) groups;
+            variants = b.concatMap (x: x.variants) wave.groups;
+            errors = b.concatMap (x: x.errors) wave.groups;
+          };
+      })
+        (
+          b.foldl' (shareStep cx rulesOf) {
+            inherit (acc) leaders leaderOf;
+            groups = [ ];
+          } s.rels
+        );
 
   specsOf =
     variants:
@@ -599,26 +698,21 @@ let
   planProgram =
     ext: counts: rules:
     (
-      rulesOf: cx:
-      (strata: {
-        inherit strata;
-        specs = specsOf (b.concatMap (s: s.variants) strata);
-        errors = b.concatMap (s: s.errors) strata;
+      rulesOf:
+      (planned: {
+        inherit (planned) strata;
+        specs = specsOf (b.concatMap (s: s.variants) planned.strata);
+        errors = b.concatMap (s: s.errors) planned.strata;
       })
         (
-          b.concatMap (
-            s:
-            (rs: if rs == [ ] then [ ] else [ (planStratum (cx // { scc = s.scc or { }; }) s rs) ]) (
-              if b.length s.rels > 1 && s ? scc then
-                b.filter (r: s.scc ? ${b.head r.head}) rules
-              else
-                b.concatMap (rel: rulesOf.${rel} or [ ]) s.rels
-            )
-          ) (wavesOf (readsOf ext rulesOf))
+          b.foldl' (planStep (context ext counts counts) rulesOf rules) {
+            strata = [ ];
+            leaders = { };
+            leaderOf = { };
+          } (wavesOf (readsOf ext rulesOf))
         )
     )
-      (b.groupBy (r: b.head r.head) rules)
-      (context ext counts counts);
+      (b.groupBy (r: b.head r.head) rules);
 
   # Rules without their negations, as join steps for a closure over `known`.
   planPositive =
