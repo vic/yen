@@ -65,7 +65,9 @@ let
     else
       (env: {
         atom = map (t: if isVar t && env.terms ? ${t.var} then env.terms.${t.var} else own i t) (d.atom l);
-        extra = map (map (own i)) (b.filter (j: resolve == null || !isInstJoin j) (l.join or [ ]));
+        extra = map (j: map (own i) (d.atom j)) (
+          b.filter (j: resolve == null || !isInstJoin j) (l.join or [ ])
+        );
         inherit (env) errors;
       })
         (
@@ -118,6 +120,7 @@ let
       agg = a // {
         pos = map (x: x.atom) pos ++ b.concatMap (x: x.extra) (pos ++ neg);
         neg = map (x: x.atom) neg;
+        expr = if a.expr or null == null then null else d.term a.expr;
       };
       errors = b.concatMap (x: x.errors) (pos ++ neg);
     })

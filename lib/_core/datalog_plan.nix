@@ -1,446 +1,506 @@
-# Tupu-inspired Datalog compiler & query planner:
-# - Kosaraju SCC stratification (separates stratified fast strata from unstratified negation cycles)
-# - Static rule safety check (unbound head / neg / filter variables -> `unsafe-rule`)
-# - Aggregate cycle check (`agg-cycle`)
-# - Bound-first join ordering with early filter/negation pushdown and composite index column specs
-# - Semi-naive delta rule variant generation (`RANGE_DELTA` / `RANGE_FULL` / `RANGE_PREV`)
+# Datalog compiler: strata, safety checks, and one plan per rule.
+# - Kosaraju SCCs give the strata; consecutive independent strata merge into one wave
+# - `single`: a rule with one variable is set algebra on the values of that variable
+# - `body`: any other rule is a list of join steps, bound columns first, filters as early as possible
+# - `specs`: the column indexes that the plans read, per relation
 self:
 let
   b = builtins;
   h = self._core.helpers;
   g = self._core.graphs;
+  k = b.toJSON;
 
-  isVar = x: b.isAttrs x && x ? var;
+  isVar = t: t ? var;
+  varsOf = atom: map (t: t.var) (b.filter isVar atom);
+  bodyOf = r: r.pos ++ r.neg ++ b.concatMap (ag: ag.pos ++ ag.neg) r.aggs;
 
-  varsInAtom = a: h.uniq (map (t: t.var) (b.filter isVar (b.tail a)));
+  # Argument columns of an atom: `[ 1 … n ]`; column 0 is the relation.
+  columns = n: b.genList (i: i + 1) n;
+  columnTable = b.genList columns 8;
+  columnsOf =
+    atom:
+    if b.length atom <= b.length columnTable then
+      b.elemAt columnTable (b.length atom - 1)
+    else
+      columns (b.length atom - 1);
 
-  # External predicate names (comparisons + built-in string/collection matchers)
-
-  isExtName = ext: rel: ext ? ${rel};
-
-  # Dependency graph: headRel depends on bodyRel (with negative/agg markers)
-  ruleDeps =
-    ext: r:
-    (
-      hrel:
-      map (a: {
-        from = hrel;
-        to = b.head a;
-        neg = false;
-        agg = false;
-      }) (b.filter (a: !(isExtName ext (b.head a))) (r.pos or [ ]))
-      ++ map (a: {
-        from = hrel;
-        to = b.head a;
-        neg = true;
-        agg = false;
-      }) (b.filter (a: !(isExtName ext (b.head a))) (r.neg or [ ]))
-      ++ b.concatMap (
-        ag:
-        map (a: {
-          from = hrel;
-          to = b.head a;
-          neg = false;
-          agg = true;
-        }) (b.filter (a: !(isExtName ext (b.head a))) ((ag.pos or [ ]) ++ (ag.neg or [ ])))
-      ) (r.aggs or [ ])
-    )
-      (b.head r.head);
-
-  allRelsIn =
-    ext: rules:
-    h.uniq (
-      b.concatMap (
-        r:
-        [ (b.head r.head) ]
-        ++ map b.head (b.filter (a: !(isExtName ext (b.head a))) ((r.pos or [ ]) ++ (r.neg or [ ])))
-        ++ b.concatMap (
-          ag: map b.head (b.filter (a: !(isExtName ext (b.head a))) ((ag.pos or [ ]) ++ (ag.neg or [ ])))
-        ) (r.aggs or [ ])
-      ) rules
+  # ── Strata ──
+  # relation -> { atoms; deps; isPlain; }: the relations its rules read, in rule order and as a set.
+  # `isPlain`: no rule has an aggregate or an external predicate.
+  readsOf =
+    ext:
+    b.mapAttrs (
+      _: rules:
+      (atoms: {
+        inherit atoms;
+        deps = b.listToAttrs atoms;
+        isPlain =
+          b.length atoms == b.length (b.concatMap (r: r.pos ++ r.neg) rules)
+          && b.all (r: r.aggs == [ ]) rules;
+      })
+        (
+          b.concatMap (
+            a:
+            if ext ? ${b.head a} then
+              [ ]
+            else
+              [
+                {
+                  name = b.head a;
+                  value = null;
+                }
+              ]
+          ) (b.concatMap bodyOf rules)
+        )
     );
 
-  depEdgesFor = ext: rules: b.concatMap (ruleDeps ext) rules;
-
-  buildDepGraph =
-    rels: deps:
-    h.genAttrs rels (_: [ ])
-    // b.mapAttrs (_: ds: h.uniq (map (d: d.to) ds)) (b.groupBy (d: d.from) deps);
-
-  compIndexOf =
-    comps:
-    b.listToAttrs (
-      b.concatLists (
-        b.genList (
-          i:
-          map (rel: {
-            name = rel;
-            value = i;
-          }) (b.elemAt comps i)
-        ) (b.length comps)
-      )
-    );
-
-  classifyComp =
-    intraByComp: i: members:
-    (inComp: {
-      id = i;
-      rels = members;
-      recursive = b.length members > 1 || b.any (d: d.from == d.to) inComp;
-      hasNegCycle = b.any (d: d.neg) inComp;
-      hasAggCycle = b.any (d: d.agg) inComp;
-    })
-      (intraByComp.${toString i} or [ ]);
-
-  # Merge consecutive independent non-recursive strata into wave batches to minimize DB copies!
-  waveMergeStep =
-    depSetOf: acc: s:
-    if
-      !s.recursive
-      && !s.hasNegCycle
-      && !s.hasAggCycle
-      && acc.cur != null
-      && !(b.any (cid: (depSetOf.${toString s.id} or { }) ? ${cid}) acc.curIds)
-    then
-      {
-        inherit (acc) done;
-        cur = acc.cur // {
-          rels = acc.cur.rels ++ s.rels;
-          compIds = acc.cur.compIds ++ [ s.id ];
+  # Depth first over the sorted relations. A relation joins the current wave unless it reads a member
+  # of it. Meeting a relation that is still `open` is a cycle.
+  visit =
+    reads: st: dep:
+    if st.seen ? ${dep.name} then
+      st
+    else if !(reads ? ${dep.name}) then
+      st
+      // {
+        seen = st.seen // {
+          ${dep.name} = null;
         };
-        curIds = acc.curIds ++ [ (toString s.id) ];
+        wave = st.wave ++ [ dep.name ];
+        members = st.members // {
+          ${dep.name} = null;
+        };
       }
     else
       (
-        flushed:
-        if !s.recursive && !s.hasNegCycle && !s.hasAggCycle then
-          {
-            done = flushed;
-            cur = s // {
-              compIds = [ s.id ];
+        open: deps:
+        (
+          inner:
+          (joins: {
+            cyclic = inner.cyclic || b.intersectAttrs deps open != { };
+            seen = inner.seen // {
+              ${dep.name} = null;
             };
-            curIds = [ (toString s.id) ];
-          }
-        else
-          {
-            done = flushed ++ [
-              (s // { compIds = [ s.id ]; })
-            ];
-            cur = null;
-            curIds = [ ];
-          }
-      )
-        (acc.done ++ (if acc.cur == null then [ ] else [ acc.cur ]));
-
-  mergeWaveStrata =
-    compOf: deps: rawStrata:
-    (
-      depSetOf:
-      (res: res.done ++ (if res.cur == null then [ ] else [ res.cur ])) (
-        b.foldl' (waveMergeStep depSetOf) {
-          done = [ ];
-          cur = null;
-          curIds = [ ];
-        } rawStrata
-      )
-    )
-      (
-        b.mapAttrs (_: ds: h.keySet (map (d: toString (compOf.${d.to} or (-1))) ds)) (
-          b.groupBy (d: toString (compOf.${d.from} or (-1))) deps
+            inherit (st) open;
+            waves = if joins then inner.waves else inner.waves ++ [ { rels = inner.wave; } ];
+            wave = if joins then inner.wave ++ [ dep.name ] else [ dep.name ];
+            members = (if joins then inner.members else { }) // {
+              ${dep.name} = null;
+            };
+          })
+            (b.intersectAttrs deps inner.members == { })
         )
-      );
-
-  stratifyWith =
-    deps: comps:
-    (
-      compOf:
-      (
-        intraByComp:
-        (rawStrata: {
-          inherit compOf;
-          strata = mergeWaveStrata compOf deps rawStrata;
-        })
-          (b.genList (i: classifyComp intraByComp i (b.elemAt comps i)) (b.length comps))
-      )
-        (
-          b.groupBy (d: toString (compOf.${d.from} or (-1))) (
-            b.filter (d: (compOf.${d.from} or (-1)) == (compOf.${d.to} or (-1))) deps
-          )
-        )
-    )
-      (compIndexOf comps);
-
-  stratify =
-    ext: rules:
-    (rels: deps: stratifyWith deps (g.sccs (buildDepGraph rels deps))) (allRelsIn ext rules) (
-      depEdgesFor ext rules
-    );
-
-  # ── Bound-first join planner (adapted from tupu/src/plan.c) ──
-  argSlot =
-    bound: seen: x:
-    if !isVar x then
-      {
-        kind = "const";
-        val = x;
-      }
-    else if bound ? ${x.var} then
-      {
-        kind = "bound";
-        inherit (x) var;
-      }
-    else if seen ? ${x.var} then
-      {
-        kind = "eq";
-        inherit (x) var;
-      }
-    else
-      {
-        kind = "free";
-        inherit (x) var;
-      };
-
-  buildSlotsStep =
-    bound: acc: x:
-    (slot: {
-      slots = acc.slots ++ [ slot ];
-      seen = if slot.kind == "free" then acc.seen // { ${slot.var} = true; } else acc.seen;
-      cols = acc.cols ++ (if slot.kind == "const" || slot.kind == "bound" then [ acc.idx ] else [ ]);
-      idx = acc.idx + 1;
-    })
-      (argSlot bound acc.seen x);
-
-  compileAtomStep =
-    stepKind: compOf: compId: deltaPos: posIdx: bound: a:
-    (built: {
-      kind = stepKind;
-      rel = b.head a;
-      arity = b.length a - 1;
-      atom = a;
-      inherit (built) slots cols;
-      exact = stepKind == "neg" && b.length built.cols == b.length a - 1;
-      range =
-        if stepKind != "atom" || deltaPos < 0 then
-          "full"
-        else if posIdx == deltaPos then
-          "delta"
-        else if (compOf.${b.head a} or (-1)) == compId then
-          (if posIdx < deltaPos then "full" else "prev")
-        else
-          "full";
-    })
-      (
-        b.foldl' (buildSlotsStep bound) {
-          slots = [ ];
-          seen = { };
-          cols = [ ];
-          idx = 0;
-        } (b.tail a)
-      );
-
-  bindAtomVars =
-    bound: step:
-    b.foldl' (acc: s: if s.kind == "free" then acc // { ${s.var} = true; } else acc) bound step.slots;
-
-  allBound = bound: a: b.all (v: bound ? ${v}) (varsInAtom a);
-
-  canBindEq =
-    bound: a:
-    b.head a == "eq"
-    && b.length a == 3
-    && (
-      (
-        isVar (b.elemAt a 1)
-        && !(bound ? ${(b.elemAt a 1).var})
-        && (!(isVar (b.elemAt a 2)) || bound ? ${(b.elemAt a 2).var})
-      )
-      || (
-        isVar (b.elemAt a 2)
-        && !(bound ? ${(b.elemAt a 2).var})
-        && (!(isVar (b.elemAt a 1)) || bound ? ${(b.elemAt a 1).var})
-      )
-    );
-
-  mkBindEqStep =
-    bound: a:
-    if isVar (b.elemAt a 1) && !(bound ? ${(b.elemAt a 1).var}) then
-      {
-        kind = "bind";
-        inherit ((b.elemAt a 1)) var;
-        src = b.elemAt a 2;
-      }
-    else
-      {
-        kind = "bind";
-        inherit ((b.elemAt a 2)) var;
-        src = b.elemAt a 1;
-      };
-
-  # Push all ready filters (ext pos/neg), eq-bindings, and ready negations immediately!
-  pushReady =
-    ext: compOf: compId: st:
-    pushReadyStep ext compOf compId st (b.filter (x: canBindEq st.bound x.atom) st.extPos)
-      (b.filter (x: !(canBindEq st.bound x.atom) && allBound st.bound x.atom) st.extPos)
-      (b.filter (x: allBound st.bound x.atom) st.extNeg)
-      (b.filter (x: allBound st.bound x.atom) st.neg);
-
-  pushReadyStep =
-    ext: compOf: compId: st: readyBinds: readyExtPos: readyExtNeg: readyNeg:
-    if readyBinds != [ ] then
-      (
-        firstBind:
-        (
-          step:
-          pushReady ext compOf compId (
-            st
-            // {
-              steps = st.steps ++ [ step ];
-              bound = st.bound // {
-                ${step.var} = true;
-              };
-              extPos = b.filter (x: x.i != firstBind.i) st.extPos;
-            }
-          )
-        )
-          (mkBindEqStep st.bound firstBind.atom)
-      )
-        (b.head readyBinds)
-    else if readyExtPos != [ ] then
-      pushReady ext compOf compId (
-        st
-        // {
-          steps =
-            st.steps
-            ++ map (x: {
-              kind = "extPos";
-              inherit (x) atom;
-            }) readyExtPos;
-          extPos = b.filter (x: !b.any (y: y.i == x.i) readyExtPos) st.extPos;
-        }
-      )
-    else if readyExtNeg != [ ] then
-      pushReady ext compOf compId (
-        st
-        // {
-          steps =
-            st.steps
-            ++ map (x: {
-              kind = "extNeg";
-              inherit (x) atom;
-            }) readyExtNeg;
-          extNeg = b.filter (x: !b.any (y: y.i == x.i) readyExtNeg) st.extNeg;
-        }
-      )
-    else if readyNeg != [ ] then
-      pushReady ext compOf compId (
-        st
-        // {
-          steps = st.steps ++ map (x: compileAtomStep "neg" compOf compId (-1) (-1) st.bound x.atom) readyNeg;
-          neg = b.filter (x: !b.any (y: y.i == x.i) readyNeg) st.neg;
-        }
-      )
-    else
-      st;
-
-  scorePos =
-    compOf: compId: counts: bound: item:
-    (
-      boundCnt: nonRec: cnt:
-      boundCnt * 1000000 + (if nonRec then 100000 else 0) - (if cnt > 90000 then 90000 else cnt)
-    )
-      (b.length (b.filter (t: !isVar t || bound ? ${t.var}) (b.tail item.atom)))
-      ((compOf.${b.head item.atom} or (-1)) != compId)
-      (counts.${b.head item.atom} or 100);
-
-  pickBestPos =
-    compOf: compId: counts: deltaPos: bound: posList:
-    if deltaPos >= 0 && b.any (x: x.posIdx == deltaPos) posList then
-      h.first (x: x.posIdx == deltaPos) posList
-    else
-      b.foldl' (
-        best: cand:
-        if
-          best == null || scorePos compOf compId counts bound cand > scorePos compOf compId counts bound best
-        then
-          cand
-        else
-          best
-      ) null posList;
-
-  planLoop =
-    ext: compOf: compId: counts: deltaPos: st0:
-    (
-      st:
-      if st.pos == [ ] then
-        st
-      else
-        (
-          picked:
           (
-            step:
-            planLoop ext compOf compId counts (-1) (
+            if b.removeAttrs deps (b.attrNames st.seen) == { } then
               st
+            else
+              b.foldl' (visit reads) (
+                st
+                // {
+                  inherit open;
+                  seen = st.seen // {
+                    ${dep.name} = null;
+                  };
+                }
+              ) reads.${dep.name}.atoms
+          )
+      )
+        (
+          st.open
+          // {
+            ${dep.name} = null;
+          }
+        )
+        reads.${dep.name}.deps;
+
+  # With recursion the components come from Kosaraju; a recursive one is a stratum of its own.
+  componentStep =
+    reads: acc: rels:
+    if b.length rels > 1 || b.elem (b.head rels) (reads.${b.head rels} or [ ]) then
+      {
+        waves = acc.waves ++ [
+          { rels = acc.wave; }
+          {
+            inherit rels;
+            scc = h.keySet rels;
+          }
+        ];
+        wave = [ ];
+        members = { };
+      }
+    else if b.any (rel: acc.members ? ${rel}) (reads.${b.head rels} or [ ]) then
+      {
+        waves = acc.waves ++ [ { rels = acc.wave; } ];
+        wave = rels;
+        members.${b.head rels} = true;
+      }
+    else
+      {
+        inherit (acc) waves;
+        wave = acc.wave ++ rels;
+        members = acc.members // {
+          ${b.head rels} = true;
+        };
+      };
+
+  noWaves = {
+    waves = [ ];
+    wave = [ ];
+    members = { };
+  };
+  wavesOf =
+    reads:
+    (acc: acc.waves ++ [ { rels = acc.wave; } ]) (
+      (
+        acc:
+        if acc.cyclic then
+          (names: b.foldl' (componentStep names) noWaves (g.sccs names)) (
+            b.mapAttrs (_: read: map (dep: dep.name) read.atoms) reads
+          )
+        else
+          acc
+      )
+        (
+          b.foldl' (visit reads)
+            (
+              noWaves
               // {
-                steps = st.steps ++ [ step ];
-                bound = bindAtomVars st.bound step;
-                pos = b.filter (x: x.i != picked.i) st.pos;
+                seen = { };
+                open = { };
+                cyclic = false;
               }
             )
-          )
-            (compileAtomStep "atom" compOf compId deltaPos picked.posIdx st.bound picked.atom)
+            (
+              map (name: { inherit name; }) (
+                b.attrNames (b.foldl' (acc: read: acc // read.deps) reads (b.attrValues reads))
+              )
+            )
         )
-          (pickBestPos compOf compId counts deltaPos st.bound st.pos)
-    )
-      (pushReady ext compOf compId st0);
+    );
 
-  planAggs =
-    ext: compOf: compId: counts: st: aggs:
-    b.foldl' (
-      acc: ag:
-      (
-        subPlan:
-        acc
-        // {
-          steps = acc.steps ++ [
-            {
-              kind = "agg";
-              inherit (ag) op;
-              outVar = ag.out.var;
-              targetBound = acc.bound ? ${ag.out.var};
-              expr = ag.expr or null;
-              sub = subPlan;
-            }
-          ];
-          bound = acc.bound // {
-            ${ag.out.var} = true;
-          };
-          errors = acc.errors ++ subPlan.errors;
+  # ── One-variable rules ──
+  # Columns of an atom over the one variable `v`: `key` columns hold constants, `of` columns hold `v`.
+  # `width` counts the columns when all of them hold `v`. Null: the atom has another shape.
+  patternOf =
+    v: atom:
+    if b.length atom == 2 then
+      if (b.elemAt atom 1).var or null == v then
+        {
+          rel = b.head atom;
+          width = 1;
         }
+      else
+        null
+    else
+      (
+        cols:
+        if cols.right == [ ] || b.any (c: (b.elemAt atom c).var != v) cols.right then
+          null
+        else
+          indexed atom cols.wrong {
+            of = cols.right;
+          }
+          // {
+            width = if cols.wrong == [ ] then b.length atom - 1 else 0;
+          }
       )
-        (planBody ext compOf compId counts (-1) acc.bound (ag.pos or [ ]) (ag.neg or [ ]) [ ])
-    ) st aggs;
+        (b.partition (c: b.elemAt atom c ? var) (columnsOf atom));
 
+  # How a plan reads an index: `name` and `value` declare it, `key` picks the group of the constants.
   indexed =
-    xs:
-    b.genList (i: {
-      inherit i;
-      atom = b.elemAt xs i;
-    }) (b.length xs);
-
-  splitPos =
-    ext: posList:
-    (posNonExt: {
-      pos = b.genList (k: (b.elemAt posNonExt k) // { posIdx = k; }) (b.length posNonExt);
-      extPos = b.filter (x: isExtName ext (b.head x.atom)) (indexed posList);
+    atom: constCols: extra:
+    (value: {
+      rel = b.head atom;
+      key = k (map (b.elemAt atom) constCols);
+      name = k value;
+      inherit value;
     })
-      (b.filter (x: !(isExtName ext (b.head x.atom))) (indexed posList));
+      (
+        extra
+        // {
+          size = b.length atom;
+          key = constCols;
+        }
+      );
 
-  splitNeg = ext: negList: {
-    neg = b.filter (x: !(isExtName ext (b.head x.atom))) (indexed negList);
-    extNeg = b.filter (x: isExtName ext (b.head x.atom)) (indexed negList);
+  testOf = want: atom: {
+    inherit want;
+    rel = b.head atom;
+    args = b.tail atom;
   };
 
-  unsafeBodyErrs =
+  singleOf =
+    v: pos: neg:
+    (
+      reads: bans:
+      if
+        reads == [ ]
+        || b.elem null reads
+        || b.elem null bans
+        || b.any (atom: b.head atom == "eq" || b.any (x: x != v) (varsOf atom)) (pos.right ++ neg.right)
+      then
+        null
+      else
+        {
+          inherit reads bans;
+          tests = map (testOf true) pos.right ++ map (testOf false) neg.right;
+        }
+    )
+      (map (patternOf v) pos.wrong)
+      (map (patternOf v) neg.wrong);
+
+  # The one variable of a rule head, and the head width when the head is `rel v … v`.
+  headOf =
+    atom:
+    if b.length atom == 2 && b.elemAt atom 1 ? var then
+      {
+        inherit (b.elemAt atom 1) var;
+        width = 1;
+      }
+    else
+      (
+        vars:
+        if vars == [ ] || b.any (x: x != b.head vars) vars then
+          {
+            var = null;
+            width = 0;
+          }
+        else
+          {
+            var = b.head vars;
+            width = if b.length vars == b.length atom - 1 then b.length vars else 0;
+          }
+      )
+        (varsOf atom);
+
+  # ── Join steps ──
+  # `bound` maps a variable to `{ at; col; }`: column `col` of the row stored under `at`.
+  itemsOf =
+    cx: atoms:
+    b.genList (i: {
+      inherit i;
+      atom = b.elemAt atoms i;
+      vars = varsOf (b.elemAt atoms i);
+      weight = weightOf cx (b.elemAt atoms i) (cx.counts.${b.head (b.elemAt atoms i)} or 100);
+    }) (b.length atoms);
+
+  isBound = bound: x: b.all (v: bound ? ${v}) x.vars;
+  isFree = bound: t: t ? var && !(bound ? ${t.var});
+
+  # `eq` with exactly one free side binds that side.
+  bindsEq =
+    bound: x:
+    b.head x.atom == "eq"
+    && b.length x.atom == 3
+    && isFree bound (b.elemAt x.atom 1) != isFree bound (b.elemAt x.atom 2);
+
+  bindEq =
+    st: x:
+    (var: src: {
+      inherit (st)
+        pos
+        bans
+        negs
+        errors
+        delta
+        ;
+      tests = b.filter (y: y.i != x.i) st.tests;
+      bound = st.bound // {
+        ${var} = {
+          at = var;
+          col = 0;
+        };
+      };
+      steps = st.steps ++ [
+        {
+          kind = "bind";
+          inherit var src;
+        }
+      ];
+    })
+      (if isFree st.bound (b.elemAt x.atom 1) then (b.elemAt x.atom 1).var else (b.elemAt x.atom 2).var)
+      (if isFree st.bound (b.elemAt x.atom 1) then b.elemAt x.atom 2 else b.elemAt x.atom 1);
+
+  stepTest = want: x: testOf want x.atom // { kind = "test"; };
+
+  # A bound atom over one variable is a lookup in its domain; any other bound atom is a row lookup.
+  stepMember = want: db: x: {
+    kind = "member";
+    inherit want db;
+    inherit (x) atom vars;
+    domain = if oneVar x.vars then patternOf (b.head x.vars) x.atom else null;
+  };
+  oneVar = vars: vars != [ ] && b.all (v: v == b.head vars) vars;
+
+  # Every filter and negation whose variables are bound runs before the next join.
+  settle =
+    st:
+    if st.tests == [ ] && st.bans == [ ] && st.negs == [ ] then
+      st
+    else
+      (
+        binds:
+        if binds != [ ] then
+          settle (bindEq st (b.head binds))
+        else
+          (
+            tests: bans: negs:
+            st
+            // {
+              tests = tests.wrong;
+              bans = bans.wrong;
+              negs = negs.wrong;
+              steps =
+                st.steps
+                ++ map (stepTest true) tests.right
+                ++ map (stepTest false) bans.right
+                ++ map (stepMember false "full") negs.right;
+            }
+          )
+            (b.partition (isBound st.bound) st.tests)
+            (b.partition (isBound st.bound) st.bans)
+            (b.partition (isBound st.bound) st.negs)
+      )
+        (b.filter (bindsEq st.bound) st.tests);
+
+  # An atom that shares a bound variable first: any other one multiplies the environments.
+  # Then the most bound columns, then relations outside the recursion, then the fewest facts.
+  weightOf =
+    cx: atom: facts:
+    (b.length atom - 1) * 1000000 + (if cx.scc ? ${b.head atom} then 0 else 100000)
+    - (if facts > 90000 then 90000 else facts);
+  score =
+    bound: x:
+    (free: x.weight - free * 1000000 + (if free == 0 || free < b.length x.vars then 1000000000 else 0))
+      (b.length (b.filter (v: !(bound ? ${v})) x.vars));
+
+  pick =
+    st:
+    if st.delta != null then
+      b.elemAt st.pos st.delta
+    else if b.length st.pos == 1 then
+      b.head st.pos
+    else
+      (b.foldl'
+        (
+          best: x:
+          (
+            n:
+            if n > best.n then
+              {
+                inherit n x;
+              }
+            else
+              best
+          )
+            (score st.bound x)
+        )
+        {
+          n = -1000000;
+          x = null;
+        }
+        st.pos
+      ).x;
+
+  readFrom = st: if st.delta == null then "full" else "delta";
+
+  joinWith =
+    st: x: cols: freeCols: at:
+    (
+      binds:
+      st
+      // {
+        delta = null;
+        pos = b.filter (y: y.i != x.i) st.pos;
+        bound = st.bound // binds;
+        steps = st.steps ++ [
+          (
+            indexed x.atom cols.wrong {
+              by = cols.right;
+              # a variable twice in one atom: both columns must agree
+              same =
+                if b.length (b.attrNames binds) == b.length freeCols then
+                  [ ]
+                else
+                  map (c: [
+                    c
+                    binds.${(b.elemAt x.atom c).var}.col
+                  ]) freeCols;
+            }
+            // {
+              kind = "join";
+              db = readFrom st;
+              vars = map (c: (b.elemAt x.atom c).var) cols.right;
+              inherit at;
+            }
+          )
+        ];
+      }
+    )
+      (
+        b.listToAttrs (
+          map (col: {
+            name = (b.elemAt x.atom col).var;
+            value = { inherit at col; };
+          }) freeCols
+        )
+      );
+
+  join =
+    st: x:
+    (
+      cols:
+      if cols.wrong == [ ] then
+        st
+        // {
+          delta = null;
+          pos = b.filter (y: y.i != x.i) st.pos;
+          steps = st.steps ++ [ (stepMember true (readFrom st) x) ];
+        }
+      else
+        joinWith st x (b.partition (c: b.elemAt x.atom c ? var) cols.right) cols.wrong
+          (b.elemAt x.atom (b.head cols.wrong)).var
+    )
+      (b.partition (c: !(isFree st.bound (b.elemAt x.atom c))) (columnsOf x.atom));
+
+  order = st0: (st: if st.pos == [ ] then st else order (join st (pick st))) (settle st0);
+
+  aggregate =
+    cx: st: ag:
+    (
+      sub:
+      st
+      // {
+        steps = st.steps ++ [
+          {
+            kind = "agg";
+            inherit (ag) op expr;
+            out = ag.out.var;
+            isBound = st.bound ? ${ag.out.var};
+            inherit sub;
+          }
+        ];
+        bound = {
+          ${ag.out.var} = {
+            at = ag.out.var;
+            col = 0;
+          };
+        }
+        // st.bound;
+        errors = st.errors ++ sub.errors;
+      }
+    )
+      (
+        planBody cx {
+          pos = b.partition cx.isExt ag.pos;
+          neg = b.partition cx.isExt ag.neg;
+          inherit (st) bound;
+          aggs = [ ];
+          delta = null;
+        }
+      );
+
+  unsafeAtoms =
     st:
     map (
       x:
@@ -449,38 +509,29 @@ let
         inherit (x) atom;
         fix = "bind every variable in a positive atom before negating or comparing it";
       }
-    ) (st.neg ++ st.extPos ++ st.extNeg);
+    ) (st.negs ++ st.tests ++ st.bans);
 
   planBody =
-    ext: compOf: compId: counts: deltaPos: initBound: posList: negList: aggs:
-    (
-      sp: sn:
+    cx: q:
+    (st: {
+      inherit (st) steps bound;
+      errors = st.errors ++ unsafeAtoms st;
+    })
       (
-        afterPos:
-        (
-          afterAggs:
-          (final: {
-            inherit (final) steps bound;
-            errors = final.errors ++ unsafeBodyErrs final;
-          })
-            (pushReady ext compOf compId afterAggs)
-        )
-          (planAggs ext compOf compId counts afterPos aggs)
-      )
-        (
-          planLoop ext compOf compId counts deltaPos {
+        settle (
+          b.foldl' (aggregate cx) (order {
+            inherit (q) bound delta;
+            pos = itemsOf cx q.pos.wrong;
+            tests = itemsOf cx q.pos.right;
+            bans = itemsOf cx q.neg.right;
+            negs = itemsOf cx q.neg.wrong;
             steps = [ ];
-            bound = initBound;
-            inherit (sp) pos extPos;
-            inherit (sn) neg extNeg;
             errors = [ ];
-          }
+          }) q.aggs
         )
-    )
-      (splitPos ext posList)
-      (splitNeg ext negList);
+      );
 
-  headSafetyErrs =
+  unboundHeads =
     rule: bound:
     map (
       v:
@@ -492,101 +543,279 @@ let
           var = v;
           fix = "bind `${v}` in `pos` or an aggregate before using it in the rule head";
         }
-    ) (b.filter (v: !(bound ? ${v})) (varsInAtom rule.head));
+    ) (b.filter (v: !(bound ? ${v})) (h.uniqStrings (varsOf rule.head)));
 
-  planVariant =
-    ext: compOf: compId: counts: deltaPos: rule:
-    (body: {
-      inherit rule deltaPos;
-      headRel = b.head rule.head;
-      inherit (body) steps;
-      errors = body.errors ++ headSafetyErrs rule body.bound;
+  # ── Rule, stratum, program ──
+  planWith =
+    cx: delta: rule: head: pos: neg:
+    (single: body: {
+      inherit rule single body;
+      parts = { inherit pos neg; };
+      inherit (head) var width;
+      rel = b.head rule.head;
+      pos = pos.wrong;
+      neg = neg.wrong;
+      errors = if single != null then [ ] else body.errors ++ unboundHeads rule body.bound;
     })
       (
-        planBody ext compOf compId counts deltaPos { } (rule.pos or [ ]) (rule.neg or [ ]) (
-          rule.aggs or [ ]
-        )
+        if rule.aggs != [ ] || head.var == null then
+          null
+        else
+          (one: if one == null then null else one // { inherit delta; }) (singleOf head.var pos neg)
+      )
+      (
+        planBody cx {
+          inherit (rule) aggs;
+          inherit pos neg delta;
+          bound = { };
+        }
       );
 
-  deltaVariantsFor =
-    ext: compOf: compId: counts: rule:
-    (
-      posNonExt:
-      b.concatLists (
-        b.genList (
-          i:
-          if (compOf.${b.head (b.elemAt posNonExt i)} or (-1)) == compId then
-            [ (planVariant ext compOf compId counts i rule) ]
-          else
-            [ ]
-        ) (b.length posNonExt)
-      )
-    )
-      (b.filter (a: !(isExtName ext (b.head a))) (rule.pos or [ ]));
+  # `delta` is the positive atom to read from the rows of the last round, or null.
+  planVariant =
+    cx: delta: rule:
+    planWith cx delta rule (headOf rule.head) (b.partition cx.isExt rule.pos) (
+      b.partition cx.isExt rule.neg
+    );
 
-  planStratum =
-    ext: compOf: counts: rulesByComp: s:
+  deltaVariants =
+    cx: v:
+    b.concatLists (
+      b.genList (
+        i:
+        h.optional (cx.scc ? ${b.head (b.elemAt v.pos i)}) (
+          v
+          // {
+            single = if v.single == null then null else v.single // { delta = i; };
+            body = planBody cx {
+              inherit (v.parts) pos neg;
+              inherit (v.rule) aggs;
+              delta = i;
+              bound = { };
+            };
+          }
+        )
+      ) (b.length v.pos)
+    );
+
+  byRel = b.groupBy (v: v.rel);
+
+  # `width` of a relation: 0 unless every rule head is `rel v … v` with that width. A wider relation
+  # that also has facts keeps plain rows.
+  widthOf =
+    cx: rel: naive:
+    if
+      b.all (v: v.width == (b.head naive).width) naive
+      && ((b.head naive).width == 1 || !(cx.known ? ${rel}))
+    then
+      (b.head naive).width
+    else
+      0;
+
+  # One group of plans per head relation; `naiveOf` decides the width for every round.
+  groupsOf =
+    cx: naiveOf: variantsOf:
+    b.attrValues (
+      b.mapAttrs (rel: variants: {
+        inherit rel variants;
+        width = widthOf cx rel naiveOf.${rel};
+      }) variantsOf
+    );
+
+  # ── Shared definitions ──
+  # Two relations whose rules differ only in relation names hold the same rows when those names
+  # stand for equal relations too. Only the first one, the leader, is planned and run.
+  # Null: the relation has facts, or a rule with an aggregate or an external predicate.
+  signatureOf =
+    cx: leaderOf: rel: read: rules:
+    if cx.known ? ${rel} || !read.isPlain then
+      null
+    else
+      k [
+        (
+          if b.intersectAttrs read.deps leaderOf == { } then
+            read.atoms
+          else
+            map (dep: dep // { name = leaderOf.${dep.name} or dep.name; }) read.atoms
+        )
+        (map (r: [
+          (b.tail r.head)
+          (map b.tail r.pos)
+          (map b.tail r.neg)
+        ]) rules)
+      ];
+
+  planGroup =
+    cx: rel: rules:
+    (variants: {
+      inherit rel variants;
+      width = widthOf cx rel variants;
+      errors = b.concatMap (v: v.errors) variants;
+    })
+      (map (planVariant cx null) rules);
+
+  # `acc`: { groups; leaders; leaderOf; }, the leader group per signature and the leader per relation.
+  shareStep =
+    cx: reads: rulesOf: acc: rel:
+    if !(rulesOf ? ${rel}) then
+      acc
+    else
+      (
+        sig:
+        if sig != null && acc.leaders ? ${sig} && acc.leaders.${sig}.errors == [ ] then
+          {
+            inherit (acc) leaders;
+            leaderOf = acc.leaderOf // {
+              ${rel} = acc.leaders.${sig}.rel;
+            };
+            groups = acc.groups ++ [
+              {
+                inherit rel;
+                leader = acc.leaders.${sig}.rel;
+                rules = rulesOf.${rel};
+                variants = [ ];
+                errors = [ ];
+              }
+            ];
+          }
+        else
+          (group: {
+            inherit (acc) leaderOf;
+            leaders = if sig == null then acc.leaders else acc.leaders // { ${sig} = group; };
+            groups = acc.groups ++ [ group ];
+          })
+            (planGroup cx rel rulesOf.${rel})
+      )
+        (signatureOf cx acc.leaderOf rel reads.${rel} rulesOf.${rel});
+
+  readsRec = cx: b.any (a: cx.scc ? ${b.head a});
+
+  # A recursive component: semi-naive rounds, or the well-founded fallback on a negation cycle.
+  planRecursive =
+    cx: rels: rules:
     (
-      sRules:
-      (naive: delta: {
-        inherit (s)
-          id
-          rels
-          recursive
-          hasNegCycle
-          hasAggCycle
-          ;
-        rules = sRules;
-        inherit naive delta;
+      naive: hasNegCycle:
+      (naiveOf: delta: {
+        inherit rules hasNegCycle;
+        inherit (cx) scc;
+        naive = groupsOf cx naiveOf naiveOf;
+        delta = groupsOf cx naiveOf (byRel delta);
+        variants = naive ++ delta;
         errors =
-          (
-            if s.hasAggCycle then
-              [
-                (h.errWith "datalog"
-                  "cyclic dependency through aggregate in stratum `${b.concatStringsSep "," s.rels}`"
-                  {
-                    code = "agg-cycle";
-                    inherit (s) rels;
-                    fix = "break recursion across `count`/`sum`/`min`/`max` aggregates";
-                  }
-                )
-              ]
-            else
-              [ ]
+          h.optional (b.any (r: b.any (ag: readsRec cx (ag.pos ++ ag.neg)) r.aggs) rules) (
+            h.errWith "datalog"
+              "cyclic dependency through aggregate in stratum `${b.concatStringsSep "," rels}`"
+              {
+                code = "agg-cycle";
+                inherit rels;
+                fix = "break recursion across `count`/`sum`/`min`/`max` aggregates";
+              }
           )
           ++ b.concatMap (v: v.errors) naive;
       })
-        (map (planVariant ext compOf s.id counts (-1)) sRules)
-        (
-          if s.recursive && !s.hasNegCycle then
-            b.concatMap (deltaVariantsFor ext compOf s.id counts) sRules
-          else
-            [ ]
-        )
+        (byRel naive)
+        (if hasNegCycle then [ ] else b.concatMap (deltaVariants cx) naive)
     )
-      (b.concatMap (cid: rulesByComp.${toString cid} or [ ]) (s.compIds or [ s.id ]));
+      (map (planVariant cx null) rules)
+      (b.any (r: readsRec cx r.neg) rules);
+
+  planStep =
+    cx: reads: rulesOf: rules: acc: s:
+    if s ? scc then
+      acc
+      // {
+        strata = acc.strata ++ [
+          (planRecursive (cx // { inherit (s) scc; }) s.rels (b.filter (r: s.scc ? ${b.head r.head}) rules))
+        ];
+      }
+    else
+      (wave: {
+        inherit (wave) leaders leaderOf;
+        strata =
+          acc.strata
+          ++ h.optional (wave.groups != [ ]) {
+            inherit (wave) groups;
+            variants = b.concatMap (x: x.variants) wave.groups;
+            errors = b.concatMap (x: x.errors) wave.groups;
+          };
+      })
+        (
+          b.foldl' (shareStep cx reads rulesOf) {
+            inherit (acc) leaders leaderOf;
+            groups = [ ];
+          } s.rels
+        );
+
+  specsOf =
+    variants:
+    b.mapAttrs (_: b.listToAttrs) (
+      b.groupBy (x: x.rel) (
+        b.concatMap (
+          v:
+          if v.single != null then
+            b.filter (p: p ? name) (v.single.reads ++ v.single.bans)
+          else
+            stepSpecs v.body
+        ) variants
+      )
+    );
+  stepSpecs =
+    body:
+    b.concatMap (
+      step:
+      if step.kind == "join" then
+        [ step ]
+      else if step.kind == "member" then
+        h.optional (step.domain ? name) step.domain
+      else if step.kind == "agg" then
+        stepSpecs step.sub
+      else
+        [ ]
+    ) body.steps;
+
+  # `known` holds the relations that have rows before any rule runs.
+  context = ext: known: counts: {
+    inherit ext known counts;
+    isExt = a: ext ? ${b.head a};
+    scc = { };
+  };
 
   planProgram =
     ext: counts: rules:
     (
-      st:
-      (
-        rulesByComp:
-        (strata: {
-          inherit (st) compOf;
-          inherit strata;
-          errors = b.concatMap (x: x.errors) strata;
-        })
-          (map (planStratum ext st.compOf counts rulesByComp) st.strata)
-      )
-        (b.groupBy (r: toString (st.compOf.${b.head r.head} or (-1))) rules)
+      rulesOf: reads:
+      (planned: {
+        inherit (planned) strata;
+        specs = specsOf (b.concatMap (s: s.variants) planned.strata);
+        errors = b.concatMap (s: s.errors) planned.strata;
+      })
+        (
+          b.foldl' (planStep (context ext counts counts) reads rulesOf rules) {
+            strata = [ ];
+            leaders = { };
+            leaderOf = { };
+          } (wavesOf reads)
+        )
     )
-      (stratify ext rules);
+      (b.groupBy (r: b.head r.head) rules)
+      (readsOf ext (b.groupBy (r: b.head r.head) rules));
+
+  # Rules without their negations, as join steps for a closure over `known`.
+  planPositive =
+    ext: known: rules:
+    (variants: {
+      inherit variants;
+      groups = groupsOf (context ext known { }) (byRel variants) (byRel variants);
+      specs = specsOf variants;
+    })
+      (
+        map (r: planVariant (context ext known { }) null (r // { neg = [ ]; }) // { single = null; }) rules
+      );
 in
 {
   inherit
     isVar
-    planVariant
     planProgram
+    planPositive
     ;
 }

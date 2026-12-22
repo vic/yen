@@ -12,46 +12,32 @@ let
   c6 = self._engine."6-check";
   d2 = self._engine."2-declare";
 
-  # Recursively redact ALL secret fields on a scope AND its `parent`/`up`/`rup`!
-  redactScopeChain =
-    decl: scObj:
-    (
-      kd:
-      (
-        redactedData:
-        t.jsonSafe redactedData
-        // {
-          inherit (scObj) __scope;
-          inherit (scObj) _key;
-          inherit (scObj) id;
-          inherit (scObj) kind;
-          inherit (scObj) name;
-          inherit (scObj) depth;
-          parent = if scObj.parent == null then null else redactScopeChain decl scObj.parent;
-          up = map (anc: anc.id) scObj.up;
-          rup = map (anc: anc.id) scObj.rup;
-          ref =
-            if scObj.__instRef ? __inst then
-              {
-                inherit (scObj.__instRef.__inst) kind name;
-              }
-            else
-              {
-                inherit (scObj) kind name;
-              };
-        }
-      )
-        (if kd != null then t.redactTree kd.fields scObj.data else scObj.data)
-    )
-      (decl.kinds.${scObj.kindKey} or null);
+  # Redact ALL secret fields of a scope AND of its `parent`; `up` and `rup` are ids.
+  redactScope =
+    decl: scope: parent:
+    t.jsonSafe (t.redactorOf decl.kinds.${scope.kindKey}.fields scope.data)
+    // {
+      inherit (scope)
+        __scope
+        _key
+        id
+        kind
+        name
+        depth
+        ;
+      inherit parent;
+      up = (if parent == null then [ ] else parent.up) ++ [ scope.id ];
+      rup = [ scope.id ] ++ (if parent == null then [ ] else parent.rup);
+      ref = {
+        inherit (scope) kind name;
+      };
+    };
 
   redactedInventory =
     decl: tree:
     b.mapAttrs (
-      tk: instMap:
-      (kd: b.mapAttrs (_: data: if kd != null then t.redactTree kd.fields data else data) instMap) (
-        decl.kinds.${tk} or null
-      )
+      tk:
+      if decl.kinds ? ${tk} then b.mapAttrs (_: t.redactorOf decl.kinds.${tk}.fields) else insts: insts
     ) tree.instData;
 
   modSinkList =
@@ -325,9 +311,8 @@ let
       b.tail row;
 
   buildQuery =
-    refEnv: decl: tree: act: routed: allErrors:
+    refEnv: known: q:
     (
-      facts: q:
       (
         fns:
         if fns == [ ] then
@@ -372,7 +357,7 @@ let
                           errors = [ ];
                         }
                     )
-                      (d.solveProgram { } (map (x: x.rule) compiled) facts)
+                      (d.solve { inherit (known) edb facts; } (map (x: x.rule) compiled))
                   )
                     (
                       queryHeadSpec (
@@ -401,8 +386,7 @@ let
           else
             [ ]
         )
-    )
-      (c6.allFactsOf decl tree act routed allErrors);
+    );
 
   # Stored `yen.queries.<name>` callable via `result.ask.<name> params`
   buildAsk =
@@ -513,7 +497,9 @@ let
           else
             rawOut
         );
-        scopes = map (redactScopeChain decl) (tree.scopes ++ act.members);
+        scopes = (redacted: map (scope: redacted.${scope.id}) tree.scopes) (
+          tree.inheritDown (redactScope decl)
+        );
         inventory = redactedInventory decl tree;
         schema = buildSchema decl;
         graph = {
@@ -525,8 +511,8 @@ let
         targets = buildTargets decl tree routed;
         inherit (decl) queries;
         ask = buildAsk decl tree result;
-        query = buildQuery refEnv decl tree act routed checked.errors;
-        facts = tree.edbFacts ++ act.memberFacts;
+        query = buildQuery refEnv (c6.factsOf tree act routed checked.errors);
+        facts = tree.edbFacts;
         meta = {
           engineHash = self._meta.engineHash;
           inherit (loaded) modulesHash;

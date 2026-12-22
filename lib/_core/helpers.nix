@@ -6,6 +6,7 @@ let
   # ── lists & attrsets ──
   toList = x: if b.isList x then x else [ x ];
   optional = cond: x: if cond then [ x ] else [ ];
+  optionals = cond: xs: if cond then xs else [ ];
   first =
     p: xs:
     b.foldl' (
@@ -26,45 +27,46 @@ let
         value = f name;
       }) ks
     );
-  keySet = ks: genAttrs ks (_: true);
-  names = m: b.sort (x: y: x < y) (b.attrNames m);
-  getAt = path: m: b.foldl' (acc: k: if b.isAttrs acc && acc ? ${k} then acc.${k} else null) m path;
-  mapAttrsToList = f: m: map (k: f k m.${k}) (names m);
-  filterAttrs =
-    p: m:
+  keySet =
+    ks:
     b.listToAttrs (
-      b.concatMap (
-        k:
-        if p k m.${k} then
-          [
-            {
-              name = k;
-              value = m.${k};
-            }
-          ]
-        else
-          [ ]
-      ) (names m)
+      map (name: {
+        inherit name;
+        value = true;
+      }) ks
     );
-  concatMapAttrs = f: m: b.foldl' (acc: k: acc // f k m.${k}) { } (names m);
-  uniqStepWith =
-    acc: x: k:
-    if acc.seen ? ${k} then
-      acc
-    else
-      {
-        seen = acc.seen // {
-          ${k} = true;
-        };
-        out = acc.out ++ [ x ];
-      };
+  # `attrNames` and `attrValues` answer in name order.
+  names = b.attrNames;
+  getAt = path: m: b.foldl' (acc: k: acc.${k} or null) m path;
+  mapAttrsToList = f: m: b.attrValues (b.mapAttrs f m);
+  filterAttrs = p: m: b.removeAttrs m (b.filter (k: !(p k m.${k})) (b.attrNames m));
+  # `genericClosure` keeps the first element of each key, in list order.
+  firstPerKey =
+    startSet:
+    b.genericClosure {
+      inherit startSet;
+      operator = _: [ ];
+    };
   uniqBy =
     keyFn: xs:
-    (b.foldl' (acc: x: uniqStepWith acc x (keyFn x)) {
-      seen = { };
-      out = [ ];
-    } xs).out;
-  uniq = xs: b.foldl' (acc: x: if b.any (same x) acc then acc else acc ++ [ x ]) [ ] xs;
+    map (n: n.x) (
+      firstPerKey (
+        map (x: {
+          key = keyFn x;
+          inherit x;
+        }) xs
+      )
+    );
+  uniqStrings =
+    xs: if b.length xs < 2 then xs else map (n: n.key) (firstPerKey (map (key: { inherit key; }) xs));
+  # The names of several attrsets, each once, in order of first appearance.
+  namesIn = b.foldl' (acc: m: acc ++ b.attrNames (b.removeAttrs m acc)) [ ];
+  uniq =
+    xs:
+    if b.all b.isString xs then
+      uniqStrings xs
+    else
+      b.foldl' (acc: x: if b.any (same x) acc then acc else acc ++ [ x ]) [ ] xs;
   take =
     n: xs: if n <= 0 then [ ] else b.genList (b.elemAt xs) (if n < b.length xs then n else b.length xs);
   drop =
@@ -74,23 +76,9 @@ let
     b.genList (i: f (b.elemAt xs i) (b.elemAt ys i)) (
       if b.length xs < b.length ys then b.length xs else b.length ys
     );
-  hasPrefix =
-    pre: s: b.stringLength s >= b.stringLength pre && b.substring 0 (b.stringLength pre) s == pre;
-  hasInfixStep =
-    needle: hay: nl: hl: i:
-    if i + nl > hl then
-      false
-    else if b.substring i nl hay == needle then
-      true
-    else
-      hasInfixStep needle hay nl hl (i + 1);
-  hasInfix =
-    needle: hay:
-    if needle == "" then
-      true
-    else
-      hasInfixStep needle hay (b.stringLength needle) (b.stringLength hay) 0;
-  isPlainAttrs = x: b.isAttrs x && !isRef x && (x.type or null) != "derivation" && !(x ? __functor);
+  hasPrefix = pre: s: b.substring 0 (b.stringLength pre) s == pre;
+  hasInfix = needle: hay: needle == "" || b.replaceStrings [ needle ] [ "" ] hay != hay;
+  isPlainAttrs = x: b.isAttrs x && !(x ? __functor) && !(isRef x) && (x.type or null) != "derivation";
   isOpaqueLeaf =
     v:
     !b.isAttrs v
@@ -111,14 +99,20 @@ let
   recursiveMerge =
     a: c:
     a
-    // b.mapAttrs (
-      k: v: if a ? ${k} && isPlainAttrs a.${k} && isPlainAttrs v then recursiveMerge a.${k} v else v
-    ) c;
+    // c
+    // b.mapAttrs (k: v: if isPlainAttrs a.${k} && isPlainAttrs v then recursiveMerge a.${k} v else v) (
+      b.intersectAttrs a c
+    );
   fix = f: f (fix f);
+
+  # One `{ value; errors; }` result per key, joined into one result.
+  joinResults = errors: results: {
+    value = b.mapAttrs (_: x: x.value) results;
+    errors = errors ++ b.concatMap (x: x.errors) (b.attrValues results);
+  };
 
   # ── canonical ref identity (zero string tags) ──
   renderKind = path: b.concatStringsSep "." path;
-  renderScope = path: b.concatStringsSep "/" (map (seg: "${renderKind seg.kind}:${seg.name}") path);
 
   refKey =
     x:
@@ -150,34 +144,31 @@ let
           "attrs:${b.concatStringsSep "," (names x)}"
       );
 
-  isKindRef = x: b.isAttrs x && x ? __kind;
-  isFieldRef = x: b.isAttrs x && x ? __field;
-  isSinkRef = x: b.isAttrs x && x ? __sink;
-  isInstRef = x: b.isAttrs x && x ? __inst;
-  isScope = x: b.isAttrs x && x ? __scope;
-  isAspectRef = x: b.isAttrs x && x ? __aspect;
-  isKitRef = x: b.isAttrs x && x ? __kit;
-  isKitRoleRef = x: b.isAttrs x && x ? __kitRole;
-  isAssemblyRef = x: b.isAttrs x && x ? __assembly;
-  isAssemblyRoleRef = x: b.isAttrs x && x ? __assemblyRole;
-  isRelRef = x: b.isAttrs x && x ? __rel;
+  # `x ? k` is false when `x` is not an attrset.
+  isKindRef = x: x ? __kind;
+  isFieldRef = x: x ? __field;
+  isSinkRef = x: x ? __sink;
+  isInstRef = x: x ? __inst;
+  isScope = x: x ? __scope;
+  isAspectRef = x: x ? __aspect;
+  isKitRef = x: x ? __kit;
+  isKitRoleRef = x: x ? __kitRole;
+  isAssemblyRoleRef = x: x ? __assemblyRole;
   isRef =
     x:
-    isKindRef x
-    || isFieldRef x
-    || isSinkRef x
-    || isInstRef x
-    || isScope x
-    || isAspectRef x
-    || isKitRef x
-    || isKitRoleRef x
-    || isAssemblyRef x
-    || isAssemblyRoleRef x;
+    x ? __kind
+    || x ? __field
+    || x ? __sink
+    || x ? __inst
+    || x ? __scope
+    || x ? __aspect
+    || x ? __kit
+    || x ? __kitRole
+    || x ? __assembly
+    || x ? __assemblyRole;
 
   isCallable =
-    x:
-    b.isFunction x
-    || (b.isAttrs x && !(isRef x) && !(isRelRef x) && x ? __functor && isCallable x.__functor);
+    x: b.isFunction x || (x ? __functor && !(x ? __rel) && !(isRef x) && isCallable x.__functor);
 
   fnArgs =
     x:
@@ -209,16 +200,23 @@ let
 
   scopeMatchesInst = sc: ir: sc.__scope.kind == ir.__inst.kind && sc.__scope.name == ir.__inst.name;
 
+  sameRef =
+    a: c:
+    if a ? __scope && c ? __inst then
+      scopeMatchesInst a c
+    else if a ? __inst && c ? __scope then
+      scopeMatchesInst c a
+    else
+      refKey a == refKey c;
+
   same =
     a: c:
-    if isScope a && isInstRef c then
-      scopeMatchesInst a c
-    else if isInstRef a && isScope c then
-      scopeMatchesInst c a
-    else if isRef a || isRef c then
-      isRef a && isRef c && refKey a == refKey c
+    if !(b.isAttrs a) then
+      a == c
+    else if isRef a then
+      isRef c && sameRef a c
     else
-      a == c;
+      !(isRef c) && a == c;
 
   # ── error records & Levenshtein suggestions ──
   errWith =
@@ -237,43 +235,43 @@ let
     };
 
   chars = s: b.genList (i: b.substring i 1 s) (b.stringLength s);
-  min2 = x: y: if x < y then x else y;
-  min3 =
-    x: y: z:
-    min2 (min2 x y) z;
-  levCell =
-    cs: ch: prev: row: j:
-    row
-    ++ [
-      (min3 (b.elemAt row (b.length row - 1) + 1) (b.elemAt prev (j + 1) + 1) (
-        b.elemAt prev j + (if b.elemAt cs j == ch then 0 else 1)
-      ))
-    ];
+  # One row of the edit distance matrix: each cell is the least of its left, upper, and diagonal way.
   levStep =
-    cs: ch: prev:
-    b.foldl' (levCell cs ch prev) [ (b.head prev + 1) ] (b.genList (j: j) (b.length cs));
+    cs: prev: ch:
+    b.foldl' (
+      row: j:
+      row
+      ++ [
+        (b.head (
+          b.sort b.lessThan [
+            (b.elemAt row j + 1)
+            (b.elemAt prev (j + 1) + 1)
+            (b.elemAt prev j + (if b.elemAt cs j == ch then 0 else 1))
+          ]
+        ))
+      ]
+    ) [ (b.head prev + 1) ] (b.genList (j: j) (b.length cs));
   levenshtein =
     s: t:
-    b.elemAt (b.foldl' (prev: ch: levStep (chars s) ch prev) (b.genList (i: i) (b.stringLength s + 1)) (
-      chars t
-    )) (b.stringLength s);
+    b.elemAt (b.foldl' (levStep (chars s)) (b.genList (i: i) (b.stringLength s + 1)) (chars t)) (
+      b.stringLength s
+    );
 
+  # Candidates as `[ distance word ]`, nearest first, then by name.
   rankNear =
     word: cands:
-    b.sort (x: y: if x.d == y.d then x.w < y.w else x.d < y.d) (
-      map (w: {
-        inherit w;
-        d = levenshtein word w;
-      }) cands
+    b.sort b.lessThan (
+      map (w: [
+        (levenshtein word w)
+        w
+      ]) cands
     );
   nearLimit = word: if b.stringLength word <= 3 then 2 else 3;
   near =
     word: cands:
-    map (x: x.w) (
+    map (x: b.elemAt x 1) (
       take 3 (
-        b.filter (x: x.d <= nearLimit word || cands == [ ] || x.d <= b.stringLength word) (
-          rankNear word cands
-        )
+        b.filter (x: b.head x <= nearLimit word || b.head x <= b.stringLength word) (rankNear word cands)
       )
     );
 
@@ -334,6 +332,7 @@ in
   inherit
     toList
     optional
+    optionals
     first
     reverse
     genAttrs
@@ -341,9 +340,12 @@ in
     names
     getAt
     mapAttrsToList
-    concatMapAttrs
+    filterAttrs
     uniqBy
+    uniqStrings
+    namesIn
     uniq
+
     take
     drop
     zipWith
@@ -353,8 +355,8 @@ in
     isOpaqueLeaf
     recursiveMerge
     fix
+    joinResults
     renderKind
-    renderScope
     refKey
     isKindRef
     isFieldRef

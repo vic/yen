@@ -415,7 +415,6 @@ in
 {
   inherit
     isMiddleware
-    empty
     wrap
     compose
     apply

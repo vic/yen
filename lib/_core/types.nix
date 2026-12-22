@@ -198,59 +198,123 @@ let
     )
       (b.mapAttrs (_: toType) fields);
 
-  applyDefaults =
-    schema: val:
-    if !isType schema then
-      val
+  # ── staged types: compiled once, applied to many values ──
+  outerOf = ty: ty.outerKind or null;
+
+  # Fills `opt` and `maybe` defaults inside a value. Null: the type never changes a value.
+  fillOf =
+    schema:
+    if !(isType schema) then
+      null
     else
       (
         ty:
-        if val == null then
-          if ty.nullable then
-            null
-          else if ty.hasDefault then
-            applyDefaults ty ty.default
+        (
+          inner:
+          if ty.nullable || !ty.hasDefault || ty.default == null then
+            if inner == null then null else val: if val == null then null else inner val
           else
-            null
-        else if (ty.outerKind or null) == "maybe" then
-          applyDefaults ty.elemType val
-        else if (ty.outerKind or null) == "listOf" && b.isList val then
-          map (applyDefaults ty.elemType) val
-        else if (ty.outerKind or null) == "attrsOf" && h.isPlainAttrs val then
-          b.mapAttrs (_: applyDefaults ty.elemType) val
-        else if (ty.outerKind or null) == "record" && h.isPlainAttrs val then
-          (
-            rFields:
-            val
-            // b.listToAttrs (
-              b.concatMap (
-                k:
-                (
-                  fTy:
-                  if val ? ${k} then
-                    [
-                      {
-                        name = k;
-                        value = applyDefaults fTy val.${k};
-                      }
-                    ]
-                  else if fTy.hasDefault then
-                    [
-                      {
-                        name = k;
-                        value = applyDefaults fTy fTy.default;
-                      }
-                    ]
-                  else
-                    [ ]
-                )
-                  rFields.${k}
-              ) (h.names rFields)
-            )
-          )
-            (ty.recordFields or ty.fields or { })
+            val:
+            if val == null then
+              applyDefaults ty ty.default
+            else if inner == null then
+              val
+            else
+              inner val
+        )
+          (fillInner ty)
+      )
+        (toType schema);
+
+  fillInner =
+    ty:
+    if outerOf ty == "maybe" then
+      fillOf ty.elemType
+    else if outerOf ty == "listOf" then
+      (fill: if fill == null then null else val: if b.isList val then map fill val else val) (
+        fillOf ty.elemType
+      )
+    else if outerOf ty == "attrsOf" then
+      (
+        fill:
+        if fill == null then null else val: if h.isPlainAttrs val then b.mapAttrs (_: fill) val else val
+      )
+        (fillOf ty.elemType)
+    else if outerOf ty == "record" then
+      fillRecord (ty.recordFields or ty.fields or { })
+    else
+      null;
+
+  fillRecord =
+    fields:
+    (
+      fills: defaults:
+      if fills == { } && defaults == { } then
+        null
+      else
+        val:
+        if h.isPlainAttrs val then
+          defaults // val // b.mapAttrs (k: fill: fill val.${k}) (b.intersectAttrs val fills)
         else
           val
+    )
+      (h.filterAttrs (_: fill: fill != null) (b.mapAttrs (_: fillOf) fields))
+      (b.mapAttrs (_: ty: applyDefaults ty ty.default) (h.filterAttrs (_: ty: ty.hasDefault) fields));
+
+  applyDefaults = schema: val: (fill: if fill == null then val else fill val) (fillOf schema);
+
+  # True only for a value on which `checkWith` reports nothing.
+  validOf =
+    subtypes: schema:
+    if !(isType schema) then
+      _: false
+    else
+      (ty: (valid: if ty.nullable then val: val == null || valid val else valid) (validInner subtypes ty))
+        (toType schema);
+
+  validInner =
+    subtypes: ty:
+    if outerOf ty == "maybe" then
+      validOf subtypes ty.elemType
+    else if outerOf ty == "listOf" then
+      (valid: val: b.isList val && b.all valid val) (validOf subtypes ty.elemType)
+    else if outerOf ty == "attrsOf" then
+      (valid: val: h.isPlainAttrs val && b.all valid (b.attrValues val)) (validOf subtypes ty.elemType)
+    else if outerOf ty == "record" then
+      (
+        valid: required: val:
+        h.isPlainAttrs val
+        && b.removeAttrs required (b.attrNames val) == { }
+        && b.all (k: valid ? ${k} && valid.${k} val.${k}) (b.attrNames val)
+      )
+        (b.mapAttrs (_: validOf subtypes) ty.fields)
+        (h.filterAttrs (_: field: !field.hasDefault) ty.fields)
+    else if ty.kindRef != null then
+      checkKindRef subtypes ty.kindRef
+    else
+      ty.checkFn;
+
+  # True when filling defaults keeps every valid value valid: each nested default passes its own type.
+  soundOf =
+    subtypes: schema:
+    !(isType schema)
+    ||
+      (
+        ty:
+        b.all
+          (
+            inner:
+            (!inner.hasDefault || validOf subtypes inner (applyDefaults inner inner.default))
+            && soundOf subtypes inner
+          )
+          (
+            if outerOf ty == "record" then
+              b.attrValues ty.fields
+            else if ty.elemType != null then
+              [ ty.elemType ]
+            else
+              [ ]
+          )
       )
         (toType schema);
 
@@ -269,11 +333,15 @@ let
 
   # ── type checking ──
   checkKindRef =
-    subtypes: wantKind: val:
-    (h.isInstRef val || h.isScope val)
-    && b.elem (h.renderKind (if h.isInstRef val then val.__inst.kind else val.__scope.kind)) (
-      subtypes.${h.renderKind wantKind.__kind} or [ (h.renderKind wantKind.__kind) ]
-    );
+    subtypes: wantKind:
+    (
+      kinds: val:
+      if val ? __inst then
+        b.elem (h.renderKind val.__inst.kind) kinds
+      else
+        val ? __scope && b.elem (h.renderKind val.__scope.kind) kinds
+    )
+      (subtypes.${h.renderKind wantKind.__kind} or [ (h.renderKind wantKind.__kind) ]);
 
   typeErr = from: path: ty: val: msg: [
     (h.errWith from msg {
@@ -432,6 +500,22 @@ let
       data
     else
       b.mapAttrs (k: v: if schemaNode ? ${k} then redactTree schemaNode.${k} v else v) data;
+
+  hasSecret =
+    schemaNode:
+    if isType schemaNode then
+      (
+        ty:
+        ty.secret
+        || (ty.elemType != null && hasSecret ty.elemType)
+        || (outerOf ty == "record" && b.any hasSecret (b.attrValues ty.fields))
+      )
+        (toType schemaNode)
+    else
+      b.isAttrs schemaNode && b.any hasSecret (b.attrValues schemaNode);
+
+  # Redacts the data of one schema; a schema without secrets keeps its data as is.
+  redactorOf = schema: if hasSecret schema then redactTree schema else data: data;
 in
 {
   inherit
@@ -460,6 +544,9 @@ in
     listOf
     attrsOf
     record
+    fillOf
+    validOf
+    soundOf
     applyDefaults
     recordWithDefaults
     derive
@@ -469,5 +556,6 @@ in
     jsonSafe
     redactByType
     redactTree
+    redactorOf
     ;
 }
