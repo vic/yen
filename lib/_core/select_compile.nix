@@ -8,19 +8,33 @@ let
   h = self._core.helpers;
   m = self._core.match;
   s = self._core.select;
+  d = self._core.datalog;
   dr = self._core.datalog_ref;
 
-  v = name: { var = name; };
+  # The scope under test. Helper relations keep it next to the current node, so `at.self` stays
+  # intact across every branch and negation.
+  root = {
+    var = "S0";
+  };
+  varAt = id: { var = "V${toString id}"; };
 
-  emptyOut = id: {
+  # What a node compiles to: body atoms for the current rule, helper rules, external predicates,
+  # and the next free id. `unsat` matches nothing.
+  nothing = {
     pos = [ ];
     neg = [ ];
     aggs = [ ];
     rules = [ ];
     exts = { };
-    nextId = id;
     unsat = false;
   };
+  never =
+    id:
+    nothing
+    // {
+      nextId = id;
+      unsat = true;
+    };
 
   mergeOut = a: c: {
     pos = a.pos ++ c.pos;
@@ -32,145 +46,214 @@ let
     unsat = a.unsat || c.unsat;
   };
 
-  # Helper predicate taking `(rootVar, curVar)` so `at.self` stays intact across every branch/negation!
-  auxHead = name: rootV: curV: [
-    name
-    rootV
-    curV
-  ];
-
-  wrapAux =
-    auxName: rootV: curV: compiled:
-    if compiled.unsat then
-      [ ]
-    else
-      [
-        {
-          head = auxHead auxName rootV curV;
-          pos = [
-            [
-              "node"
-              rootV
-            ]
-            [
-              "node"
-              curV
-            ]
-          ]
-          ++ compiled.pos;
-          inherit (compiled) neg aggs;
-        }
+  # The rule `aux S0 cur` for one compiled branch.
+  auxRule =
+    aux: cur: branch:
+    h.optional (!branch.unsat) {
+      head = [
+        aux
+        root
+        cur
       ];
+      pos = [
+        [
+          "node"
+          root
+        ]
+        [
+          "node"
+          cur
+        ]
+      ]
+      ++ branch.pos;
+      inherit (branch) neg aggs;
+    };
+
+  # Conjunction: every part adds its atoms to the same rule.
+  allOf =
+    compile: id:
+    b.foldl' (acc: part: mergeOut acc (compile acc.nextId part)) (nothing // { nextId = id; });
+
+  # Disjunction: one helper rule per branch.
+  anyOf =
+    aux: cur: compile: id: parts:
+    (
+      out:
+      nothing
+      // {
+        inherit (out) rules exts nextId;
+        pos = [
+          [
+            aux
+            root
+            cur
+          ]
+        ];
+      }
+    )
+      (
+        b.foldl'
+          (
+            acc: part:
+            (branch: {
+              rules = acc.rules ++ branch.rules ++ auxRule aux cur branch;
+              exts = acc.exts // branch.exts;
+              inherit (branch) nextId;
+            })
+              (compile acc.nextId part)
+          )
+          {
+            rules = [ ];
+            exts = { };
+            nextId = id;
+          }
+          parts
+      );
+
+  # Negation: no helper row for the current node.
+  noneOf =
+    aux: cur: branch:
+    nothing
+    // {
+      inherit (branch) exts nextId;
+      pos = [
+        [
+          "node"
+          root
+        ]
+        [
+          "node"
+          cur
+        ]
+      ];
+      neg = [
+        [
+          aux
+          root
+          cur
+        ]
+      ];
+      rules = branch.rules ++ auxRule aux cur branch;
+    };
+
+  # Atoms in front of a compiled part.
+  before = atoms: out: out // { pos = atoms ++ out.pos; };
 
   # ── Compile `where` matchers into Datalog atoms/rules ──
-  compileMatcherAt =
-    prefix: id: rootV: curV: fieldPath: matcher:
-    (
-      fKey:
-      if m.isMatcher matcher then
-        compileSpecialMatcher prefix id rootV curV fKey matcher
-      else if h.isPlainAttrs matcher then
-        # Nested attrset OR ref-field traversal (`{ system = { darwin = true; }; }`)!
-        # Match either nested field `fKey.sub` OR ref-hop `ref(fKey, curV, K, N), nodeOf(T, K, N)`!
-        compileNestedMatcher prefix id rootV curV fieldPath matcher
-      else if matcher == null then
-        compileSpecialMatcher prefix id rootV curV fKey m.isNull
-      else if h.isInstRef matcher then
-        (emptyOut id)
-        // {
-          pos = [
-            [
-              "ref"
-              fKey
-              curV
-              (h.renderKind matcher.__inst.kind)
-              matcher.__inst.name
-            ]
-          ];
-        }
-      else
-        (emptyOut id)
-        // {
-          pos = [
-            [
-              "val"
-              fKey
-              curV
-              matcher
-            ]
-          ];
-        }
-    )
-      (h.renderKind fieldPath);
-
-  compileSpecialMatcher =
-    prefix: id: rootV: curV: fKey: matcher:
-    if matcher.__match == "self" then
-      (
-        kV: nV:
-        (emptyOut (id + 2))
-        // {
-          pos = [
-            [
-              "ref"
-              fKey
-              curV
-              kV
-              nV
-            ]
-            [
-              "nodeOf"
-              rootV
-              kV
-              nV
-            ]
-          ];
-        }
-      )
-        (v "V${toString id}")
-        (v "V${toString (id + 1)}")
-    else if matcher.__match == "exists" then
-      (emptyOut (id + 1))
+  compileField =
+    prefix: cur: path: id: matcher:
+    if matcher ? __match then
+      compileMatcher prefix cur (h.renderKind path) id matcher
+    else if h.isPlainAttrs matcher then
+      compileNested prefix cur path id matcher
+    else if matcher == null then
+      compileMatcher prefix cur (h.renderKind path) id m.isNull
+    else
+      nothing
       // {
+        nextId = id;
+        pos = [ (valueAtom (h.renderKind path) cur matcher) ];
+      };
+
+  valueAtom =
+    fKey: cur: val:
+    if h.isInstRef val then
+      [
+        "ref"
+        fKey
+        cur
+        (h.renderKind val.__inst.kind)
+        val.__inst.name
+      ]
+    else
+      [
+        "val"
+        fKey
+        cur
+        (d.term val)
+      ];
+
+  # A fresh variable for the field value, tested by an external predicate.
+  testValue =
+    fKey: cur: id: test:
+    nothing
+    // {
+      nextId = id + 1;
+      pos = [
+        [
+          "val"
+          fKey
+          cur
+          (varAt id)
+        ]
+        test
+      ];
+    };
+
+  compileMatcher =
+    prefix: cur: fKey: id: matcher:
+    if matcher.__match == "self" then
+      nothing
+      // {
+        nextId = id + 2;
+        pos = [
+          [
+            "ref"
+            fKey
+            cur
+            (varAt id)
+            (varAt (id + 1))
+          ]
+          [
+            "nodeOf"
+            root
+            (varAt id)
+            (varAt (id + 1))
+          ]
+        ];
+      }
+    else if matcher.__match == "exists" then
+      nothing
+      // {
+        nextId = id + 1;
         pos = [
           [
             "hasField"
             fKey
-            curV
+            cur
           ]
         ];
       }
     else if matcher.__match == "isNull" then
-      (emptyOut id)
+      nothing
       // {
+        nextId = id;
         neg = [
           [
             "hasField"
             fKey
-            curV
+            cur
           ]
         ];
       }
     else if matcher.__match == "nonEmpty" then
-      (
-        valV:
-        (emptyOut (id + 1))
+      testValue fKey cur id [
+        "nonEmpty"
+        (varAt id)
+      ]
+    else if matcher.__match == "contains" then
+      if h.isInstRef matcher.val then
+        nothing
         // {
-          pos = [
-            [
-              "val"
-              fKey
-              curV
-              valV
-            ]
-            [
-              "nonEmpty"
-              valV
-            ]
-          ];
+          nextId = id;
+          pos = [ (valueAtom fKey cur matcher.val) ];
         }
-      )
-        (v "V${toString id}")
+      else
+        containsValue "${prefix}_cnt_${toString (id + 1)}" cur fKey id (d.term matcher.val)
+    else if matcher.__match == "oneOf" then
+      anyOf "${prefix}_one_${toString id}" cur (compileField prefix cur [ fKey ]) (id + 1) matcher.vals
+    else if matcher.__match == "neq" then
+      noneOf "${prefix}_neq_${toString id}" cur (compileField prefix cur [ fKey ] (id + 1) matcher.val)
     else if
       b.elem matcher.__match [
         "gt"
@@ -180,680 +263,387 @@ let
         "matches"
       ]
     then
-      (
-        valV:
-        (emptyOut (id + 1))
-        // {
-          pos = [
-            [
-              "val"
-              fKey
-              curV
-              valV
-            ]
-            [
-              matcher.__match
-              valV
-              matcher.val
-            ]
-          ];
-        }
-      )
-        (v "V${toString id}")
-    else if matcher.__match == "contains" then
-      if h.isInstRef matcher.val then
-        (emptyOut id)
-        // {
-          pos = [
-            [
-              "ref"
-              fKey
-              curV
-              (h.renderKind matcher.val.__inst.kind)
-              matcher.val.__inst.name
-            ]
-          ];
-        }
-      else
-        (
-          valV:
-          (
-            auxName:
-            (emptyOut (id + 2))
-            // {
-              pos = [
-                [
-                  auxName
-                  curV
-                ]
-              ];
-              rules = [
-                {
-                  head = [
-                    auxName
-                    curV
-                  ];
-                  pos = [
-                    [
-                      "val"
-                      fKey
-                      curV
-                      matcher.val
-                    ]
-                  ];
-                  neg = [ ];
-                }
-                {
-                  head = [
-                    auxName
-                    curV
-                  ];
-                  pos = [
-                    [
-                      "val"
-                      fKey
-                      curV
-                      valV
-                    ]
-                    [
-                      "hasInfix"
-                      valV
-                      matcher.val
-                    ]
-                  ];
-                  neg = [ ];
-                }
-              ];
-            }
-          )
-            "${prefix}_cnt_${toString (id + 1)}"
-        )
-          (v "V${toString id}")
-    else if matcher.__match == "oneOf" then
-      (
-        auxName:
-        (
-          compiledList:
-          (emptyOut compiledList.nextId)
-          // {
-            pos = [ (auxHead auxName rootV curV) ];
-            inherit (compiledList) rules;
-            inherit (compiledList) exts;
-          }
-        )
-          (
-            b.foldl'
-              (
-                acc: cand:
-                (c: {
-                  rules = acc.rules ++ c.rules ++ wrapAux auxName rootV curV c;
-                  exts = acc.exts // c.exts;
-                  inherit (c) nextId;
-                })
-                  (compileMatcherAt prefix acc.nextId rootV curV [ fKey ] cand)
-              )
-              {
-                rules = [ ];
-                exts = { };
-                nextId = id + 1;
-              }
-              matcher.vals
-          )
-      )
-        "${prefix}_one_${toString id}"
-    else if matcher.__match == "neq" then
-      (
-        auxName:
-        (
-          inner:
-          (emptyOut inner.nextId)
-          // {
-            pos = [
-              [
-                "node"
-                rootV
-              ]
-              [
-                "node"
-                curV
-              ]
-            ];
-            neg = [ (auxHead auxName rootV curV) ];
-            rules = inner.rules ++ wrapAux auxName rootV curV inner;
-            inherit (inner) exts;
-          }
-        )
-          (compileMatcherAt prefix (id + 1) rootV curV [ fKey ] matcher.val)
-      )
-        "${prefix}_neq_${toString id}"
+      testValue fKey cur id [
+        matcher.__match
+        (varAt id)
+        (d.term matcher.val)
+      ]
     else
-      (emptyOut id) // { unsat = true; };
+      never id;
 
-  compileNestedDirect =
-    prefix: id: rootV: curV: fieldPath: matcher:
-    b.foldl' (
-      acc: k:
-      mergeOut acc (compileMatcherAt prefix acc.nextId rootV curV (fieldPath ++ [ k ]) matcher.${k})
-    ) (emptyOut id) (h.names matcher);
+  # A list holds the item as a value of its own; a string holds it as a substring.
+  containsValue =
+    aux: cur: fKey: id: val:
+    nothing
+    // {
+      nextId = id + 2;
+      pos = [
+        [
+          aux
+          cur
+        ]
+      ];
+      rules =
+        map
+          (pos: {
+            head = [
+              aux
+              cur
+            ];
+            inherit pos;
+            neg = [ ];
+            aggs = [ ];
+          })
+          [
+            [
+              [
+                "val"
+                fKey
+                cur
+                val
+              ]
+            ]
+            [
+              [
+                "val"
+                fKey
+                cur
+                (varAt id)
+              ]
+              [
+                "hasInfix"
+                (varAt id)
+                val
+              ]
+            ]
+          ];
+    };
 
-  compileNestedRefHop =
-    prefix: id: rootV: curV: fieldPath: matcher:
+  # Nested attrset OR ref-field traversal (`{ system = { darwin = true; }; }`)!
+  # Match either nested field `fKey.sub` OR ref-hop `ref(fKey, curV, K, N), nodeOf(T, K, N)`!
+  compileNested =
+    prefix: cur: path: id: matcher:
     (
-      kV: nV: tV:
+      aux: direct:
       (
-        sub:
-        sub
+        hopped:
+        nothing
         // {
+          inherit (hopped) nextId;
           pos = [
             [
-              "ref"
-              (h.renderKind fieldPath)
-              curV
-              kV
-              nV
+              aux
+              root
+              cur
             ]
-            [
-              "nodeOf"
-              tV
-              kV
-              nV
-            ]
-          ]
-          ++ sub.pos;
+          ];
+          rules = direct.rules ++ auxRule aux cur direct ++ hopped.rules ++ auxRule aux cur hopped;
+          exts = direct.exts // hopped.exts;
         }
       )
         (
-          b.foldl' (acc: k: mergeOut acc (compileMatcherAt prefix acc.nextId rootV tV [ k ] matcher.${k})) (
-            emptyOut
-              (id + 3)
-          ) (h.names matcher)
+          hop (h.renderKind path) cur direct.nextId (
+            target:
+            allOf (nextId: k: compileField prefix target [ k ] nextId matcher.${k}) (direct.nextId + 3) (
+              h.names matcher
+            )
+          )
         )
     )
-      (v "V${toString id}")
-      (v "V${toString (id + 1)}")
-      (v "V${toString (id + 2)}");
-
-  compileNestedMatcher =
-    prefix: id: rootV: curV: fieldPath: matcher:
-    (
-      auxName:
+      "${prefix}_nst_${toString id}"
       (
-        direct:
-        (
-          hopped:
-          (emptyOut hopped.nextId)
-          // {
-            pos = [ (auxHead auxName rootV curV) ];
-            rules =
-              direct.rules
-              ++ wrapAux auxName rootV curV direct
-              ++ hopped.rules
-              ++ wrapAux auxName rootV curV hopped;
-            exts = direct.exts // hopped.exts;
-          }
+        allOf (nextId: k: compileField prefix cur (path ++ [ k ]) nextId matcher.${k}) (id + 1) (
+          h.names matcher
         )
-          (compileNestedRefHop prefix direct.nextId rootV curV fieldPath matcher)
-      )
-        (compileNestedDirect prefix (id + 1) rootV curV fieldPath matcher)
-    )
-      "${prefix}_nst_${toString id}";
+      );
+
+  # Follow the ref field `fKey` of `cur` to its target node.
+  hop =
+    fKey: cur: id: compile:
+    before [
+      [
+        "ref"
+        fKey
+        cur
+        (varAt id)
+        (varAt (id + 1))
+      ]
+      [
+        "nodeOf"
+        (varAt (id + 2))
+        (varAt id)
+        (varAt (id + 1))
+      ]
+    ] (compile (varAt (id + 2)));
 
   # ── Compile Selector AST node into Datalog ──
-  compileRuleSelector =
-    prefix: id: curV: fn:
+  compileRule =
+    aux: cur: id: fn:
     (
-      auxName:
-      (
-        c:
-        (emptyOut (id + 1))
-        // {
-          pos = [
-            [
-              auxName
-              curV
-            ]
-          ];
-          # a rule with a string literal derives nothing; `validate` reports its errors
-          rules = if c.errors == [ ] then [ c.rule ] else [ ];
-        }
-      )
-        (
-          dr.ruleWith null (body: {
-            atom = [
-              auxName
-              (body.scope or (v "S"))
-            ];
-          }) "at.rule" fn
-        )
+      compiled:
+      nothing
+      // {
+        nextId = id + 1;
+        pos = [
+          [
+            aux
+            cur
+          ]
+        ];
+        # a rule with a string literal derives nothing; `validate` reports its errors
+        rules = h.optional (compiled.errors == [ ]) compiled.rule;
+      }
     )
-      "${prefix}_rul_${toString id}";
+      (
+        dr.ruleWith null (body: {
+          atom = [
+            aux
+            (body.scope or { var = "S"; })
+          ];
+        }) "at.rule" fn
+      );
 
   compileAxis =
-    prefix: id: rootV: curV: node:
+    prefix: cur: id: node:
     if node.axis == "parent" then
-      (
-        pV:
-        (
-          sub:
-          sub
-          // {
-            pos = [
-              [
-                "parent"
-                curV
-                pV
-              ]
-            ]
-            ++ sub.pos;
-          }
-        )
-          (compileNode prefix (id + 1) rootV pV node.item)
-      )
-        (v "V${toString id}")
+      before [
+        [
+          "parent"
+          cur
+          (varAt id)
+        ]
+      ] (compileNode prefix (varAt id) (id + 1) node.item)
     else if node.axis == "under" then
-      (
-        aV:
-        (
-          sub:
-          sub
-          // {
-            pos = [
-              [
-                "ancestor"
-                curV
-                aV
-              ]
-            ]
-            ++ sub.pos;
-          }
-        )
-          (compileNode prefix (id + 1) rootV aV node.item)
-      )
-        (v "V${toString id}")
+      before [
+        [
+          "ancestor"
+          cur
+          (varAt id)
+        ]
+      ] (compileNode prefix (varAt id) (id + 1) node.item)
     else if node.axis == "has" then
-      (
-        dV:
-        (
-          sub:
-          sub
-          // {
-            pos = [
-              [
-                "ancestor"
-                dV
-                curV
-              ]
-            ]
-            ++ sub.pos;
-          }
-        )
-          (compileNode prefix (id + 1) rootV dV node.item)
-      )
-        (v "V${toString id}")
+      before [
+        [
+          "ancestor"
+          (varAt id)
+          cur
+        ]
+      ] (compileNode prefix (varAt id) (id + 1) node.item)
     else if node.axis == "sibling" then
-      (
-        pV: sV:
-        (
-          sub:
-          sub
-          // {
-            pos = [
-              [
-                "parent"
-                curV
-                pV
-              ]
-              [
-                "parent"
-                sV
-                pV
-              ]
-              [
-                "neq"
-                curV
-                sV
-              ]
-            ]
-            ++ sub.pos;
-          }
-        )
-          (compileNode prefix (id + 2) rootV sV node.item)
-      )
-        (v "V${toString id}")
-        (v "V${toString (id + 1)}")
-    else if node.axis == "nearest" then
-      if node.of.__sel == "kind" then
-        (
-          nV:
-          (
-            sub:
-            sub
-            // {
-              pos = [
-                [
-                  "nearest"
-                  (h.renderKind node.of.kind)
-                  curV
-                  nV
-                ]
-              ]
-              ++ sub.pos;
-            }
-          )
-            (compileNode prefix (id + 1) rootV nV node.item)
-        )
-          (v "V${toString id}")
-      else
-        (emptyOut id) // { unsat = true; }
+      before [
+        [
+          "parent"
+          cur
+          (varAt id)
+        ]
+        [
+          "parent"
+          (varAt (id + 1))
+          (varAt id)
+        ]
+        [
+          "neq"
+          cur
+          (varAt (id + 1))
+        ]
+      ] (compileNode prefix (varAt (id + 1)) (id + 2) node.item)
+    else if node.axis == "nearest" && node.of.__sel == "kind" then
+      before [
+        [
+          "nearest"
+          (h.renderKind node.of.kind)
+          cur
+          (varAt id)
+        ]
+      ] (compileNode prefix (varAt id) (id + 1) node.item)
     else if node.axis == "child" then
-      # Universal: has >= 1 child AND no child fails `node.item`!
-      (
-        okName: badName: cV:
-        (
-          sub:
-          (emptyOut sub.nextId)
-          // {
+      everyChild "${prefix}_cok_${toString id}" "${prefix}_cbad_${toString (id + 1)}" cur (varAt (
+        id + 2
+      )) (compileNode prefix (varAt (id + 2)) (id + 3) node.item)
+    else
+      never id;
+
+  # Universal: has >= 1 child AND no child fails the item!
+  everyChild =
+    ok: bad: cur: child: item:
+    nothing
+    // {
+      inherit (item) exts nextId;
+      pos = [
+        [
+          "hasChild"
+          cur
+        ]
+      ];
+      neg = [
+        [
+          bad
+          root
+          cur
+        ]
+      ];
+      rules =
+        item.rules
+        ++ auxRule ok child item
+        ++ [
+          {
+            head = [
+              bad
+              root
+              cur
+            ];
             pos = [
               [
-                "hasChild"
-                curV
+                "node"
+                root
+              ]
+              [
+                "parent"
+                child
+                cur
               ]
             ];
-            neg = [ (auxHead badName rootV curV) ];
-            rules =
-              sub.rules
-              ++ wrapAux okName rootV cV sub
-              ++ [
-                {
-                  head = auxHead badName rootV curV;
-                  pos = [
-                    [
-                      "node"
-                      rootV
-                    ]
-                    [
-                      "parent"
-                      cV
-                      curV
-                    ]
-                  ];
-                  neg = [ (auxHead okName rootV cV) ];
-                }
-              ];
-            inherit (sub) exts;
+            neg = [
+              [
+                ok
+                root
+                child
+              ]
+            ];
+            aggs = [ ];
           }
-        )
-          (compileNode prefix (id + 3) rootV cV node.item)
-      )
-        "${prefix}_cok_${toString id}"
-        "${prefix}_cbad_${toString (id + 1)}"
-        (v "V${toString (id + 2)}")
+        ];
+    };
+
+  # The one atom of a selector that names a fact or a solved relation, else null.
+  atomOf =
+    cur: node:
+    if node.__sel == "kind" then
+      [
+        "kind"
+        (h.renderKind node.kind)
+        cur
+      ]
+    else if node.__sel == "instance" then
+      [
+        "nodeOf"
+        cur
+        (h.renderKind node.kind)
+        node.name
+      ]
+    else if node.__sel == "aspect" then
+      [
+        "has:aspect:${h.renderKind node.path}"
+        cur
+      ]
+    else if node.__sel == "kitRole" then
+      [
+        "has:krole:${node.kit}:${node.role}"
+        cur
+      ]
+    else if node.__sel == "assemblyRole" then
+      [
+        "has:arole:${node.assembly}:${node.role}"
+        cur
+      ]
+    else if node.__sel == "rel" then
+      [
+        node.rel
+        cur
+      ]
+    else if node.__sel == "bool" && node.val then
+      [
+        "node"
+        cur
+      ]
     else
-      (emptyOut id) // { unsat = true; };
+      null;
 
   compileNode =
-    prefix: id: rootV: curV: node:
-    if node.__sel == "bool" then
-      if node.val then
-        (emptyOut id)
+    prefix: cur: id: node:
+    (
+      atom:
+      if atom != null then
+        nothing
         // {
-          pos = [
-            [
-              "node"
-              curV
-            ]
-          ];
+          nextId = id;
+          pos = [ atom ];
         }
-      else
-        (emptyOut id) // { unsat = true; }
-    else if node.__sel == "error" then
-      (emptyOut id) // { unsat = true; }
-    else if node.__sel == "kind" then
-      (emptyOut id)
-      // {
-        pos = [
-          [
-            "kind"
-            (h.renderKind node.kind)
-            curV
-          ]
-        ];
-      }
-    else if node.__sel == "instance" then
-      (emptyOut id)
-      // {
-        pos = [
+      else if node.__sel == "all" then
+        allOf (compileNode prefix cur) id node.items
+      else if node.__sel == "where" then
+        allOf (nextId: k: compileField prefix cur [ k ] nextId node.match.${k}) id (h.names node.match)
+      else if node.__sel == "any" then
+        anyOf "${prefix}_any_${toString id}" cur (compileNode prefix cur) (id + 1) node.items
+      else if node.__sel == "not" then
+        noneOf "${prefix}_not_${toString id}" cur (compileNode prefix cur (id + 1) node.item)
+      else if node.__sel == "axis" then
+        compileAxis prefix cur id node
+      else if node.__sel == "rule" then
+        compileRule "${prefix}_rul_${toString id}" cur id node.fn
+      else if node.__sel == "via" && h.isFieldRef node.field then
+        hop (h.renderKind node.field.__field.path) cur id (
+          target: compileNode prefix target (id + 3) node.item
+        )
+      else if node.__sel == "targetOf" && h.isFieldRef node.field then
+        before [
           [
             "nodeOf"
-            curV
-            (h.renderKind node.kind)
-            node.name
+            cur
+            (varAt id)
+            (varAt (id + 1))
           ]
-        ];
-      }
-    else if node.__sel == "aspect" then
-      (emptyOut id)
-      // {
-        pos = [
           [
-            "has:aspect:${h.renderKind node.path}"
-            curV
+            "ref"
+            (h.renderKind node.field.__field.path)
+            (varAt (id + 2))
+            (varAt id)
+            (varAt (id + 1))
           ]
-        ];
-      }
-    else if node.__sel == "kitRole" then
-      (emptyOut id)
-      // {
-        pos = [
-          [
-            "has:krole:${node.kit}:${node.role}"
-            curV
-          ]
-        ];
-      }
-    else if node.__sel == "assemblyRole" then
-      (emptyOut id)
-      // {
-        pos = [
-          [
-            "has:arole:${node.assembly}:${node.role}"
-            curV
-          ]
-        ];
-      }
-    else if node.__sel == "rel" then
-      (emptyOut id)
-      // {
-        pos = [
-          [
-            node.rel
-            curV
-          ]
-        ];
-      }
-    else if node.__sel == "rule" then
-      compileRuleSelector prefix id curV node.fn
-    else if node.__sel == "where" then
-      b.foldl' (
-        acc: k: mergeOut acc (compileMatcherAt prefix acc.nextId rootV curV [ k ] node.match.${k})
-      ) (emptyOut id) (h.names node.match)
-    else if node.__sel == "all" then
-      b.foldl' (
-        acc: it: mergeOut acc (compileNode prefix acc.nextId rootV curV it)
-      ) (emptyOut id) node.items
-    else if node.__sel == "any" then
-      (
-        auxName:
-        (
-          res:
-          (emptyOut res.nextId)
-          // {
-            pos = [ (auxHead auxName rootV curV) ];
-            inherit (res) rules exts;
-          }
-        )
-          (
-            b.foldl'
-              (
-                acc: it:
-                (c: {
-                  rules = acc.rules ++ c.rules ++ wrapAux auxName rootV curV c;
-                  exts = acc.exts // c.exts;
-                  inherit (c) nextId;
-                })
-                  (compileNode prefix acc.nextId rootV curV it)
-              )
-              {
-                rules = [ ];
-                exts = { };
-                nextId = id + 1;
-              }
-              node.items
-          )
-      )
-        "${prefix}_any_${toString id}"
-    else if node.__sel == "not" then
-      (
-        auxName:
-        (
-          inner:
-          (emptyOut inner.nextId)
-          // {
-            pos = [
-              [
-                "node"
-                rootV
-              ]
-              [
-                "node"
-                curV
-              ]
-            ];
-            neg = [ (auxHead auxName rootV curV) ];
-            rules = inner.rules ++ wrapAux auxName rootV curV inner;
-            inherit (inner) exts;
-          }
-        )
-          (compileNode prefix (id + 1) rootV curV node.item)
-      )
-        "${prefix}_not_${toString id}"
-    else if node.__sel == "axis" then
-      compileAxis prefix id rootV curV node
-    else if node.__sel == "via" && h.isFieldRef node.field then
-      (
-        kV: nV: tV:
-        (
-          sub:
-          sub
-          // {
-            pos = [
-              [
-                "ref"
-                (h.renderKind node.field.__field.path)
-                curV
-                kV
-                nV
-              ]
-              [
-                "nodeOf"
-                tV
-                kV
-                nV
-              ]
-            ]
-            ++ sub.pos;
-          }
-        )
-          (compileNode prefix (id + 3) rootV tV node.item)
-      )
-        (v "V${toString id}")
-        (v "V${toString (id + 1)}")
-        (v "V${toString (id + 2)}")
-    else if node.__sel == "targetOf" && h.isFieldRef node.field then
-      (
-        kV: nV: sV:
-        (
-          sub:
-          sub
-          // {
-            pos = [
-              [
-                "nodeOf"
-                curV
-                kV
-                nV
-              ]
-              [
-                "ref"
-                (h.renderKind node.field.__field.path)
-                sV
-                kV
-                nV
-              ]
-            ]
-            ++ sub.pos;
-          }
-        )
-          (compileNode prefix (id + 3) rootV sV node.item)
-      )
-        (v "V${toString id}")
-        (v "V${toString (id + 1)}")
-        (v "V${toString (id + 2)}")
-    else if node.__sel == "pred" then
-      (
-        extName:
-        (emptyOut (id + 1))
+        ] (compileNode prefix (varAt (id + 2)) (id + 3) node.item)
+      else if node.__sel == "pred" then
+        nothing
         // {
+          nextId = id + 1;
           pos = [
             [
               "scope"
-              curV
+              cur
             ]
             [
-              extName
-              curV
+              "ext:${prefix}_pred_${toString id}"
+              cur
             ]
           ];
           exts = {
-            ${extName} = node.fn;
+            "ext:${prefix}_pred_${toString id}" = node.fn;
           };
         }
-      )
-        "ext:${prefix}_pred_${toString id}"
-    else
-      (emptyOut id) // { unsat = true; };
+      else
+        never id
+    )
+      (atomOf cur node);
 
   # Compile a top-level `at` selector into rules deriving `headAtom` (e.g. `[ "requested" aKey S ]`)!
   compile =
     prefix: headArgs: sel:
-    (
-      sV:
-      (compiled: {
-        rules =
-          compiled.rules
-          ++ (
-            if compiled.unsat then
-              [ ]
-            else
-              [
-                {
-                  head = headArgs ++ [ sV ];
-                  pos = [
-                    [
-                      "scope"
-                      sV
-                    ]
-                  ]
-                  ++ compiled.pos;
-                  inherit (compiled) neg aggs;
-                }
-              ]
-          );
-        inherit (compiled) exts;
-      })
-        (compileNode prefix 1 sV sV (s.toAst sel))
-    )
-      (v "S0");
+    (body: {
+      rules =
+        body.rules
+        ++ h.optional (!body.unsat) {
+          head = headArgs ++ [ root ];
+          pos = [
+            [
+              "scope"
+              root
+            ]
+          ]
+          ++ body.pos;
+          inherit (body) neg aggs;
+        };
+      inherit (body) exts;
+    })
+      (compileNode prefix root 1 (s.toAst sel));
 in
 {
   inherit compile;

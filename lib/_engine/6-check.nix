@@ -128,7 +128,7 @@ let
 
   # A check question names an instance; inside the fleet it stands for its one scope.
   scopeResolver =
-    facts:
+    nodeRows:
     (
       idx: kind: name:
       (
@@ -153,17 +153,11 @@ let
       )
         (idx."${kind}:${name}" or [ ])
     )
-      (
-        b.mapAttrs (_: map (a: b.elemAt a 1)) (
-          b.groupBy (a: "${b.elemAt a 2}:${b.elemAt a 3}") (
-            b.filter (a: b.length a == 4 && b.head a == "nodeOf") facts
-          )
-        )
-      );
+      (b.mapAttrs (_: map (a: b.elemAt a 1)) (b.groupBy (a: "${b.elemAt a 2}:${b.elemAt a 3}") nodeRows));
 
   # Check questions take literals built from refs; an instance stands for its one scope.
   questions =
-    solved: facts: invs:
+    solved: nodeRows: invs:
     (resolve: {
       why = l: dr.ask resolve "check.why" l (d.why solved.rules solved.model);
       whyNot = l: dr.ask resolve "check.whyNot" l (d.whyNot solved.rules solved.model);
@@ -172,7 +166,7 @@ let
         p: n: dr.ask resolve "check.judge" p (pa: dr.ask resolve "check.judge" n (d.judge solved.model pa));
       bad = badLiterals invs;
     })
-      (scopeResolver facts);
+      (scopeResolver nodeRows);
 
   # `result.check.bad.<invariant> scope` is the violation row as a literal (an instance joins to its scope).
   badLiterals =
@@ -232,173 +226,115 @@ let
   # Fields explicitly queried by invariant rules (for sound lazy `opaque` checks!)
   referencedFieldsIn =
     rules:
-    h.uniq (
+    h.keySet (
       b.concatMap (
-        r:
-        b.concatMap (
-          a:
-          if
-            b.length a >= 2
-            && (b.head a == "val" || b.head a == "ref" || b.head a == "hasField")
-            && b.isString (b.elemAt a 1)
-          then
-            [ (b.elemAt a 1) ]
-          else
-            [ ]
-        ) ((r.pos or [ ]) ++ (r.neg or [ ]))
-      ) rules
+        a:
+        h.optional (
+          b.length a >= 2
+          && (b.head a == "val" || b.head a == "ref" || b.head a == "hasField")
+          && b.isString (b.elemAt a 1)
+        ) (b.elemAt a 1)
+      ) (b.concatMap (rule: rule.pos ++ rule.neg) rules)
     );
 
-  allFactsOf =
-    decl: tree: act: routed: allErrors:
-    tree.edbFacts
-    ++ act.memberFacts
-    ++ act.hasFacts
-    ++ b.concatLists (
-      h.mapAttrsToList (relName: _: act.solved.db."rel:${relName}".rows or [ ]) decl.relations
+  # Everything a rule may read after routing: `edb` per relation for the solver, and `facts` as one list.
+  factsOf =
+    tree: act: routed: allErrors:
+    (edge: error: {
+      facts = tree.edbFacts ++ act.model.hasFacts ++ act.model.relFacts ++ edge ++ error;
+      edb = act.model.edb // {
+        inherit edge error;
+      };
+    })
+      (map (e: [
+        "edge"
+        e.sink
+        e.from
+        e.to
+      ]) routed.edges)
+      (
+        map (
+          e:
+          d.atom [
+            "error"
+            (e.code or "error")
+            (e.from or "<unknown>")
+          ]
+        ) allErrors
+      );
+
+  violationOf =
+    messages: a:
+    (
+      name:
+      {
+        invariant = name;
+        at = if b.length a == 3 then b.elemAt a 2 else h.drop 2 a;
+        atom = a;
+      }
+      // (if messages.${name} or null == null then { } else { message = messages.${name}; })
     )
-    ++ map (e: [
-      "edge"
-      e.sink
-      e.from
-      e.to
-    ]) routed.edges
-    ++ map (e: [
-      "error"
-      (e.code or "error")
-      (e.from or "<unknown>")
-    ]) allErrors;
+      (b.elemAt a 1);
 
   runInvariants =
-    loaded: decl: tree: act: routed: allErrors:
-    if decl.invariants == { } then
-      {
-        ok = true;
-        violations = [ ];
-        incomplete = [ ];
-        opaque = [ ];
-        certified = true;
-        certificate = null;
-        lean = d.leanVerdict { } [ ] (allFactsOf decl tree act routed allErrors);
-        seal = {
-          binding = {
-            engine = self._meta.engineHash;
-            modules = loaded.modulesHash;
-          };
-          ok = allErrors == [ ] && act.undefined == [ ];
-          violations = [ ];
-          incomplete = [ ];
-          opaque = [ ];
-          certified = true;
-        };
-      }
-      // questions (d.solveProgram { } [ ] (allFactsOf decl tree act routed allErrors)) (allFactsOf decl
-        tree
-        act
-        routed
-        allErrors
-      ) { }
-      // {
-        invErrors = [ ];
-      }
-    else
+    loaded: decl: known: act: opaqueFields: allErrors:
+    (
+      compiled: shapeErrors: messages:
       (
-        invC: invMsgs:
+        solved: opaque:
         (
-          shapeErrs:
+          violations: incomplete: certified:
           (
-            invRules:
-            (
-              refFields:
-              (
-                opaqueHits:
-                (
-                  allFacts:
-                  (
-                    solved:
-                    (
-                      violations: incomplete: certified:
-                      (
-                        verdictOk:
-                        questions solved allFacts decl.invariants
-                        // {
-                          ok = verdictOk;
-                          inherit
-                            violations
-                            incomplete
-                            certified
-                            ;
-                          opaque = opaqueHits;
-                          inherit (solved) certificate;
-                          lean = d.leanVerdict { } invRules allFacts;
-                          seal = {
-                            binding = {
-                              engine = self._meta.engineHash;
-                              modules = loaded.modulesHash;
-                            };
-                            ok = verdictOk && allErrors == [ ] && act.undefined == [ ];
-                            inherit
-                              violations
-                              incomplete
-                              certified
-                              ;
-                            opaque = opaqueHits;
-                          };
-                          invErrors = shapeErrs ++ solved.errors;
-                        }
-                      )
-                        (
-                          violations == [ ]
-                          && incomplete == [ ]
-                          && opaqueHits == [ ]
-                          && shapeErrs == [ ]
-                          && solved.errors == [ ]
-                        )
-                    )
-                      (map (
-                        a:
-                        (
-                          invName: msg:
-                          {
-                            invariant = invName;
-                            at = if b.length a == 3 then b.elemAt a 2 else h.drop 2 a;
-                            atom = a;
-                          }
-                          // (if msg != null then { message = msg; } else { })
-                        )
-                          (b.elemAt a 1)
-                          (invMsgs.${b.elemAt a 1} or null)
-                      ) (b.filter (a: b.head a == "bad") solved.model.true))
-                      (map (
-                        a:
-                        (
-                          invName: msg:
-                          {
-                            invariant = invName;
-                            at = if b.length a == 3 then b.elemAt a 2 else h.drop 2 a;
-                            atom = a;
-                          }
-                          // (if msg != null then { message = msg; } else { })
-                        )
-                          (b.elemAt a 1)
-                          (invMsgs.${b.elemAt a 1} or null)
-                      ) (b.filter (a: b.head a == "bad") solved.model.undefined))
-                      (d.verifyCertificate solved.rules solved.certificate)
-                  )
-                    (d.solveProgram { } invRules allFacts)
-                )
-                  (allFactsOf decl tree act routed allErrors)
-              )
-                (b.filter (op: b.elem op.field refFields) tree.opaqueFields)
-            )
-              (referencedFieldsIn invRules)
+            ok:
+            questions solved known.edb.nodeOf decl.invariants
+            // {
+              inherit
+                ok
+                violations
+                incomplete
+                opaque
+                certified
+                ;
+              certificate = if decl.invariants == { } then null else solved.certificate;
+              lean = d.leanVerdict { } compiled.rules known.facts;
+              seal = {
+                binding = {
+                  engine = self._meta.engineHash;
+                  modules = loaded.modulesHash;
+                };
+                ok = ok && allErrors == [ ] && act.undefined == [ ];
+                inherit
+                  violations
+                  incomplete
+                  opaque
+                  certified
+                  ;
+              };
+              invErrors = shapeErrors ++ solved.errors;
+            }
           )
-            invC.rules
+            (
+              violations == [ ]
+              && incomplete == [ ]
+              && opaque == [ ]
+              && shapeErrors == [ ]
+              && solved.errors == [ ]
+            )
         )
-          (invShapeErrors decl.invariants ++ invC.errors)
+          (map (violationOf messages) (solved.db.bad.rows or [ ]))
+          (map (violationOf messages) (b.filter (a: b.head a == "bad") solved.model.undefined))
+          (decl.invariants == { } || d.verifyCertificate solved.rules solved.certificate)
       )
-        (compileInvariants decl.invariants)
-        (invMessagesOf decl.invariants);
+        (d.solve { inherit (known) edb facts; } compiled.rules)
+        (
+          (fields: if fields == { } then [ ] else b.filter (op: fields ? ${op.field}) opaqueFields) (
+            referencedFieldsIn compiled.rules
+          )
+        )
+    )
+      (compileInvariants decl.invariants)
+      (invShapeErrors decl.invariants ++ (compileInvariants decl.invariants).errors)
+      (invMessagesOf decl.invariants);
 
   checkAll =
     loaded: decl: tree: act: routed:
@@ -409,12 +345,12 @@ let
         warnings = deadSinkWarnings decl routed;
         check = b.removeAttrs invRes [ "invErrors" ];
       })
-        (runInvariants loaded decl tree act routed baseErrors)
+        (runInvariants loaded decl (factsOf tree act routed baseErrors) act tree.opaqueFields baseErrors)
     )
       (
         loaded.loadErrors ++ decl.declErrors ++ tree.treeErrors ++ act.activateErrors ++ routed.routeErrors
       );
 in
 {
-  inherit allFactsOf checkAll;
+  inherit factsOf checkAll;
 }

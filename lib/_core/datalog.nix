@@ -1122,6 +1122,7 @@ in
   inherit
     mkVar
     comparisons
+    term
     atom
     solve
     solveProgram

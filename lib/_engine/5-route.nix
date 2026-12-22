@@ -32,68 +32,47 @@ let
   knownReq = q: b.isAttrs q && b.any (k: q ? ${k}) requestKinds;
 
   # Evaluate any selector against Stage 4's solved Datalog model (supports aspects, relations, `where`, `nearest`, `via`, `targetOf`, `rule`!)
-  scopeMatchesSel =
-    decl: tree: act: targetScope: sel:
-    (
-      ast:
-      if ast.__sel == "bool" then
-        ast.val
-      else if ast.__sel == "kind" then
-        b.elem targetScope.kindKey (decl.subtypes.${h.renderKind ast.kind} or [ (h.renderKind ast.kind) ])
-      else if ast.__sel == "instance" then
-        targetScope.kindKey == h.renderKind ast.kind && targetScope.name == ast.name
-      else if ast.__sel == "aspect" then
-        act.solved.model.holds [
-          "has:aspect:${h.renderKind ast.path}"
-          targetScope.id
-        ]
-      else if ast.__sel == "kitRole" then
-        act.solved.model.holds [
-          "has:krole:${ast.kit}:${ast.role}"
-          targetScope.id
-        ]
-      else if ast.__sel == "assemblyRole" then
-        act.solved.model.holds [
-          "has:arole:${ast.assembly}:${ast.role}"
-          targetScope.id
-        ]
-      else if ast.__sel == "rel" then
-        act.solved.model.holds [
-          ast.rel
-          targetScope.id
-        ]
-      else
-        (
-          comp:
-          (
-            solved:
-            solved.model.holds [
-              "__q"
-              targetScope.id
-            ]
-          )
-            (
-              d.solveProgramWith
-                {
-                  ext = b.mapAttrs (
-                    _: fn: ts:
-                    fn (tree.scopeView.${b.elemAt ts 0} or (b.elemAt ts 0)) == true
-                  ) comp.exts;
-                }
-                comp.rules
-                (
-                  tree.edbFacts
-                  ++ act.memberFacts
-                  ++ act.hasFacts
-                  ++ b.concatLists (
-                    h.mapAttrsToList (relName: _: act.solved.db."rel:${relName}".rows or [ ]) decl.relations
-                  )
-                )
-            )
-        )
-          (sc.compile "q" [ "__q" ] ast)
-    )
-      (s.toAst sel);
+  matcherOf =
+    decl: tree: act: ast:
+    if ast.__sel == "bool" then
+      _: ast.val
+    else if ast.__sel == "kind" then
+      (kinds: scope: b.elem scope.kindKey kinds) (
+        decl.subtypes.${h.renderKind ast.kind} or [ (h.renderKind ast.kind) ]
+      )
+    else if ast.__sel == "instance" then
+      scope: scope.kindKey == h.renderKind ast.kind && scope.name == ast.name
+    else if ast.__sel == "aspect" then
+      holdsOn act.solved "has:aspect:${h.renderKind ast.path}"
+    else if ast.__sel == "kitRole" then
+      holdsOn act.solved "has:krole:${ast.kit}:${ast.role}"
+    else if ast.__sel == "assemblyRole" then
+      holdsOn act.solved "has:arole:${ast.assembly}:${ast.role}"
+    else if ast.__sel == "rel" then
+      holdsOn act.solved ast.rel
+    else
+      (
+        compiled:
+        holdsOn (d.solve {
+          ext = b.mapAttrs (
+            _: fn: ts:
+            fn (tree.scopeView.${b.head ts} or (b.head ts)) == true
+          ) compiled.exts;
+          inherit (act.model) edb;
+          facts = [ ];
+        } compiled.rules) "__q"
+      )
+        (sc.compile "q" [ "__q" ] ast);
+
+  holdsOn =
+    solved: rel: scope:
+    solved.model.holds [
+      rel
+      scope.id
+    ];
+  scopesMatching =
+    decl: tree: act: sel:
+    b.filter (matcherOf decl tree act (s.toAst sel));
 
   answerTreeReq =
     decl: tree: act: scope: q:
@@ -109,21 +88,17 @@ let
     else if q ? parent then
       if scope.parent == null then null else tree.scopeView.${scope.parent.id}
     else if q ? children then
-      map (c: tree.scopeView.${c.id}) (
-        b.filter (c: scopeMatchesSel decl tree act c q.children) scope.children
-      )
+      map (c: tree.scopeView.${c.id}) (scopesMatching decl tree act q.children scope.children)
     else if q ? descendants then
-      map (c: tree.scopeView.${c.id}) (
-        b.filter (c: scopeMatchesSel decl tree act c q.descendants) scope.descendants
-      )
+      map (c: tree.scopeView.${c.id}) (scopesMatching decl tree act q.descendants scope.descendants)
     else if q ? scopesOf && h.isInstRef q.scopesOf then
       map (scObj: tree.scopeView.${scObj.id}) (
         tree.byInst.${h.renderKind q.scopesOf.__inst.kind}.${q.scopesOf.__inst.name} or [ ]
       )
     else if q ? holds then
-      scopeMatchesSel decl tree act scope q.holds
+      matcherOf decl tree act (s.toAst q.holds) scope
     else if q ? active then
-      act.activeByScope.${scope.id} or [ ]
+      map (x: x.aKey) (act.activeAt.${scope.id} or [ ])
     else if q ? instances && h.isKindRef q.instances then
       b.concatMap (
         subK:
@@ -142,9 +117,7 @@ let
         ) (tree.instData.${subK} or { })
       ) (decl.subtypes.${h.renderKind q.instances.__kind} or [ (h.renderKind q.instances.__kind) ])
     else if q ? scopes then
-      map (scObj: tree.scopeView.${scObj.id}) (
-        b.filter (scObj: scopeMatchesSel decl tree act scObj q.scopes) tree.scopes
-      )
+      map (scObj: tree.scopeView.${scObj.id}) (scopesMatching decl tree act q.scopes tree.scopes)
     else if q ? graph then
       {
         scopes = map (scObj: tree.scopeView.${scObj.id}) tree.scopes;
@@ -1300,8 +1273,8 @@ let
         )
           (b.concatMap (
             scObj:
-            map (aKey: evalAspectAtScope decl tree act st.memo scObj aKey decl.aspects.${aKey}) (
-              act.activeByScope.${scObj.id} or [ ]
+            map (x: evalAspectAtScope decl tree act st.memo scObj x.aKey decl.aspects.${x.aKey}) (
+              act.activeAt.${scObj.id} or [ ]
             )
           ) tree.scopes)
           (map (evalMember decl tree act st.memo st.peersByAsm) act.memberBindings)
