@@ -465,6 +465,170 @@ let
       };
     })
   ];
+
+  # Relations with equal definitions share one run. A differing constant or argument order does not.
+  X.var = "X";
+  Y.var = "Y";
+  ruleOf = head: pos: {
+    inherit head pos;
+  };
+  sharedDefs =
+    d.solveProgram { }
+      [
+        (ruleOf
+          [ "a1" X ]
+          [
+            [
+              "on"
+              "red"
+              X
+            ]
+          ]
+        )
+        (ruleOf
+          [ "a2" X ]
+          [
+            [
+              "on"
+              "red"
+              X
+            ]
+          ]
+        )
+        (ruleOf
+          [ "blue" X ]
+          [
+            [
+              "on"
+              "blue"
+              X
+            ]
+          ]
+        )
+        (ruleOf
+          [ "b1" X ]
+          [
+            [
+              "a1"
+              X
+            ]
+            [
+              "big"
+              X
+            ]
+          ]
+        )
+        (ruleOf
+          [ "b2" X ]
+          [
+            [
+              "a2"
+              X
+            ]
+            [
+              "big"
+              X
+            ]
+          ]
+        )
+        (ruleOf
+          [ "p1" X Y ]
+          [
+            [
+              "edge"
+              X
+              Y
+            ]
+          ]
+        )
+        (ruleOf
+          [ "p2" Y X ]
+          [
+            [
+              "edge"
+              X
+              Y
+            ]
+          ]
+        )
+        (ruleOf
+          [ "p3" X Y ]
+          [
+            [
+              "edge"
+              X
+              Y
+            ]
+          ]
+        )
+        (ruleOf
+          [ "src" X ]
+          [
+            [
+              "edge"
+              X
+              Y
+            ]
+          ]
+        )
+        (ruleOf
+          [ "dst" Y ]
+          [
+            [
+              "edge"
+              X
+              Y
+            ]
+          ]
+        )
+        (ruleOf
+          [ "same" X X ]
+          [
+            [
+              "big"
+              X
+            ]
+          ]
+        )
+        (ruleOf
+          [ "wide" X ]
+          [
+            [
+              "same"
+              X
+              X
+              X
+            ]
+          ]
+        )
+      ]
+      [
+        [
+          "on"
+          "red"
+          "r1"
+        ]
+        [
+          "on"
+          "red"
+          "r2"
+        ]
+        [
+          "on"
+          "blue"
+          "b"
+        ]
+        [
+          "big"
+          "r2"
+        ]
+        [
+          "edge"
+          "u"
+          "v"
+        ]
+      ];
+  rowsOf = rel: sharedDefs.db.${rel}.rows;
 in
 {
   tc-derived-transitive = yes (
@@ -526,6 +690,88 @@ in
   bad-fleet-fails-closed = no badFleet.ok;
   bad-fleet-violation-count = eq (b.length badFleet.check.violations) 1;
   bad-fleet-flake-gated = yes (badFleet.flake ? invalid-flake-errors);
+  equal-definitions-same-rows = yes (
+    rowsOf "a2" == [
+      [
+        "a2"
+        "r1"
+      ]
+      [
+        "a2"
+        "r2"
+      ]
+    ]
+    &&
+      rowsOf "b2" == [
+        [
+          "b2"
+          "r2"
+        ]
+      ]
+    &&
+      rowsOf "p3" == [
+        [
+          "p3"
+          "u"
+          "v"
+        ]
+      ]
+  );
+  different-definitions-stay-apart = yes (
+    rowsOf "src" == [
+      [
+        "src"
+        "u"
+      ]
+    ]
+    &&
+      rowsOf "dst" == [
+        [
+          "dst"
+          "v"
+        ]
+      ]
+    &&
+      rowsOf "blue" == [
+        [
+          "blue"
+          "b"
+        ]
+      ]
+    &&
+      rowsOf "p2" == [
+        [
+          "p2"
+          "v"
+          "u"
+        ]
+      ]
+  );
+  equal-definitions-own-proofs =
+    eq
+      (d.proof sharedDefs.rules sharedDefs.model sharedDefs.certificate [
+        "b2"
+        "r2"
+      ]).rule
+      {
+        head = [
+          "b2"
+          "r2"
+        ];
+        pos = [
+          [
+            "a2"
+            "r2"
+          ]
+          [
+            "big"
+            "r2"
+          ]
+        ];
+        neg = [ ];
+      };
+  equal-definitions-certified = yes (d.verifyCertificate sharedDefs.rules sharedDefs.certificate);
+  atom-of-other-width-matches-nothing = eq (rowsOf "wide") [ ];
   flake-exposes-yen-handle = yes (
     netFleet.flake ? yen
     && netFleet.flake.yen.ok

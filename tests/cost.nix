@@ -2,6 +2,7 @@
 # - 30-level aspect diamond (must deduplicate and stay linear)
 # - 100-host fan-in sink reduction
 # - 120-host `targetOf` reverse-ref relational join via Tupu indexed Datalog
+# - 320-host nested matcher under an axis (one helper row per match, far below the derivation budget)
 # - 0-invariant fleet incurs zero Datalog invariant work (`certificate == null`)
 self:
 let
@@ -109,9 +110,30 @@ let
       }
     );
 
+  # A helper relation pairs its rows with the scope under test only for `at.self`.
+  nestedAxis =
+    n:
+    yen.eval (
+      { yen, ... }:
+      {
+        yen.kinds.root.spawns.host = _: yen.host;
+        yen.kinds.system.fields.linux = yen.types.opt yen.types.bool true;
+        yen.kinds.host.fields.system = yen.kinds.system;
+        yen.system.x86 = { };
+        yen.host = b.listToAttrs (
+          b.genList (i: {
+            name = "h${toString i}";
+            value.system = yen.system.x86;
+          }) n
+        );
+        yen.aspects.has-linux.at = yen.kinds.root.has (yen.kinds.host.where { system.linux = true; });
+      }
+    );
+
   d30 = diamond 30;
   f100 = fanin 100;
   r120 = revJoin 120;
+  a320 = nestedAxis 320;
 in
 {
   diamond-30-ok = yes d30.ok;
@@ -123,5 +145,7 @@ in
   fanin-100-count = eq f100.out.count 100;
   revjoin-120-ok = yes r120.ok;
   revjoin-120-found-db0 = eq r120.out.tags.db0 [ "db" ];
+  nested-axis-320-stays-below-budget = yes a320.ok;
+  nested-axis-320-matches = yes a320.active.has-linux.root;
   pay-per-use-zero-invariants-skips-cert = eq f100.check.certificate null;
 }

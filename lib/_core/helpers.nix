@@ -40,7 +40,6 @@ let
   getAt = path: m: b.foldl' (acc: k: acc.${k} or null) m path;
   mapAttrsToList = f: m: b.attrValues (b.mapAttrs f m);
   filterAttrs = p: m: b.removeAttrs m (b.filter (k: !(p k m.${k})) (b.attrNames m));
-  concatMapAttrs = f: m: b.foldl' (acc: x: acc // x) { } (mapAttrsToList f m);
   # `genericClosure` keeps the first element of each key, in list order.
   firstPerKey =
     startSet:
@@ -114,7 +113,6 @@ let
 
   # ── canonical ref identity (zero string tags) ──
   renderKind = path: b.concatStringsSep "." path;
-  renderScope = path: b.concatStringsSep "/" (map (seg: "${renderKind seg.kind}:${seg.name}") path);
 
   refKey =
     x:
@@ -343,7 +341,6 @@ in
     getAt
     mapAttrsToList
     filterAttrs
-    concatMapAttrs
     uniqBy
     uniqStrings
     namesIn
@@ -360,7 +357,6 @@ in
     fix
     joinResults
     renderKind
-    renderScope
     refKey
     isKindRef
     isFieldRef

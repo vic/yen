@@ -419,23 +419,20 @@ let
   # `reserved`: the sinks named like an evalModules argument; a module gets that argument, not the sink.
   fill =
     reserved: isRaw: sources: val:
-    if val ? __yenLit then
-      val.__yenLit
-    else if isRaw || !(h.isCallable val) then
-      val
-    else
-      fillArgs (
-        if reserved == [ ] then
-          sources
-        else
-          b.removeAttrs sources (
-            b.filter (
-              k:
-              (sources.__yenSinkMeta.targets or { }) ? ${k}
-              && !((sources.__yenSinkMeta.kindArgKeys or { }) ? ${k})
-            ) reserved
-          )
-      ) val (h.fnArgs val);
+    val.__yenLit or (
+      if !(h.isCallable val) || isRaw then
+        val
+      else if reserved == [ ] then
+        fillArgs sources val (h.fnArgs val)
+      else
+        fillArgs (b.removeAttrs sources (
+          b.filter (
+            k:
+            (sources.__yenSinkMeta.targets or { }) ? ${k}
+            && !((sources.__yenSinkMeta.kindArgKeys or { }) ? ${k})
+          ) reserved
+        )) val (h.fnArgs val)
+    );
 
   fillArgs =
     sources: val: args:
@@ -599,9 +596,7 @@ let
   # A sink with `raw = true` takes functions as they are.
   isRawAt =
     cx: at: sn:
-    cx.rawSinks ? ${sn}
-    && at.receivers ? ${sn}
-    && cx.decl.kinds.${at.receivers.${sn}.kindKey}.sinks.${sn}.raw or false;
+    at.receivers ? ${sn} && cx.decl.kinds.${at.receivers.${sn}.kindKey}.sinks.${sn}.raw or false;
 
   # Convert a declarative aspect + its `cycle` functions into unified sink/error emissions at `scope`.
   runAspect =
@@ -1058,9 +1053,6 @@ let
       };
       kinds = b.mapAttrs (kindInfo decl act.solved) decl.kinds;
       bySink = b.mapAttrs (_: asp: b.groupBy (x: x.sink) asp.sinks) decl.aspects;
-      rawSinks = h.keySet (
-        b.filter (sn: b.any (kd: kd.sinks.${sn}.raw or false) (b.attrValues decl.kinds)) decl.allSinkNames
-      );
       reserved = b.filter (k: sinkSet ? ${k}) evalModReserved;
       rank = b.listToAttrs (
         b.genList (i: {

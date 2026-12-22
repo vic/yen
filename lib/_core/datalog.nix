@@ -1,6 +1,8 @@
 # Tupu-inspired pure-Nix Datalog engine:
-# - Stratified fast path with semi-naive delta evaluation (`RANGE_DELTA` / `RANGE_FULL` / `RANGE_PREV`)
-# - Bound-first join execution, early filter/neg pushdown, exact O(1) ground negation, composite indexes
+# - Rows live in tables with lazy views: only the views and indexes that a plan reads are built
+# - A rule over one variable is set algebra on attribute sets; any other rule joins bound columns first
+# - Stratified waves run once, recursive strata run semi-naive rounds over the rows of the last round
+# - Relations with equal definitions share one run; proofs are built only when a certificate reads them
 # - Aggregates (`count`, `sum`, `min`, `max`), safety checks (`unsafe-rule`, `agg-cycle`), budget guard
 # - Single-pass VRS 3-valued WFS fallback ONLY on SCCs with negation cycles (exact `undefined` + certificates)
 # - Independent VRS certificate verifier + `why`, `proof`, `whyNot`, `judge`
@@ -236,6 +238,7 @@ let
     specs: grp: dom:
     (rows: {
       inherit rows dom;
+      inherit (grp) width;
       set = index rows;
       unary = if grp.width == 1 then dom else { };
       idx = b.mapAttrs (_: indexBy rows) specs;
@@ -261,9 +264,10 @@ let
     else if p.width == 1 then
       db.${p.rel}.unary
     else if p.width != 0 && db.${p.rel} ? dom then
-      db.${p.rel}.dom
+      if db.${p.rel}.width == p.width then db.${p.rel}.dom else { }
     else
-      db.${p.rel}.idx.${p.name}.${p.key} or { };
+      # a plan without its index is a bug: it must fail, not answer `no rows`
+      (db.${p.rel}.idx.${p.name}).${p.key} or { };
 
   # The values of the one variable: intersect the domains, then remove the banned and the failing ones.
   valuesOf =
@@ -387,9 +391,6 @@ let
 
   envsOf = cx: v: b.foldl' (runStep cx v.body.bound) [ { } ] v.body.steps;
 
-  matchesOf =
-    cx: v: if v.single != null then { dom = valuesOf cx v.single; } else { envs = envsOf cx v; };
-
   # One lookup `variable -> value` per match, in match order.
   lookupsOf =
     v: m:
@@ -404,11 +405,10 @@ let
     width: v: m:
     if width == 0 then
       index (map (look: fill look v.rule.head) (lookupsOf v m))
-    else if m ? dom then
-      m.dom
     else
-      (at: col: index (map (env: b.elemAt env.${at} col) m.envs)) v.body.bound.${v.var}.at
-        v.body.bound.${v.var}.col;
+      m.dom or ((at: col: index (map (env: b.elemAt env.${at} col) m.envs)) v.body.bound.${v.var}.at
+        v.body.bound.${v.var}.col
+      );
 
   proofsBy =
     width: v: m:

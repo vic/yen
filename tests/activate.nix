@@ -464,6 +464,21 @@ let
       };
     }
   );
+
+  # A `combine` setting that nothing binds keeps the settings around it.
+  settingsCombineUnbound = yen.eval (
+    { yen, ... }:
+    {
+      yen.aspects.a = {
+        at = yen.kinds.root;
+        settings = {
+          alpha = yen.types.opt yen.types.int 1;
+          extra = yen.types.combine yen.reduce.flat (yen.types.opt (yen.types.listOf yen.types.str) [ ]);
+          zeta = yen.types.opt yen.types.int 26;
+        };
+      };
+    }
+  );
 in
 {
   fleet-ok = yes fleet.ok;
@@ -525,6 +540,11 @@ in
         ];
       }
   );
+  settings-combine-unbound-keeps-siblings = eq settingsCombineUnbound.settings.a.root {
+    alpha = 1;
+    extra = [ ];
+    zeta = 26;
+  };
   settings-combine-error-reported = yes (
     !settingsCombineClash.ok && hasCode settingsCombineClash "merge-conflict"
   );
