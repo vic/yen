@@ -19,7 +19,6 @@ let
         value = x;
       }) xs
     );
-  set = xs: b.mapAttrs (_: _: true) (index xs);
 
   # ── External predicates & comparisons ──
   isOrdered =
@@ -110,33 +109,33 @@ let
   # ── Canonical term normalization (Yen refs -> JSON-safe ground terms) ──
   term =
     x:
-    if plan.isVar x then
+    if !(b.isAttrs x) then
+      if b.isList x then map term x else x
+    else if x ? var then
       { inherit (x) var; }
-    else if b.isList x then
-      map term x
-    else if h.isScope x then
+    else if x ? __scope then
       x.__scope.id
-    else if h.isInstRef x then
+    else if x ? __inst then
       {
         kind = h.renderKind x.__inst.kind;
         name = x.__inst.name;
       }
-    else if h.isKindRef x then
+    else if x ? __kind then
       h.renderKind x.__kind
-    else if h.isAspectRef x then
+    else if x ? __aspect then
       h.renderKind x.__aspect.path
-    else if h.isKitRoleRef x then
+    else if x ? __kitRole then
       "krole:${x.__kitRole.kit}:${x.__kitRole.role}"
-    else if h.isAssemblyRoleRef x then
+    else if x ? __assemblyRole then
       "arole:${x.__assemblyRole.assembly}:${x.__assemblyRole.role}"
-    else if h.isSinkRef x then
+    else if x ? __sink then
       "${h.renderKind x.__sink.kind}:${x.__sink.name}"
-    else if h.isFieldRef x then
+    else if x ? __field then
       "${h.renderKind x.__field.kind}:${h.renderKind x.__field.path}"
     else
       x;
 
-  atom = x: if b.isAttrs x && x ? atom then map term x.atom else map term x;
+  atom = x: map term (x.atom or x);
 
   normAgg =
     ag:
@@ -154,284 +153,359 @@ let
     aggs = map normAgg (r.aggs or [ ]);
   };
 
-  evalTerm = env: t: if plan.isVar t then env.${t.var} else t;
-  subAtom = env: a: [ (b.head a) ] ++ map (evalTerm env) (b.tail a);
-
-  # ── Composite column indexing (adapted from tupu's planned indexes) ──
-  colsKey = cols: b.concatStringsSep "," (map toString cols);
-  projRow = cols: row: k (map (c: b.elemAt row (c + 1)) cols);
-
-  buildIndex = rows: cols: b.groupBy (projRow cols) rows;
-
-  # Collect all `(rel, cols)` index signatures needed by a list of planned variants
-  stepIdxSpecs =
-    s:
-    if s.kind == "atom" && s.cols != [ ] then
-      [ { inherit (s) rel cols; } ]
-    else if s.kind == "neg" && !s.exact && s.cols != [ ] then
-      [ { inherit (s) rel cols; } ]
-    else if s.kind == "agg" then
-      b.concatMap stepIdxSpecs s.sub.steps
-    else
-      [ ];
-
-  planIdxSpecs =
-    variants:
-    h.uniqBy (x: "${x.rel}@${colsKey x.cols}") (
-      b.concatMap (v: b.concatMap stepIdxSpecs v.steps) variants
+  # ── Relation tables ──
+  # `rows` are sorted by key. Every view is lazy: a view that no plan reads costs nothing.
+  # `unary` holds the values of the one-column rows by key; `idx` holds the column indexes of the plans.
+  valuesAt =
+    c: rows:
+    b.listToAttrs (
+      map (row: {
+        name = k (b.elemAt row c);
+        value = b.elemAt row c;
+      }) rows
     );
 
-  mkTable =
-    colList: rows:
-    (dedup: {
-      rows = dedup;
-      set = set dedup;
-      idx = b.listToAttrs (
-        map (cols: {
-          name = colsKey cols;
-          value = buildIndex dedup cols;
-        }) colList
-      );
-    })
-      (b.attrValues (index rows));
-
-  emptyTable = {
-    rows = [ ];
-    set = { };
-    idx = { };
-  };
-
-  # ── Step executor over planned variants ──
-  matchSlot =
-    row: acc: i: slot:
-    if acc == null then
-      null
-    else if slot.kind == "const" then
-      if b.elemAt row (i + 1) == slot.val then acc else null
-    else if slot.kind == "bound" || slot.kind == "eq" then
-      if b.elemAt row (i + 1) == acc.${slot.var} then acc else null
-    else
-      acc // { ${slot.var} = b.elemAt row (i + 1); };
-
-  matchSlots =
-    slots: env: row:
-    if b.length row - 1 != b.length slots then
-      null
-    else
-      b.foldl' (acc: i: matchSlot row acc i (b.elemAt slots i)) env (b.genList (i: i) (b.length slots));
-
-  lookupKey =
-    env: slots: cols:
-    k (map (c: (sl: if sl.kind == "const" then sl.val else env.${sl.var}) (b.elemAt slots c)) cols);
-
-  tableForRange =
-    db: prevDb: deltaDb: rel: range:
-    if range == "delta" then
-      deltaDb.${rel} or emptyTable
-    else if range == "prev" then
-      prevDb.${rel} or emptyTable
-    else
-      db.${rel} or emptyTable;
-
-  candidatesForStep =
-    tab: env: step:
-    if step.cols == [ ] then
-      tab.rows
-    else
-      tab.idx.${colsKey step.cols}.${lookupKey env step.slots step.cols} or [ ];
-
-  evalAggValue =
-    op: expr: envs:
-    if op == "count" then
-      {
-        ok = true;
-        val = b.length envs;
-      }
-    else if op == "sum" then
-      {
-        ok = true;
-        val = b.foldl' (acc: e: acc + evalTerm e expr) 0 envs;
-      }
-    else if envs == [ ] then
-      {
-        ok = false;
-        val = null;
-      }
-    else if op == "min" then
-      {
-        ok = true;
-        val = b.foldl' (m: e: (v: if m == null || v < m then v else m) (evalTerm e expr)) null envs;
-      }
-    else if op == "max" then
-      {
-        ok = true;
-        val = b.foldl' (m: e: (v: if m == null || v > m then v else m) (evalTerm e expr)) null envs;
-      }
-    else
-      {
-        ok = false;
-        val = null;
-      };
-
-  execAggStep =
-    ext: db: prevDb: deltaDb: step: env:
+  # Rows by the values of the `key` columns. With `of` columns: the values these columns share.
+  indexBy =
+    rows: spec:
     (
-      agg:
-      if !agg.ok then
-        [ ]
-      else if step.targetBound then
-        h.optional (env.${step.outVar} == agg.val) env
+      groups:
+      if !(spec ? of) then
+        groups
+      else if b.length spec.of == 1 then
+        b.mapAttrs (_: valuesAt (b.head spec.of)) groups
       else
-        [ (env // { ${step.outVar} = agg.val; }) ]
+        b.mapAttrs (
+          _: rs:
+          valuesAt (b.head spec.of) (
+            b.filter (row: b.all (c: b.elemAt row c == b.elemAt row (b.head spec.of)) spec.of) rs
+          )
+        ) groups
     )
-      (evalAggValue step.op step.expr (execSteps ext db prevDb deltaDb step.sub.steps [ env ]));
+      (b.groupBy (row: if b.length row == spec.size then k (map (b.elemAt row) spec.key) else "") rows);
 
-  execOneStep =
-    ext: db: prevDb: deltaDb: envs: step:
-    if envs == [ ] then
-      [ ]
-    else if step.kind == "atom" then
-      (
-        tab:
-        b.concatMap (
-          env: b.filter (x: x != null) (map (matchSlots step.slots env) (candidatesForStep tab env step))
-        ) envs
-      )
-        (tableForRange db prevDb deltaDb step.rel step.range)
-    else if step.kind == "neg" then
-      (
-        tab:
-        if step.exact then
-          b.filter (env: !(tab.set ? ${k (subAtom env step.atom)})) envs
-        else
-          b.filter (
-            env: !b.any (r: matchSlots step.slots env r != null) (candidatesForStep tab env step)
-          ) envs
-      )
-        (db.${step.rel} or emptyTable)
-    else if step.kind == "bind" then
-      map (env: env // { ${step.var} = evalTerm env step.src; }) envs
-    else if step.kind == "extPos" then
-      b.filter (env: ext.${b.head step.atom} (b.tail (subAtom env step.atom)) == true) envs
-    else if step.kind == "extNeg" then
-      b.filter (env: ext.${b.head step.atom} (b.tail (subAtom env step.atom)) != true) envs
-    else if step.kind == "agg" then
-      b.concatMap (execAggStep ext db prevDb deltaDb step) envs
+  tableOf =
+    specs: set:
+    (rows: {
+      inherit rows set;
+      unary = valuesAt 1 (b.filter (row: b.length row == 2) rows);
+      idx = b.mapAttrs (_: indexBy rows) specs;
+    })
+      (b.attrValues set);
+
+  # A table whose rows are all `rel v … v`: `dom` holds the values by key.
+  domTable =
+    specs: rel: width: dom:
+    (rows: {
+      inherit rows dom;
+      set = index rows;
+      unary = if width == 1 then dom else { };
+      idx = b.mapAttrs (_: indexBy rows) specs;
+    })
+      (map (v: [ rel ] ++ b.genList (_: v) width) (b.attrValues dom));
+
+  tablesOf = specs: b.mapAttrs (rel: rows: tableOf (specs.${rel} or { }) (index rows));
+
+  holdsIn =
+    db: a:
+    db ? ${b.head a}
+    && (
+      if b.length a == 2 then db.${b.head a}.unary ? ${k (b.elemAt a 1)} else db.${b.head a}.set ? ${k a}
+    );
+
+  # ── Rule execution ──
+  # `cx`: { ext; full; delta; }, the external predicates, all rows, and the rows of the last round.
+  domainIn =
+    db: p:
+    if !(db ? ${p.rel}) then
+      { }
+    else if p.width == 1 then
+      db.${p.rel}.unary
+    else if p.width != 0 && db.${p.rel} ? dom then
+      db.${p.rel}.dom
     else
-      envs;
+      (db.${p.rel}.idx.${p.name}).${p.key} or { };
 
-  execSteps =
-    ext: db: prevDb: deltaDb: steps: initEnvs:
-    b.foldl' (execOneStep ext db prevDb deltaDb) initEnvs steps;
-
-  # Execute one planned variant -> list of `{ atom; rule; }` derivations
-  runVariant =
-    ext: db: prevDb: deltaDb: v:
-    map (env: {
-      atom = subAtom env v.rule.head;
-      rule = {
-        head = subAtom env v.rule.head;
-        pos = map (subAtom env) (b.filter (a: !(ext ? ${b.head a})) v.rule.pos);
-        neg = map (subAtom env) (b.filter (a: !(ext ? ${b.head a})) v.rule.neg);
-      };
-    }) (execSteps ext db prevDb deltaDb v.steps [ { } ]);
-
-  # Collect genuinely new rows per head relation in a stratum round (O(N) via C++ listToAttrs + groupBy!)
-  collectNew =
-    db: derivs:
+  # The values of the one variable: intersect the domains, then remove the banned and the failing ones.
+  valuesOf =
+    cx: s:
     (
-      fresh:
-      (deduped: {
-        byRel = b.mapAttrs (_: map (d: d.atom)) (b.groupBy (d: b.head d.atom) deduped);
-        prov = deduped;
-        count = b.length deduped;
+      kept:
+      if s.tests == [ ] then
+        kept
+      else
+        b.removeAttrs kept (
+          b.filter (
+            key:
+            !(b.all (
+              t: (cx.ext.${t.rel} (map (x: if x ? var then kept.${key} else x) t.args) == true) == t.want
+            ) s.tests)
+          ) (b.attrNames kept)
+        )
+    )
+      (
+        b.foldl' (acc: p: b.removeAttrs acc (b.attrNames (domainIn cx.full p))) (
+          if s.delta == null then
+            b.foldl' (acc: p: b.intersectAttrs (domainIn cx.full p) acc) (domainIn cx.full (b.head s.reads)) (
+              b.tail s.reads
+            )
+          else
+            b.foldl' (acc: p: b.intersectAttrs (domainIn cx.full p) acc) (domainIn cx.delta (
+              b.elemAt s.reads s.delta
+            )) s.reads
+        ) s.bans
+      );
+
+  # An environment stores matched rows; `bound` says which row and column holds each variable.
+  valueIn =
+    bound: env: t:
+    if t ? var then b.elemAt env.${bound.${t.var}.at} bound.${t.var}.col else t;
+
+  agreeing =
+    step: rows:
+    if step.same == [ ] then
+      rows
+    else
+      b.filter (row: b.all (cs: b.elemAt row (b.head cs) == b.elemAt row (b.elemAt cs 1)) step.same) rows;
+
+  joinStep =
+    bound: step: tab: envs:
+    if step.key == [ ] then
+      (rows: b.concatMap (env: map (row: env // { ${step.at} = row; }) rows) envs) (
+        agreeing step (b.filter (row: b.length row == step.size) tab.rows)
+      )
+    else
+      b.concatMap (
+        env:
+        map (row: env // { ${step.at} = row; }) (
+          agreeing step (tab.idx.${step.name}).${k (map (valueIn bound env) step.key)} or [ ]
+        )
+      ) envs;
+
+  aggValue =
+    op: values:
+    if op == "count" then
+      b.length values
+    else if op == "sum" then
+      b.foldl' b.add 0 values
+    else
+      b.foldl' (m: x: if (if op == "min" then x < m else m < x) then x else m) (b.head values) values;
+
+  aggStep =
+    cx: bound: step: env:
+    (
+      envs:
+      if envs == [ ] && (step.op == "min" || step.op == "max") then
+        [ ]
+      else
+        (
+          value:
+          if step.isBound then
+            h.optional (valueIn bound env { var = step.out; } == value) env
+          else
+            [ (env // { ${step.out} = [ value ]; }) ]
+        )
+          (
+            aggValue step.op (
+              if step.op == "count" then envs else map (e: valueIn step.sub.bound e step.expr) envs
+            )
+          )
+    )
+      (b.foldl' (runStep cx step.sub.bound) [ env ] step.sub.steps);
+
+  runStep =
+    cx: bound: envs: step:
+    if envs == [ ] then
+      envs
+    else if step.kind == "join" then
+      if cx.${step.db} ? ${step.rel} then joinStep bound step cx.${step.db}.${step.rel} envs else [ ]
+    else if step.kind == "member" then
+      b.filter (env: holdsIn cx.${step.db} (map (valueIn bound env) step.atom) == step.want) envs
+    else if step.kind == "test" then
+      b.filter (env: (cx.ext.${step.rel} (map (valueIn bound env) step.args) == true) == step.want) envs
+    else if step.kind == "bind" then
+      map (env: env // { ${step.var} = [ (valueIn bound env step.src) ]; }) envs
+    else
+      b.concatMap (aggStep cx bound step) envs;
+
+  envsOf = cx: v: b.foldl' (runStep cx v.body.bound) [ { } ] v.body.steps;
+
+  matchesOf =
+    cx: v: if v.single != null then { dom = valuesOf cx v.single; } else { envs = envsOf cx v; };
+
+  # One lookup `variable -> value` per match, in match order.
+  lookupsOf =
+    v: m:
+    if m ? dom then
+      map (x: _: x) (b.attrValues m.dom)
+    else
+      map (env: x: b.elemAt env.${v.body.bound.${x}.at} v.body.bound.${x}.col) m.envs;
+  fill = look: map (t: if t ? var then look t.var else t);
+
+  # What one plan derives, by key: the head variable for a relation with a width, else whole atoms.
+  derivedBy =
+    width: v: m:
+    if width == 0 then
+      index (map (look: fill look v.rule.head) (lookupsOf v m))
+    else if m ? dom then
+      m.dom
+    else
+      index (map (look: look v.var) (lookupsOf v m));
+
+  proofsBy =
+    width: v: m:
+    map (
+      look:
+      (head: {
+        name = k (if width == 0 then head else b.elemAt head 1);
+        value = {
+          atom = head;
+          rule = {
+            inherit head;
+            pos = map (fill look) v.pos;
+            neg = map (fill look) v.neg;
+          };
+        };
+      })
+        (fill look v.rule.head)
+    ) (lookupsOf v m);
+
+  # New rows of one relation. The proofs are lazy: only a certificate reads them.
+  deriveGroup =
+    cx: grp:
+    (
+      runs:
+      (fresh: {
+        inherit (grp) rel width;
+        inherit fresh;
+        count = b.length (b.attrNames fresh);
+        prov = b.attrValues (
+          b.intersectAttrs fresh (b.listToAttrs (b.concatMap (r: proofsBy grp.width r.v r.m) runs))
+        );
       })
         (
-          b.attrValues (
-            b.listToAttrs (
-              map (d: {
-                name = k d.atom;
-                value = d;
-              }) fresh
-            )
+          b.removeAttrs (b.foldl' (acc: r: acc // derivedBy grp.width r.v r.m) { } runs) (
+            if cx.full ? ${grp.rel} then
+              b.attrNames
+                cx.full.${grp.rel}.${
+                  if grp.width == 0 then
+                    "set"
+                  else if grp.width == 1 then
+                    "unary"
+                  else
+                    "dom"
+                }
+            else
+              [ ]
           )
         )
     )
-      (b.filter (d: !((db.${b.head d.atom} or emptyTable).set ? ${k d.atom})) derivs);
-
-  colsByRel = specs: b.mapAttrs (_: xs: map (x: x.cols) xs) (b.groupBy (x: x.rel) specs);
-
-  mergeDbRows =
-    colMap: db: newByRel:
-    db
-    // b.mapAttrs (
-      rel: rows: mkTable (colMap.${rel} or [ ]) ((db.${rel}.rows or [ ]) ++ rows)
-    ) newByRel;
-
-  mkDeltaDb = colMap: newByRel: b.mapAttrs (rel: rows: mkTable (colMap.${rel} or [ ]) rows) newByRel;
-
-  # Semi-naive fixpoint loop for a stratified recursive SCC
-  semiNaiveLoop =
-    ext: budget: colMap: variants: st:
-    if st.budgetHit || st.deltaCount == 0 then
-      st
-    else
       (
-        fresh:
-        if st.derived + fresh.count > budget then
-          st // { budgetHit = true; }
-        else
-          semiNaiveLoop ext budget colMap variants {
-            prevDb = st.db;
-            db = mergeDbRows colMap st.db fresh.byRel;
-            deltaDb = mkDeltaDb colMap fresh.byRel;
-            deltaCount = fresh.count;
-            derived = st.derived + fresh.count;
-            stage = st.stage + 1;
-            prov = st.prov ++ map (d: d // { inherit (st) stage; }) fresh.prov;
-            inherit (st) undefined wfsCerts;
-            budgetHit = false;
-          }
-      )
-        (collectNew st.db (b.concatMap (runVariant ext st.db st.prevDb st.deltaDb) variants));
+        map (v: {
+          inherit v;
+          m = matchesOf cx v;
+        }) grp.variants
+      );
 
-  runStratifiedWith =
-    ext: budget: colMap: stratum: st: fresh0: db1:
+  roundOf =
+    cx: groups:
+    (derived: {
+      inherit derived;
+      count = b.foldl' (n: x: n + x.count) 0 derived;
+    })
+      (map (deriveGroup cx) groups);
+
+  freshTable =
+    specs: x:
+    if x.width == 0 then
+      tableOf (specs.${x.rel} or { }) x.fresh
+    else
+      domTable (specs.${x.rel} or { }) x.rel x.width x.fresh;
+
+  grownTable =
+    specs: db: x:
+    if !(db ? ${x.rel}) then
+      freshTable specs x
+    else if db.${x.rel} ? dom then
+      domTable (specs.${x.rel} or { }) x.rel x.width (db.${x.rel}.dom // x.fresh)
+    else
+      tableOf (specs.${x.rel} or { }) (db.${x.rel}.set // (freshTable specs x).set);
+
+  tablesBy =
+    f: derived:
+    b.listToAttrs (
+      map (x: {
+        name = x.rel;
+        value = f x;
+      }) derived
+    );
+
+  # Proofs of one round in key order: relations sort like the keys of their atoms.
+  stagedProofs =
+    stage: derived:
+    map (p: p // { inherit stage; }) (
+      b.concatLists (
+        b.attrValues (
+          b.listToAttrs (
+            map (x: {
+              name = k x.rel;
+              value = x.prov;
+            }) derived
+          )
+        )
+      )
+    );
+
+  advance =
+    specs: st: round:
+    st
+    // {
+      db = st.db // tablesBy (grownTable specs st.db) round.derived;
+      delta = tablesBy (freshTable specs) round.derived;
+      derived = st.derived + round.count;
+      stage = st.stage + 1;
+      prov = st.prov ++ stagedProofs st.stage round.derived;
+    };
+
+  # Semi-naive rounds: each delta plan reads one recursive atom from the rows of the last round.
+  recurse =
+    ext: budget: specs: groups: st:
     (
-      next:
-      if !stratum.recursive || fresh0.count == 0 then
-        next
-        // {
-          deltaDb = { };
-          deltaCount = 0;
-        }
+      round:
+      if st.derived + round.count > budget then
+        st // { budgetHit = true; }
+      else if round.count == 0 then
+        st // { stage = st.stage + 1; }
       else
-        semiNaiveLoop ext budget colMap stratum.delta next
+        recurse ext budget specs groups (advance specs st round)
     )
-      {
-        prevDb = st.db;
-        db = db1;
-        deltaDb = mkDeltaDb colMap fresh0.byRel;
-        deltaCount = fresh0.count;
-        derived = st.derived + fresh0.count;
-        stage = st.stage + 1;
-        prov = st.prov ++ map (d: d // { inherit (st) stage; }) fresh0.prov;
-        inherit (st) undefined wfsCerts;
-        budgetHit = false;
-      };
+      (
+        roundOf {
+          inherit ext;
+          inherit (st) delta;
+          full = st.db;
+        } groups
+      );
 
   runStratified =
-    ext: budget: colMap: stratum: st:
+    ext: budget: specs: stratum: st:
     (
-      fresh0:
-      if st.derived + fresh0.count > budget then
+      round:
+      if st.derived + round.count > budget then
         st // { budgetHit = true; }
-      else if fresh0.count == 0 then
+      else if round.count == 0 then
         st
+      else if stratum.recursive then
+        recurse ext budget specs stratum.delta (advance specs st round)
       else
-        runStratifiedWith ext budget colMap stratum st fresh0 (mergeDbRows colMap st.db fresh0.byRel)
+        advance specs st round
     )
-      (collectNew st.db (b.concatMap (runVariant ext st.db st.db st.db) stratum.naive));
+      (
+        roundOf {
+          inherit ext;
+          full = st.db;
+        } stratum.naive
+      );
 
   # ── Single-pass VRS 3-valued WFS solver (used ONLY on unstratified SCCs with negation cycles!) ──
   atomsOf =
@@ -545,227 +619,238 @@ let
 
   # Ground an unstratified SCC using positive closure over already-settled `db`,
   # keeping every original rule's `neg` atoms intact for exact VRS 3-valued WFS!
-  stripNegFromRule = r: r // { neg = [ ]; };
-
-  posClosureStep =
-    ext: colMap: posVariants: db:
+  closureOf =
+    ext: planned: db:
     (
-      fresh:
-      if fresh.count == 0 then
+      round:
+      if round.count == 0 then
         db
       else
-        posClosureStep ext colMap posVariants (mergeDbRows colMap db fresh.byRel)
+        closureOf ext planned (db // tablesBy (grownTable planned.specs db) round.derived)
     )
-      (collectNew db (b.concatMap (runVariant ext db db db) posVariants));
+      (
+        roundOf {
+          inherit ext;
+          full = db;
+        } planned.groups
+      );
 
-  groundWithOriginalNeg =
-    ext: upperDb: origRule: posVariant:
-    map (env: {
-      head = subAtom env origRule.head;
-      pos = map (subAtom env) (b.filter (a: !(ext ? ${b.head a})) (origRule.pos or [ ]));
-      neg = map (subAtom env) (b.filter (a: !(ext ? ${b.head a})) (origRule.neg or [ ]));
-    }) (execSteps ext upperDb upperDb upperDb posVariant.steps [ { } ]);
+  # Ground instances of `rules` over the closure of their negation-free plans from `db`.
+  # `keep` drops environments of one rule before they become instances.
+  groundRules =
+    ext: keep: rules: db:
+    (
+      planned:
+      (
+        full:
+        b.concatLists (
+          h.zipWith (
+            rule: v:
+            map (env: {
+              head = map (valueIn v.body.bound env) rule.head;
+              pos = map (map (valueIn v.body.bound env)) v.pos;
+              neg = map (map (valueIn v.body.bound env)) (b.filter (a: !(ext ? ${b.head a})) rule.neg);
+            }) (keep rule v (envsOf { inherit ext full; } v))
+          ) rules planned.variants
+        )
+      )
+        (
+          closureOf ext planned (
+            b.mapAttrs (
+              rel: tab: tab // { idx = b.mapAttrs (_: indexBy tab.rows) (planned.specs.${rel} or { }); }
+            ) db
+          )
+        )
+    )
+      (plan.planPositive ext db rules);
+
+  factRule = head: {
+    inherit head;
+    pos = [ ];
+    neg = [ ];
+  };
+
+  rowsOf = db: b.concatLists (h.mapAttrsToList (_: tab: tab.rows) db);
+
+  withRows =
+    specs: db: rows:
+    db
+    // b.mapAttrs (rel: rs: tableOf (specs.${rel} or { }) ((db.${rel}.set or { }) // index rs)) (
+      b.groupBy b.head rows
+    );
 
   runUnstratified =
-    ext: _budget: colMap: stratum: st:
+    ext: specs: stratum: st:
     (
-      posVariants:
+      ground:
       (
-        upperDb:
-        (
-          groundRules:
-          (
-            factRules:
-            (
-              solved:
-              (
-                sccSet:
-                (
-                  newTrue:
-                  st
-                  // {
-                    db = mergeDbRows colMap st.db (b.groupBy b.head newTrue);
-                    undefined = st.undefined ++ b.filter (a: sccSet ? ${b.head a}) solved.model.undefined;
-                    stage = st.stage + 1;
-                    prov =
-                      st.prov
-                      ++ map (e: {
-                        inherit (e) atom rule;
-                        stage = st.stage + e.stage;
-                      }) (b.filter (e: sccSet ? ${b.head e.atom}) solved.certificate.true);
-                    wfsCerts = st.wfsCerts ++ [
-                      {
-                        rules = factRules ++ groundRules;
-                        inherit (solved) certificate;
-                      }
-                    ];
-                  }
-                )
-                  (b.filter (a: sccSet ? ${b.head a}) solved.model.true)
-              )
-                (h.keySet stratum.rels)
-            )
-              (solveRules (factRules ++ groundRules))
-          )
-            (
-              map (f: {
-                head = f;
-                pos = [ ];
-                neg = [ ];
-              }) (b.concatLists (h.mapAttrsToList (_: tab: tab.rows) st.db))
-            )
-        )
-          (b.concatLists (h.zipWith (groundWithOriginalNeg ext upperDb) stratum.rules posVariants))
+        solved: inScc:
+        st
+        // {
+          db = withRows specs st.db (b.filter (a: inScc ? ${b.head a}) solved.model.true);
+          undefined = st.undefined ++ b.filter (a: inScc ? ${b.head a}) solved.model.undefined;
+          stage = st.stage + 1;
+          prov =
+            st.prov
+            ++ map (e: {
+              inherit (e) atom rule;
+              stage = st.stage + e.stage;
+            }) (b.filter (e: inScc ? ${b.head e.atom}) solved.certificate.true);
+          wfsCerts = st.wfsCerts ++ [
+            {
+              rules = ground;
+              inherit (solved) certificate;
+            }
+          ];
+        }
       )
-        (posClosureStep ext colMap posVariants st.db)
+        (solveRules ground)
+        stratum.scc
     )
-      (map (r: plan.planVariant ext { } (-1) { } (-1) (stripNegFromRule r)) stratum.rules);
+      (
+        map factRule (rowsOf st.db)
+        ++ groundRules ext (
+          _: _: envs:
+          envs
+        ) stratum.rules st.db
+      );
 
   # ── Top-level Tupu-inspired solver ──
-  initDb =
-    colMap: facts:
-    b.mapAttrs (rel: rows: mkTable (colMap.${rel} or [ ]) rows) (b.groupBy b.head (map atom facts));
-
-  countsOfFacts = facts: b.mapAttrs (_: b.length) (b.groupBy b.head (map atom facts));
-
   execAllStrata =
-    ext: budget: colMap: planned: initSt:
+    ext: budget: planned:
     b.foldl' (
       st: stratum:
       if st.budgetHit then
         st
-      else if stratum.rules == [ ] then
-        st
       else if stratum.hasNegCycle then
-        runUnstratified ext budget colMap stratum st
+        runUnstratified ext planned.specs stratum st
       else
-        runStratified ext budget colMap stratum st
-    ) initSt planned.strata;
+        runStratified ext budget planned.specs stratum st
+    );
 
-  allFactsFromDb = db: b.attrValues (index (b.concatLists (h.mapAttrsToList (_: tab: tab.rows) db)));
+  # Atoms of every relation in key order: relations sort like the keys of their atoms.
+  atomsIn =
+    db:
+    b.concatLists (
+      b.attrValues (
+        b.listToAttrs (
+          map (rel: {
+            name = k rel;
+            value = db.${rel}.rows;
+          }) (b.attrNames db)
+        )
+      )
+    );
 
   buildResult =
-    budget: facts: planned: final:
-    (
-      trueAtoms:
-      (
-        trueSet:
-        (
-          undefSet:
-          (allCertRules: {
-            inherit (final) db prov wfsCerts;
-            errors =
-              planned.errors
-              ++ h.optional final.budgetHit (
-                h.errWith "datalog" "Datalog derivation exceeded budget (${toString budget} rows)" {
-                  code = "datalog-budget";
-                  inherit budget;
-                  fix = "check for runaway recursion or raise the budget";
-                }
-              );
-            model = {
-              true = trueAtoms;
-              undefined = h.uniqBy k final.undefined;
-              false = [ ];
-              holds = a: (aN: (final.db.${b.head aN}.set or { }) ? ${k aN}) (atom a);
-              isUndefined = a: undefSet ? ${k (atom a)};
-            };
-            certificate = {
-              true =
-                map (f: {
-                  atom = atom f;
-                  stage = 0;
-                  rule = {
-                    head = atom f;
-                    pos = [ ];
-                    neg = [ ];
-                  };
-                }) facts
-                ++ final.prov;
-              false =
-                map
-                  (a: {
-                    atom = a;
-                    stage = 0;
-                  })
-                  (
-                    h.uniqBy k (
-                      b.filter (a: !(trueSet ? ${k a}) && !(undefSet ? ${k a})) (
-                        b.concatMap (p: p.rule.neg or [ ]) final.prov
-                      )
-                    )
-                  );
-            };
-            rules = allCertRules;
-          })
+    budget: facts: final:
+    (undef: {
+      inherit (final) db prov wfsCerts;
+      errors = h.optional final.budgetHit (
+        h.errWith "datalog" "Datalog derivation exceeded budget (${toString budget} rows)" {
+          code = "datalog-budget";
+          inherit budget;
+          fix = "check for runaway recursion or raise the budget";
+        }
+      );
+      model = {
+        true = atomsIn final.db;
+        undefined = h.uniqBy k final.undefined;
+        false = [ ];
+        holds = a: holdsIn final.db (atom a);
+        isUndefined = a: undef ? ${k (atom a)};
+      };
+      certificate = {
+        true =
+          map (f: {
+            atom = f;
+            stage = 0;
+            rule = factRule f;
+          }) facts
+          ++ final.prov;
+        false =
+          map
+            (a: {
+              atom = a;
+              stage = 0;
+            })
             (
-              map (f: {
-                head = atom f;
-                pos = [ ];
-                neg = [ ];
-              }) facts
-              ++ map (p: p.rule) final.prov
-            )
-        )
-          (set final.undefined)
-      )
-        (set trueAtoms)
-    )
-      (allFactsFromDb final.db);
+              h.uniqBy k (
+                b.filter (a: !(holdsIn final.db a) && !(undef ? ${k a})) (b.concatMap (p: p.rule.neg) final.prov)
+              )
+            );
+      };
+      rules = map factRule facts ++ map (p: p.rule) final.prov;
+    })
+      (index final.undefined);
 
-  solveProgramWith =
+  # Solve normalized rules. `edb` holds the fact rows per relation: only the relations that a rule
+  # reads are built. `facts` is the same set as one list, for the certificate.
+  solve =
     {
       ext ? { },
       budget ? 100000,
+      edb,
+      facts,
     }:
-    rules: facts:
+    rules:
     (
-      allExt: normRules:
+      allExt:
       (
         planned:
-        (
-          colMap:
-          if planned.errors != [ ] then
-            {
-              db = initDb { } facts;
+        if planned.errors != [ ] then
+          {
+            db = tablesOf { } edb;
+            prov = [ ];
+            wfsCerts = [ ];
+            inherit (planned) errors;
+            model = {
+              true = facts;
+              undefined = [ ];
+              false = [ ];
+              holds = _: false;
+              isUndefined = _: false;
+            };
+            certificate = {
+              true = [ ];
+              false = [ ];
+            };
+            rules = [ ];
+          }
+        else
+          buildResult budget facts (
+            execAllStrata allExt budget planned {
+              db = tablesOf planned.specs edb;
+              delta = { };
+              derived = 0;
+              stage = 1;
               prov = [ ];
+              undefined = [ ];
               wfsCerts = [ ];
-              inherit (planned) errors;
-              model = {
-                true = map atom facts;
-                undefined = [ ];
-                false = [ ];
-                holds = _: false;
-                isUndefined = _: false;
-              };
-              certificate = {
-                true = [ ];
-                false = [ ];
-              };
-              rules = [ ];
-            }
-          else
-            buildResult budget facts planned (
-              execAllStrata allExt budget colMap planned {
-                db = initDb colMap facts;
-                prevDb = { };
-                deltaDb = { };
-                deltaCount = 0;
-                derived = 0;
-                stage = 1;
-                prov = [ ];
-                undefined = [ ];
-                wfsCerts = [ ];
-                budgetHit = false;
-              }
-            )
-        )
-          (colsByRel (planIdxSpecs (b.concatMap (s: s.naive ++ s.delta) planned.strata)))
+              budgetHit = false;
+            } planned.strata
+          )
       )
-        (plan.planProgram allExt (countsOfFacts facts) normRules)
+        (plan.planProgram allExt (countsOf edb) rules)
     )
-      (comparisons // ext)
-      (map ruleNorm rules);
+      (comparisons // ext);
+
+  # A relation without rows counts like an unknown one.
+  countsOf = b.mapAttrs (_: rows: if rows == [ ] then 100 else b.length rows);
+
+  solveProgramWith =
+    opts: rules: facts:
+    (
+      atoms:
+      solve (
+        opts
+        // {
+          edb = b.groupBy b.head atoms;
+          facts = atoms;
+        }
+      ) (map ruleNorm rules)
+    )
+      (map atom facts);
 
   solveProgram =
     ext: rules: facts:
@@ -808,7 +893,7 @@ let
 
   verifyCertificate =
     rules: cert:
-    verifyWith cert (set (map normCertRule rules)) (b.groupBy (r: k r.head) (
+    verifyWith cert (index (map normCertRule rules)) (b.groupBy (r: k r.head) (
       map normCertRule rules
     )) (stagesOf cert.true) (stagesOf cert.false);
 
@@ -821,7 +906,7 @@ let
         r: r.head == a && b.all (p: t ? ${k p}) (r.pos or [ ]) && !b.any (n: t ? ${k n}) (r.neg or [ ])
       ) rules
     )
-      (set model.true)
+      (index model.true)
       (atom target);
 
   ruleOfAtom =
@@ -850,7 +935,7 @@ let
 
   proof =
     _rules: model: cert: target:
-    proofIn (ruleOfAtom cert) (set model.undefined) (atom target);
+    proofIn (ruleOfAtom cert) (index model.undefined) (atom target);
 
   whyNotFrom =
     t: u: rs: a:
@@ -873,7 +958,7 @@ let
 
   whyNot =
     rules: model: target:
-    whyNotFrom (set model.true) (set model.undefined) (b.filter (r: r.head == atom target) rules) (
+    whyNotFrom (index model.true) (index model.undefined) (b.filter (r: r.head == atom target) rules) (
       atom target
     );
 
@@ -929,23 +1014,6 @@ let
     neg = map keyAtom (r.neg or [ ]);
   };
 
-  groundRuleForCert =
-    ext: upperDb: origRule: posVariant:
-    map
-      (env: {
-        head = subAtom env origRule.head;
-        pos = map (subAtom env) (b.filter (a: !(ext ? ${b.head a})) (origRule.pos or [ ]));
-        neg = map (subAtom env) (b.filter (a: !(ext ? ${b.head a})) (origRule.neg or [ ]));
-      })
-      (
-        b.filter (
-          env:
-          !b.any (a: ext.${b.head a} (b.tail (subAtom env a))) (
-            b.filter (a: ext ? ${b.head a}) (origRule.neg or [ ])
-          )
-        ) (execSteps ext upperDb upperDb upperDb posVariant.steps [ { } ])
-      );
-
   exportRuleForLean =
     r:
     if (r.aggs or [ ]) != [ ] then
@@ -957,12 +1025,20 @@ let
     else
       r;
 
+  # Lean gets no negated external predicate, so an instance whose negated test holds is dropped here.
+  passingTests =
+    ext: rule: v:
+    b.filter (
+      env:
+      !b.any (a: ext.${b.head a} (map (valueIn v.body.bound env) (b.tail a))) (
+        b.filter (a: ext ? ${b.head a}) rule.neg
+      )
+    );
+
   leanCertFor =
-    allExt: normRules: normFacts: hasAggs:
+    allExt: normRules: edb: hasAggs:
     if
-      normRules == [ ]
-      || hasAggs
-      || (plan.planProgram allExt (countsOfFacts normFacts) normRules).errors != [ ]
+      normRules == [ ] || hasAggs || (plan.planProgram allExt (countsOf edb) normRules).errors != [ ]
     then
       {
         proved = [ ];
@@ -970,54 +1046,29 @@ let
       }
     else
       (
-        posVariants:
+        ground:
         (
-          colMap:
-          (
-            upperDb:
+          mentioned:
+          (solved: {
+            proved = map (e: {
+              atom = map k e.atom;
+              inherit (e) stage;
+              rule = keyRule e.rule;
+            }) solved.certificate.true;
+            refuted = map (e: {
+              atom = map k e.atom;
+              inherit (e) stage;
+            }) solved.certificate.false;
+          })
             (
-              ground:
-              (
-                mentioned:
-                (
-                  verdictFacts:
-                  (solved: {
-                    proved = map (e: {
-                      atom = map k e.atom;
-                      inherit (e) stage;
-                      rule = keyRule e.rule;
-                    }) solved.certificate.true;
-                    refuted = map (e: {
-                      atom = map k e.atom;
-                      inherit (e) stage;
-                    }) solved.certificate.false;
-                  })
-                    (
-                      solveRules (
-                        ground
-                        ++ map (f: {
-                          head = f;
-                          pos = [ ];
-                          neg = [ ];
-                        }) verdictFacts
-                      )
-                    )
-                )
-                  (b.filter (f: mentioned ? ${k f}) normFacts)
+              solveRules (
+                ground ++ map factRule (b.filter (f: mentioned ? ${k f}) (b.concatLists (b.attrValues edb)))
               )
-                (h.keySet (map k (b.concatMap (r: [ r.head ] ++ r.pos ++ r.neg) ground)))
             )
-              (
-                b.attrValues (
-                  index (b.concatLists (h.zipWith (groundRuleForCert allExt upperDb) normRules posVariants))
-                )
-              )
-          )
-            (posClosureStep allExt colMap posVariants (initDb colMap normFacts))
         )
-          (colsByRel (planIdxSpecs posVariants))
+          (h.keySet (map k (b.concatMap (r: [ r.head ] ++ r.pos ++ r.neg) ground)))
       )
-        (map (r: plan.planVariant allExt { } (-1) { } (-1) (stripNegFromRule r)) normRules);
+        (b.attrValues (index (groundRules allExt (passingTests allExt) normRules (tablesOf { } edb))));
 
   leanVerdict =
     ext: rules: facts:
@@ -1025,7 +1076,7 @@ let
       rules = map (r: keyRule (exportRuleForLean r)) normRules;
       facts = map (map k) normFacts;
       externals = map k (b.attrNames allExt ++ h.optional hasAggs "aggregate");
-      certificate = leanCertFor allExt normRules normFacts hasAggs;
+      certificate = leanCertFor allExt normRules (b.groupBy b.head normFacts) hasAggs;
     })
       (comparisons // ext)
       (map ruleNorm rules)
@@ -1037,6 +1088,7 @@ in
     mkVar
     comparisons
     atom
+    solve
     solveProgram
     solveProgramWith
     verifyCertificate
