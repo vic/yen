@@ -101,6 +101,12 @@ let
     ) c;
   fix = f: f (fix f);
 
+  # One `{ value; errors; }` result per key, joined into one result.
+  joinResults = errors: results: {
+    value = b.mapAttrs (_: x: x.value) results;
+    errors = errors ++ b.concatMap (x: x.errors) (b.attrValues results);
+  };
+
   # ── canonical ref identity (zero string tags) ──
   renderKind = path: b.concatStringsSep "." path;
   renderScope = path: b.concatStringsSep "/" (map (seg: "${renderKind seg.kind}:${seg.name}") path);
@@ -330,6 +336,7 @@ in
     names
     getAt
     mapAttrsToList
+    filterAttrs
     concatMapAttrs
     uniqBy
     uniqStrings
@@ -343,6 +350,7 @@ in
     isOpaqueLeaf
     recursiveMerge
     fix
+    joinResults
     renderKind
     renderScope
     refKey

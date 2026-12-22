@@ -254,6 +254,21 @@ let
       cur: k: if cur != null && cur.isGroup && cur.children ? ${k} then cur.children.${k} else null
     ) node path;
 
+  # One top-level section of the trie as a value, or `absent` when no module declares it.
+  sectionOf =
+    trie: sec: absent:
+    (
+      node:
+      if node == null then
+        {
+          value = absent;
+          errors = [ ];
+        }
+      else
+        matNode [ sec ] node
+    )
+      (trieAt [ sec ] trie);
+
   collectDeclaredIn =
     path: node:
     {
@@ -1482,8 +1497,7 @@ let
 in
 {
   inherit
-    matNode
-    trieAt
+    sectionOf
     mkInstRef
     hasTargetKey
     buildRefEnv

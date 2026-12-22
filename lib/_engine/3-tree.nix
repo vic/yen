@@ -18,113 +18,131 @@ let
   ];
 
   # ── Stage 3a: Typed instance data resolution (runs strictly BEFORE `spawns`) ──
-  evalFieldNode =
-    subtypes: from: path: selfInst: schemaNode: rawVal: hasRaw:
-    if t.isType schemaNode then
+  # The fields of a kind are planned once. An instance pays only for the fields it gives:
+  # `fixed` holds the value of every absent field, `defaultOk` says which defaults pass their type.
+  planField = subtypes: node: {
+    ty = t.toType node;
+    fill = t.fillOf node;
+    valid = t.validOf subtypes node;
+  };
+
+  planFields =
+    subtypes: path: schema:
+    (
+      typed: groups:
+      (defaulted: {
+        inherit
+          schema
+          path
+          typed
+          groups
+          ;
+        plain = b.removeAttrs schema (b.attrNames groups);
+        fills = b.mapAttrs (_: p: p.fill) (h.filterAttrs (_: p: p.fill != null) typed);
+        derived = h.filterAttrs (_: p: p.ty.deriveFn != null) typed;
+        required = h.filterAttrs (_: p: p.ty.deriveFn == null && !p.ty.hasDefault) typed;
+        defaultOk = b.mapAttrs (_: p: p.valid p.ty.default) defaulted;
+        fixed =
+          b.mapAttrs (_: _: null) (b.removeAttrs schema (b.attrNames groups))
+          // b.mapAttrs (_: p: t.applyDefaults p.ty p.ty.default) defaulted;
+      })
+        (h.filterAttrs (_: p: p.ty.deriveFn == null && p.ty.hasDefault) typed)
+    )
+      (b.mapAttrs (_: planField subtypes) (h.filterAttrs (_: t.isType) schema))
       (
-        ty:
-        (
-          resolved:
-          if !resolved.present then
-            {
-              value = null;
-              errors = [
-                (h.errWith from "missing required field `${h.renderKind path}`" {
-                  code = "missing-field";
-                  inherit path;
-                  want = ty.desc;
-                  fix = "set `${h.renderKind path}` on `${from}`";
-                })
-              ];
-            }
-          else
-            {
-              value = t.applyDefaults ty resolved.value;
-              errors = t.checkWith subtypes from path ty resolved.value;
-            }
+        b.mapAttrs (k: planFields subtypes (path ++ [ k ])) (
+          h.filterAttrs (_: node: !(t.isType node) && h.isPlainAttrs node) schema
         )
-          (
-            if hasRaw then
-              {
-                present = true;
-                value = rawVal;
-              }
-            else if ty.deriveFn != null then
-              {
-                present = true;
-                value = ty.deriveFn selfInst;
-              }
-            else if ty.hasDefault then
-              {
-                present = true;
-                value = ty.default;
-              }
-            else
-              {
-                present = false;
-                value = null;
-              }
-          )
-      )
-        (t.toType schemaNode)
-    else if h.isPlainAttrs schemaNode then
-      if hasRaw && !h.isPlainAttrs rawVal then
-        {
-          value = { };
-          errors = [
-            (h.errWith from "field group `${h.renderKind path}` must be an attrset" {
-              code = "type-mismatch";
-              inherit path;
-              got = b.typeOf rawVal;
-              fix = "supply an attribute set for `${h.renderKind path}`";
-            })
-          ];
-        }
+      );
+
+  # The errors of one field, computed only when some field of the instance is wrong.
+  fieldErrors =
+    subtypes: from: plan: raw: derived: groups: k:
+    (
+      path:
+      if groups ? ${k} then
+        groups.${k}.errors
+      else if !(plan.typed ? ${k}) then
+        [ ]
+      else if raw ? ${k} then
+        t.checkWith subtypes from path plan.typed.${k}.ty raw.${k}
+      else if derived ? ${k} then
+        t.checkWith subtypes from path plan.typed.${k}.ty derived.${k}
+      else if plan.typed.${k}.ty.hasDefault then
+        t.checkWith subtypes from path plan.typed.${k}.ty plan.typed.${k}.ty.default
       else
-        (
-          rawObj:
-          (
-            unknownErrs:
-            b.foldl'
-              (
-                acc: k:
-                (sub: {
-                  value = acc.value // {
-                    ${k} = sub.value;
-                  };
-                  errors = acc.errors ++ sub.errors;
-                })
-                  (
-                    evalFieldNode subtypes from (path ++ [ k ]) selfInst schemaNode.${k} (rawObj.${k} or null) (
-                      rawObj ? ${k}
-                    )
-                  )
-              )
-              {
-                value = { };
-                errors = unknownErrs;
-              }
-              (h.names schemaNode)
-          )
-            (
-              map (
-                k:
-                h.errWith from "unknown field `${h.renderKind (path ++ [ k ])}`" {
-                  code = "unknown-field";
-                  path = path ++ [ k ];
-                  near = h.near k (h.names schemaNode);
-                  want = h.names schemaNode;
-                  fix = "declare the field in `yen.kinds.<kind>.fields` or fix the typo";
-                }
-              ) (b.filter (k: !(schemaNode ? ${k})) (h.names rawObj))
-            )
-        )
-          (if hasRaw then rawVal else { })
-    else
+        [
+          (h.errWith from "missing required field `${h.renderKind path}`" {
+            code = "missing-field";
+            inherit path;
+            want = plan.typed.${k}.ty.desc;
+            fix = "set `${h.renderKind path}` on `${from}`";
+          })
+        ]
+    )
+      (plan.path ++ [ k ]);
+
+  # Checks the given fields with one call each; absent fields cost none.
+  allValid =
+    plan: raw: derived: groups:
+    b.removeAttrs plan.required (b.attrNames raw) == { }
+    && !(b.elem false (b.attrValues (b.removeAttrs plan.defaultOk (b.attrNames raw))))
+    && b.all (k: plan.typed.${k}.valid raw.${k}) (b.attrNames (b.intersectAttrs plan.typed raw))
+    && b.all (k: plan.typed.${k}.valid derived.${k}) (b.attrNames derived)
+    && b.all (group: group.errors == [ ]) (b.attrValues groups);
+
+  evalFields =
+    subtypes: from: inst: plan: raw:
+    (derived: groups: {
+      value =
+        plan.fixed
+        // b.mapAttrs (k: v: if plan.typed.${k}.fill == null then v else plan.typed.${k}.fill v) derived
+        // b.intersectAttrs plan.plain raw
+        // b.mapAttrs (k: fill: fill raw.${k}) (b.intersectAttrs raw plan.fills)
+        // b.mapAttrs (_: group: group.value) groups;
+      errors =
+        if allValid plan raw derived groups then
+          [ ]
+        else
+          b.concatMap (fieldErrors subtypes from plan raw derived groups) (b.attrNames plan.schema);
+    })
+      (b.mapAttrs (_: p: p.ty.deriveFn inst) (b.removeAttrs plan.derived (b.attrNames raw)))
+      (b.mapAttrs (k: group: evalGroup subtypes from inst group (raw.${k} or { })) plan.groups);
+
+  evalGroup =
+    subtypes: from: inst: plan: raw:
+    if !(h.isPlainAttrs raw) then
       {
-        value = if hasRaw then rawVal else null;
-        errors = [ ];
-      };
+        value = { };
+        errors = [
+          (h.errWith from "field group `${h.renderKind plan.path}` must be an attrset" {
+            code = "type-mismatch";
+            inherit (plan) path;
+            got = b.typeOf raw;
+            fix = "supply an attribute set for `${h.renderKind plan.path}`";
+          })
+        ];
+      }
+    else
+      (
+        res:
+        res
+        // {
+          errors =
+            map (
+              k:
+              h.errWith from "unknown field `${h.renderKind (plan.path ++ [ k ])}`" {
+                code = "unknown-field";
+                path = plan.path ++ [ k ];
+                near = h.near k (h.names plan.schema);
+                want = h.names plan.schema;
+                fix = "declare the field in `yen.kinds.<kind>.fields` or fix the typo";
+              }
+            ) (b.attrNames (b.removeAttrs raw (b.attrNames plan.schema)))
+            ++ res.errors;
+        }
+      )
+        (evalFields subtypes from inst plan raw);
 
   # Combine base instance raw data with per-parent override using field `combine` reducers (or replace if explicit).
   combineFieldRaw =
@@ -155,89 +173,87 @@ let
       )
         (t.toType schemaNode)
     else if h.isPlainAttrs schemaNode && h.isPlainAttrs baseVal && h.isPlainAttrs ovVal then
-      b.foldl'
-        (
-          acc: k:
-          if baseVal ? ${k} && schemaNode ? ${k} then
-            (sub: {
-              value = acc.value // {
-                ${k} = sub.value;
-              };
-              errors = acc.errors ++ sub.errors;
-            })
-              (combineFieldRaw schemaNode.${k} baseVal.${k} ovVal.${k})
-          else
-            acc
-            // {
-              value = acc.value // {
-                ${k} = ovVal.${k};
-              };
-            }
+      (joined: joined // { value = baseVal // joined.value; }) (
+        h.joinResults [ ] (
+          b.mapAttrs (
+            k: v:
+            if baseVal ? ${k} && schemaNode ? ${k} then
+              combineFieldRaw schemaNode.${k} baseVal.${k} v
+            else
+              {
+                value = v;
+                errors = [ ];
+              }
+          ) ovVal
         )
-        {
-          value = baseVal;
-          errors = [ ];
-        }
-        (h.names ovVal)
+      )
     else
       {
         value = ovVal;
         errors = [ ];
       };
 
+  # Everything an instance of one kind needs, computed once per kind.
+  kindInfo = decl: kKey: kd: {
+    inherit (kd) path fields;
+    childKinds = kd.childKinds or [ ];
+    plan = planFields decl.subtypes [ ] kd.fields;
+    noKids = h.genAttrs (kd.childKinds or [ ]) (_: { });
+    allowed = h.names kd.fields ++ instMetaKeys ++ (kd.childKinds or [ ]);
+    isSound = b.all (soundField decl.subtypes) (b.attrValues kd.fields);
+    supers = decl.supertypes.${kKey} or [ kKey ];
+    redact = t.redactorOf kd.fields;
+    facts = b.mapAttrs (k: fieldFacts [ k ]) kd.fields;
+  };
+  soundField =
+    subtypes: node:
+    if t.isType node then
+      t.soundOf subtypes node
+    else
+      !(h.isPlainAttrs node) || b.all (soundField subtypes) (b.attrValues node);
+
   evalInstance =
-    decl: kKey: instName: rawObj:
+    cx: kKey: instName: raw:
     (
-      kd:
+      info: from:
       (
-        from:
+        # Lazy fixpoint for `types.derive` reading sibling fields or `self.name`!
+        res: {
+          data = res.value;
+          use = h.toList (raw.use or [ ]);
+          drop = raw.drop or [ ];
+          set = h.toList (raw.set or [ ]);
+          order = raw.order or null;
+          nestedRaw = info.noKids // b.intersectAttrs info.noKids raw;
+          errors =
+            map (
+              k:
+              h.errWith from "unknown field `${k}` on kind `${kKey}`" {
+                code = "unknown-field";
+                kind = kKey;
+                path = [ k ];
+                near = h.near k info.allowed;
+                want = info.allowed;
+                fix = "declare `yen.kinds.${kKey}.fields.${k}` or check the spelling";
+              }
+            ) (b.attrNames (b.removeAttrs raw info.allowed))
+            ++ res.errors;
+        })
         (
-          allowed:
-          (
-            unknownErrs:
-            (
-              # Lazy fixpoint for `types.derive` reading sibling fields or `self.name`!
-              res: {
-                data = res.value;
-                use = h.toList (rawObj.use or [ ]);
-                drop = rawObj.drop or [ ];
-                set = h.toList (rawObj.set or [ ]);
-                order = rawObj.order or null;
-                nestedRaw = h.genAttrs (kd.childKinds or [ ]) (ck: rawObj.${ck} or { });
-                errors = unknownErrs ++ res.errors;
-              })
-              (
-                h.fix (
-                  selfRes:
-                  evalFieldNode decl.subtypes from [ ] (
-                    selfRes.value
-                    // {
-                      name = instName;
-                      kind = kd.path;
-                    }
-                  ) kd.fields (b.intersectAttrs kd.fields rawObj) true
-                )
-              )
+          h.fix (
+            res:
+            evalFields cx.subtypes from (
+              res.value
+              // {
+                name = instName;
+                kind = info.path;
+              }
+            ) info.plan (b.intersectAttrs info.fields raw)
           )
-            (
-              map (
-                k:
-                h.errWith from "unknown field `${k}` on kind `${kKey}`" {
-                  code = "unknown-field";
-                  kind = kKey;
-                  path = [ k ];
-                  near = h.near k allowed;
-                  want = allowed;
-                  fix = "declare `yen.kinds.${kKey}.fields.${k}` or check the spelling";
-                }
-              ) (b.filter (k: !(b.elem k allowed)) (h.names rawObj))
-            )
         )
-          (h.names kd.fields ++ instMetaKeys ++ (kd.childKinds or [ ]))
-      )
-        "${kKey}:${instName}"
     )
-      decl.kinds.${kKey};
+      cx.kinds.${kKey}
+      "${kKey}:${instName}";
 
   normProviderSpec =
     pv:
@@ -455,98 +471,66 @@ let
         )
       );
 
-  evalTopInstances =
-    decl:
-    (
-      matByKind:
+  evalTopInstance =
+    cx: static: providerRoles: tk: name: raw:
+    if !(h.isPlainAttrs raw) then
+      {
+        data = { };
+        use = [ ];
+        drop = [ ];
+        set = [ ];
+        order = null;
+        nestedRaw = { };
+        errors = [
+          (h.errWith "${tk}:${name}" "instance `yen.${tk}.${name}` must be an attrset" {
+            code = "bad-instance";
+            fix = "write `yen.${tk}.${name} = { ... };`";
+          })
+        ];
+      }
+    else if providerRoles == [ ] then
+      evalInstance cx tk name raw
+    else
       (
-        rawByKind:
-        (
-          providerRoles:
+        matching:
+        if matching == [ ] then
+          evalInstance cx tk name raw
+        else
           (
-            staticBase:
-            b.foldl'
-              (
-                acc: tk:
-                (
-                  rawMap: matErrors:
-                  (evaled: {
-                    byKind = acc.byKind // {
-                      ${tk} = evaled;
-                    };
-                    errors = acc.errors ++ matErrors ++ b.concatLists (h.mapAttrsToList (_: x: x.errors) evaled);
-                  })
-                    (
-                      b.mapAttrs (
-                        n: rawVal:
-                        if h.isPlainAttrs rawVal then
-                          (
-                            candRef:
-                            (
-                              matching:
-                              if matching == [ ] then
-                                evalInstance decl tk n rawVal
-                              else
-                                (
-                                  provRes: (ev: ev // { errors = provRes.errors ++ ev.errors; }) (evalInstance decl tk n provRes.raw)
-                                )
-                                  (applyFieldProviders decl tk n rawVal matching)
-                            )
-                              (b.filter (pr: s.evalStatic staticBase candRef pr.roleObj.at) providerRoles)
-                          )
-                            (d2.mkInstRef decl.kinds.${tk}.path n)
-                        else
-                          {
-                            data = { };
-                            use = [ ];
-                            drop = [ ];
-                            set = [ ];
-                            order = null;
-                            nestedRaw = { };
-                            errors = [
-                              (h.errWith "${tk}:${n}" "instance `yen.${tk}.${n}` must be an attrset" {
-                                code = "bad-instance";
-                                fix = "write `yen.${tk}.${n} = { ... };`";
-                              })
-                            ];
-                          }
-                      ) rawMap
-                    )
-                )
-                  rawByKind.${tk}
-                  matByKind.${tk}.errors
-              )
-              {
-                byKind = { };
-                errors = [ ];
-              }
-              decl.topKindNames
+            provided:
+            (inst: inst // { errors = provided.errors ++ inst.errors; }) (evalInstance cx tk name provided.raw)
           )
-            {
-              instData = rawByKind;
-              inherit (decl) subtypes supertypes;
-            }
-        )
-          (collectProviderRoles decl)
+            (applyFieldProviders cx.decl tk name raw matching)
       )
-        (b.mapAttrs (_: m: if b.isAttrs m.value then m.value else { }) matByKind)
-    )
-      (
-        h.genAttrs decl.topKindNames (
-          tk:
-          (
-            node:
-            if node == null then
-              {
-                value = { };
-                errors = [ ];
-              }
-            else
-              d2.matNode [ tk ] node
+        (
+          (ref: b.filter (pr: s.evalStatic static ref pr.roleObj.at) providerRoles) (
+            d2.mkInstRef cx.kinds.${tk}.path name
           )
-            (d2.trieAt [ tk ] decl.trie)
-        )
-      );
+        );
+
+  evalTopInstances =
+    cx:
+    (
+      declared:
+      (
+        rawByKind: providerRoles:
+        (byKind: {
+          inherit byKind;
+          errors = b.concatMap (
+            tk: declared.${tk}.errors ++ b.concatMap (inst: inst.errors) (b.attrValues byKind.${tk})
+          ) cx.decl.topKindNames;
+        })
+          (
+            (static: b.mapAttrs (tk: b.mapAttrs (evalTopInstance cx static providerRoles tk)) rawByKind) {
+              instData = rawByKind;
+              inherit (cx) subtypes supertypes;
+            }
+          )
+      )
+        (b.mapAttrs (_: m: if b.isAttrs m.value then m.value else { }) declared)
+        (collectProviderRoles cx.decl)
+    )
+      (h.genAttrs cx.decl.topKindNames (tk: d2.sectionOf cx.decl.trie tk { }));
 
   # ── Stage 3b: Scope tree expansion (`spawns` + nested kinds + deterministic ordering) ──
   stripSpawnRaw =
@@ -575,108 +559,100 @@ let
     else
       { };
 
-  # The top-level pass (`topRes.errors`) already reports the errors of each declared instance.
-  # A spawned copy keeps only the errors its own override adds, so each error is reported once.
-  resolveSpawnedEntry =
-    decl: topInsts: childKindKey: childName: rawEntry:
-    (
-      res: known:
-      res
-      // {
-        errors = b.filter (e: !(b.elem e known)) res.errors;
-      }
-    )
-      (resolveSpawnedRaw decl topInsts childKindKey childName rawEntry)
-      (
-        topInsts.${childKindKey}.${if h.isInstRef rawEntry then rawEntry.__inst.name else childName}.errors
-          or [ ]
-      );
-
-  combineSpawnedInstance =
-    decl: childKindKey: instName: baseInst: rawEntry:
+  combineSpawned =
+    cx: kindKey: instName: base: entry:
     (
       comb:
-      (
-        ev:
-        ev
-        // {
-          errors = comb.errors ++ ev.errors;
-        }
-      )
-        (
-          evalInstance decl childKindKey instName (
-            comb.value
-            // {
-              use = baseInst.use ++ h.toList (rawEntry.use or [ ]);
-              drop = rawEntry.drop or baseInst.drop;
-              set = baseInst.set ++ h.toList (rawEntry.set or [ ]);
-              order = rawEntry.order or baseInst.order;
-            }
-          )
+      (inst: inst // { errors = comb.errors ++ inst.errors; }) (
+        evalInstance cx kindKey instName (
+          comb.value
+          // {
+            use = base.use ++ h.toList (entry.use or [ ]);
+            drop = entry.drop or base.drop;
+            set = base.set ++ h.toList (entry.set or [ ]);
+            order = entry.order or base.order;
+          }
         )
+      )
     )
-      (combineFieldRaw decl.kinds.${childKindKey}.fields baseInst.data (stripSpawnRaw rawEntry));
+      (combineFieldRaw cx.kinds.${kindKey}.fields base.data (stripSpawnRaw entry));
 
-  resolveSpawnedRaw =
-    decl: topInsts: childKindKey: childName: rawEntry:
+  # The top-level pass already reports the errors of each declared instance.
+  # A spawned copy keeps only the errors its own override adds, so each error is reported once.
+  newErrors =
+    base: inst:
+    if inst.errors == [ ] then
+      inst
+    else
+      inst // { errors = b.filter (e: !(b.elem e base.errors)) inst.errors; };
+
+  resolveSpawned =
+    cx: kindKey: name: entry:
     (
       base:
-      if h.isInstRef rawEntry && (topInsts.${childKindKey} or { }) ? ${rawEntry.__inst.name} then
-        (
-          instBase:
-          if instBase.errors != [ ] then
-            instBase
+      if base == null then
+        evalInstance cx kindKey name (stripSpawnRaw entry)
+      else if !(h.isInstRef entry) then
+        newErrors base (
+          if h.isPlainAttrs entry then
+            combineSpawned cx kindKey name base entry
           else
-            (combineSpawnedInstance decl childKindKey rawEntry.__inst.name instBase rawEntry)
-            // {
-              inherit (instBase) nestedRaw;
-            }
+            evalInstance cx kindKey name (stripSpawnRaw entry)
         )
-          topInsts.${childKindKey}.${rawEntry.__inst.name}
-      else if base != null && h.isPlainAttrs rawEntry then
-        combineSpawnedInstance decl childKindKey childName base rawEntry
+      else if base.errors != [ ] then
+        base // { errors = [ ]; }
+      else if cx.kinds.${kindKey}.isSound && stripSpawnRaw entry == { } then
+        base
       else
-        evalInstance decl childKindKey childName (stripSpawnRaw rawEntry)
+        combineSpawned cx kindKey entry.__inst.name base entry // { inherit (base) nestedRaw; }
     )
-      (topInsts.${childKindKey}.${childName} or null);
+      (cx.topInsts.${kindKey}.${if h.isInstRef entry then entry.__inst.name else name} or null);
 
   viewVal =
     instData: v:
-    if h.isInstRef v then
-      (viewVal instData (instData.${h.renderKind v.__inst.kind}.${v.__inst.name} or { })) // v
-    else if b.isList v then
-      map (viewVal instData) v
+    if !(b.isAttrs v) then
+      if b.isList v then map (viewVal instData) v else v
+    else if v ? __inst then
+      viewVal instData (instData.${h.renderKind v.__inst.kind}.${v.__inst.name} or { }) // v
     else if h.isOpaqueLeaf v then
       v
-    else if h.isPlainAttrs v then
-      b.mapAttrs (_: viewVal instData) v
     else
-      v;
+      b.mapAttrs (_: viewVal instData) v;
 
-  mkScopeViewWith =
-    instData: scope:
+  # The public record of a scope: its data with the refs filled in, and its ancestors' records.
+  viewOf =
+    instData: scope: parent:
     h.fix (
-      selfView:
-      (
-        parentView:
-        (viewVal instData scope.data)
-        // {
-          inherit (scope)
-            __scope
-            __instRef
-            depth
-            ;
-          _key = "scope:${scope.__scope.id}";
-          id = scope.__scope.id;
-          kind = scope.__scope.kind;
-          name = scope.__scope.name;
-          parent = parentView;
-          up = (if parentView == null then [ ] else parentView.up) ++ [ selfView ];
-          rup = [ selfView ] ++ (if parentView == null then [ ] else parentView.rup);
-          ref = scope.__instRef;
-        }
+      view:
+      viewVal instData scope.data
+      // {
+        inherit (scope)
+          __scope
+          __instRef
+          _key
+          id
+          kind
+          name
+          depth
+          ;
+        inherit parent;
+        up = (if parent == null then [ ] else parent.up) ++ [ view ];
+        rup = [ view ] ++ (if parent == null then [ ] else parent.rup);
+        ref = scope.__instRef;
+      }
+    );
+
+  # One value per scope id, built from the scope and the value of its parent (null at the root).
+  inheritDown =
+    scopes: f:
+    h.fix (
+      byId:
+      b.listToAttrs (
+        map (scope: {
+          name = scope.id;
+          value = f scope (if scope.parent == null then null else byId.${scope.parent.id});
+        }) scopes
       )
-        (if scope.parent == null then null else mkScopeViewWith instData scope.parent)
     );
 
   instEntryData =
@@ -689,426 +665,275 @@ let
     else
       { };
 
-  evalSpawnMatch =
-    staticTreeBase: parentScope: spec:
+  # A `spawns.<kind>` entry is compiled once per kind into `scope: view: { matched; errors; }`.
+  spawnError = error: extra: scope: _: {
+    matched = { };
+    errors = [ (h.errWith scope.id error extra) ];
+  };
+
+  downwardError =
+    extra:
+    spawnError
+      "selector in `spawns` uses a downward axis (`child`/`has`/`sibling`), violating spawn stratification"
+      (
+        {
+          code = "spawn-stratification";
+          fix = "use only data fields and upward axes (`parent`/`under`/`nearest`/`via`) in `spawns` selectors";
+        }
+        // extra
+      );
+
+  # `yen.matching` and `yen.pointing` share their argument checks.
+  overInstances =
+    fn: spec: run:
     if !(h.isFieldRef (spec.field or null)) then
-      {
-        matched = { };
-        errors = [
-          (h.errWith parentScope.id "`yen.matching` expects a field ref (`yen.kinds.<k>.fields.<f>`)" {
-            code = "bad-field-ref";
-            fix = "pass `yen.kinds.<kind>.fields.<field>` to `yen.matching`";
-          })
-        ];
+      spawnError "`yen.${fn}` expects a field ref (`yen.kinds.<k>.fields.<f>`)" {
+        code = "bad-field-ref";
+        fix = "pass `yen.kinds.<kind>.fields.<field>` to `yen.${fn}`";
       }
     else if !(b.isAttrs (spec.instances or null)) then
-      {
-        matched = { };
-        errors = [
-          (h.errWith parentScope.id "`yen.matching` expects an attrset of instances" {
-            code = "bad-spawns";
-            got = b.typeOf (spec.instances or null);
-            fix = "pass `yen.<kind>` or `{ <name> = <instance>; }` to `yen.matching`";
-          })
-        ];
+      spawnError "`yen.${fn}` expects an attrset of instances" {
+        code = "bad-spawns";
+        got = b.typeOf (spec.instances or null);
+        fix = "pass `yen.<kind>` or `{ <name> = <instance>; }` to `yen.${fn}`";
       }
     else
-      b.foldl'
-        (
-          acc: cn:
-          (
-            sel:
-            if sel == null then
-              acc
-            else if s.hasDownward sel then
-              acc
-              // {
-                errors = acc.errors ++ [
-                  (h.errWith parentScope.id
-                    "selector in `spawns` uses a downward axis (`child`/`has`/`sibling`), violating spawn stratification"
-                    {
-                      code = "spawn-stratification";
-                      instance = cn;
-                      fix = "use only data fields and upward axes (`parent`/`under`/`nearest`/`via`) in `spawns` selectors";
-                    }
-                  )
-                ];
-              }
-            else if s.evalStatic staticTreeBase parentScope sel then
-              acc
-              // {
-                matched = acc.matched // {
-                  ${cn} = spec.instances.${cn};
-                };
-              }
-            else
-              acc
-          )
-            (h.getAt spec.field.__field.path (instEntryData staticTreeBase.instData spec.instances.${cn}))
-        )
-        {
-          matched = { };
-          errors = [ ];
-        }
-        (h.names spec.instances);
+      run spec.instances;
 
-  evalSpawnPoint =
-    staticTreeBase: parentScope: spec:
-    if !(h.isFieldRef (spec.field or null)) then
-      {
-        matched = { };
-        errors = [
-          (h.errWith parentScope.id "`yen.pointing` expects a field ref (`yen.kinds.<k>.fields.<f>`)" {
-            code = "bad-field-ref";
-            fix = "pass `yen.kinds.<kind>.fields.<field>` to `yen.pointing`";
-          })
-        ];
-      }
-    else if !(b.isAttrs (spec.instances or null)) then
-      {
-        matched = { };
-        errors = [
-          (h.errWith parentScope.id "`yen.pointing` expects an attrset of instances" {
-            code = "bad-spawns";
-            got = b.typeOf (spec.instances or null);
-            fix = "pass `yen.<kind>` or `{ <name> = <instance>; }` to `yen.pointing`";
-          })
-        ];
-      }
-    else
-      b.foldl'
-        (
-          acc: cn:
-          (
-            entry:
-            (
-              data:
-              if h.pointsToVal parentScope (h.getAt spec.field.__field.path data) then
-                acc
-                // {
-                  matched = acc.matched // {
-                    ${cn} = entry;
-                  };
-                }
-              else
-                acc
-            )
-              (instEntryData staticTreeBase.instData entry)
-          )
-            spec.instances.${cn}
-        )
-        {
-          matched = { };
-          errors = [ ];
-        }
-        (h.names spec.instances);
+  fieldOf =
+    cx: spec: entry:
+    h.getAt spec.field.__field.path (instEntryData cx.instData entry);
 
-  evalSpawnSelector =
-    staticTreeBase: parentScope: decl: topInsts: targetKindKey: spawnFn:
-    if s.hasDownward spawnFn then
-      {
-        matched = { };
-        errors = [
-          (h.errWith parentScope.__scope.id
-            "selector in `spawns` uses a downward axis (`child`/`has`/`sibling`), violating spawn stratification"
-            {
-              code = "spawn-stratification";
-              kind = targetKindKey;
-              fix = "use only data fields and upward axes (`parent`/`under`/`nearest`/`via`) in `spawns` selectors";
-            }
-          )
-        ];
-      }
-    else
-      {
-        matched = b.foldl' (
-          acc: n:
-          (
-            candBase:
-            (
-              candCtx:
-              if s.evalStatic staticTreeBase candCtx spawnFn then
-                acc
-                // {
-                  ${n} = candBase;
-                }
-              else
-                acc
-            )
-              (
-                h.fix (
-                  c:
-                  candBase
-                  // {
-                    parent = parentScope;
-                    rup = [ c ] ++ parentScope.rup;
+  spawnMatching =
+    cx: spec: instances:
+    (
+      sels:
+      (downward: scope: view: {
+        matched = b.intersectAttrs (h.filterAttrs (
+          name: sel: !downward.${name} && s.evalStatic cx scope sel
+        ) sels) instances;
+        errors = b.concatMap (instance: (downwardError { inherit instance; } scope view).errors) (
+          b.filter (name: downward.${name}) (b.attrNames sels)
+        );
+      })
+        (b.mapAttrs (_: s.hasDownward) sels)
+    )
+      (h.filterAttrs (_: sel: sel != null) (b.mapAttrs (_: fieldOf cx spec) instances));
+
+  # The instances by the scope they point to, so a parent finds its children with one lookup.
+  pointKey =
+    kind: name:
+    b.toJSON [
+      kind
+      name
+    ];
+  spawnPointing =
+    cx: spec: instances:
+    (byTarget: scope: _: {
+      matched = byTarget.${pointKey scope.kind scope.name} or { };
+      errors = [ ];
+    })
+      (
+        b.mapAttrs (_: b.listToAttrs) (
+          b.groupBy (x: x.target) (
+            b.concatLists (
+              h.mapAttrsToList (
+                name: value:
+                b.concatMap (
+                  v:
+                  h.optional (v ? __inst || v ? __scope) {
+                    inherit name value;
+                    target =
+                      if v ? __inst then pointKey v.__inst.kind v.__inst.name else pointKey v.__scope.kind v.__scope.name;
                   }
-                )
-              )
+                ) (h.toList (fieldOf cx spec value))
+              ) instances
+            )
           )
-            (d2.mkInstRef (decl.kinds.${targetKindKey}.path or [ targetKindKey ]) n)
-        ) { } (h.names (topInsts.${targetKindKey} or { }));
+        )
+      );
+
+  spawnSelecting =
+    cx: kindKey: sel:
+    if s.hasDownward sel then
+      downwardError { kind = kindKey; }
+    else
+      (refs: scope: _: {
+        matched = h.filterAttrs (
+          _: ref:
+          s.evalStatic cx (h.fix (
+            cand:
+            ref
+            // {
+              parent = scope;
+              rup = [ cand ] ++ scope.rup;
+            }
+          )) sel
+        ) refs;
         errors = [ ];
-      };
+      })
+        (b.mapAttrs (name: _: d2.mkInstRef cx.kinds.${kindKey}.path name) (cx.topInsts.${kindKey} or { }));
+
+  spawnCalling =
+    target: spawn: scope: view:
+    (
+      found:
+      if b.isAttrs found then
+        {
+          matched = found;
+          errors = [ ];
+        }
+      else
+        spawnError "`spawns.${target}` must return an attrset" {
+          code = "bad-spawns";
+          got = b.typeOf found;
+          fix = "return `{ <name> = <instance>; }` from `spawns.${target}`";
+        } scope view
+    )
+      (if b.isFunction spawn then spawn view else spawn);
+
+  spawnerOf =
+    cx: path: target: spawn:
+    (kindKey: {
+      inherit kindKey;
+      run =
+        if !(cx.kinds ? ${kindKey}) then
+          spawnError "`spawns.${target}` refers to unknown kind `${target}`" {
+            code = "unknown-kind";
+            near = h.near target (h.names cx.kinds);
+            fix = "declare `yen.kinds.${target}`";
+          }
+        else if spawn ? __yenSpawnMatch then
+          overInstances "matching" spawn.__yenSpawnMatch (spawnMatching cx spawn.__yenSpawnMatch)
+        else if spawn ? __yenSpawnPoint then
+          overInstances "pointing" spawn.__yenSpawnPoint (spawnPointing cx spawn.__yenSpawnPoint)
+        else if s.isSelector spawn then
+          spawnSelecting cx kindKey spawn
+        else
+          spawnCalling target spawn;
+    })
+      (
+        if cx.kinds ? ${h.renderKind (path ++ [ target ])} then
+          h.renderKind (path ++ [ target ])
+        else
+          target
+      );
+
+  # Children by `order`, then by id.
+  inOrder =
+    kids:
+    if b.length kids < 2 then
+      kids
+    else
+      map (key: b.elemAt kids (b.elemAt key 2)) (
+        b.sort b.lessThan (
+          b.genList (i: [
+            (b.elemAt kids i).order
+            (b.elemAt kids i).scope.id
+            i
+          ]) (b.length kids)
+        )
+      );
 
   expandChildren =
-    decl: topInsts: staticTreeBase: parentScope:
+    cx: scope: view:
     (
-      kd:
-      (
-        parentView:
-        (
-          spawnedFromSpawns:
-          (
-            spawnedFromNested:
-            (
-              allKids:
-              (sortedKids: {
-                inherit (sortedKids) scopes;
-                inherit (sortedKids) direct;
-                errors = spawnedFromSpawns.errors ++ spawnedFromNested.errors ++ sortedKids.errors;
-              })
-                (
-                  (ordered: {
-                    direct = map (x: x.scope) ordered;
-                    scopes = b.concatMap (x: [ x.scope ] ++ x.descendants) ordered;
-                    errors = b.concatMap (x: x.errors) ordered;
-                  })
-                    (
-                      b.sort (
-                        a: c:
-                        if (a.order or 0) == (c.order or 0) then
-                          a.scope.__scope.id < c.scope.__scope.id
-                        else
-                          (a.order or 0) < (c.order or 0)
-                      ) allKids
-                    )
-                )
-            )
-              (spawnedFromSpawns.items ++ spawnedFromNested.items)
-          )
-            (
-              b.foldl'
-                (
-                  acc: ckName:
-                  (
-                    ckKey:
-                    (
-                      rawMap:
-                      if !b.isAttrs rawMap then
-                        acc
-                      else
-                        b.foldl' (
-                          a2: cn:
-                          (built: {
-                            items = a2.items ++ [ built ];
-                            inherit (a2) errors;
-                          })
-                            (
-                              buildScope decl topInsts staticTreeBase parentScope ckKey cn (
-                                evalInstance decl ckKey cn (stripSpawnRaw rawMap.${cn})
-                              )
-                            )
-                        ) acc (h.names rawMap)
-                    )
-                      (parentScope.nestedRaw.${ckName} or { })
-                  )
-                    (h.renderKind (kd.path ++ [ ckName ]))
-                )
-                {
-                  items = [ ];
-                  errors = [ ];
-                }
-                (kd.childKinds or [ ])
-            )
-        )
-          (
-            b.foldl'
-              (
-                acc: targetKindName:
-                (
-                  spawnFn:
-                  (
-                    targetKindKey:
-                    if !(decl.kinds ? ${targetKindKey}) then
-                      acc
-                      // {
-                        errors = acc.errors ++ [
-                          (h.errWith parentScope.__scope.id
-                            "`spawns.${targetKindName}` refers to unknown kind `${targetKindName}`"
-                            {
-                              code = "unknown-kind";
-                              near = h.near targetKindName (h.names decl.kinds);
-                              fix = "declare `yen.kinds.${targetKindName}`";
-                            }
-                          )
-                        ];
-                      }
-                    else if b.isAttrs spawnFn && (spawnFn ? __yenSpawnMatch || spawnFn ? __yenSpawnPoint) then
-                      (
-                        mRes:
-                        b.foldl' (
-                          a2: cn:
-                          (built: {
-                            items = a2.items ++ [ built ];
-                            inherit (a2) errors;
-                          })
-                            (
-                              buildScope decl topInsts staticTreeBase parentScope targetKindKey cn (
-                                resolveSpawnedEntry decl topInsts targetKindKey cn mRes.matched.${cn}
-                              )
-                            )
-                        ) (acc // { errors = acc.errors ++ mRes.errors; }) (h.names mRes.matched)
-                      )
-                        (
-                          if spawnFn ? __yenSpawnMatch then
-                            evalSpawnMatch staticTreeBase parentScope spawnFn.__yenSpawnMatch
-                          else
-                            evalSpawnPoint staticTreeBase parentScope spawnFn.__yenSpawnPoint
-                        )
-                    else if s.isSelector spawnFn then
-                      (
-                        sRes:
-                        b.foldl' (
-                          a2: cn:
-                          (built: {
-                            items = a2.items ++ [ built ];
-                            inherit (a2) errors;
-                          })
-                            (
-                              buildScope decl topInsts staticTreeBase parentScope targetKindKey cn (
-                                resolveSpawnedEntry decl topInsts targetKindKey cn sRes.matched.${cn}
-                              )
-                            )
-                        ) (acc // { errors = acc.errors ++ sRes.errors; }) (h.names sRes.matched)
-                      )
-                        (evalSpawnSelector staticTreeBase parentScope decl topInsts targetKindKey spawnFn)
-                    else
-                      (
-                        resMap:
-                        if !b.isAttrs resMap then
-                          acc
-                          // {
-                            errors = acc.errors ++ [
-                              (h.errWith parentScope.__scope.id "`spawns.${targetKindName}` must return an attrset" {
-                                code = "bad-spawns";
-                                got = b.typeOf resMap;
-                                fix = "return `{ <name> = <instance>; }` from `spawns.${targetKindName}`";
-                              })
-                            ];
-                          }
-                        else
-                          b.foldl' (
-                            a2: cn:
-                            (built: {
-                              items = a2.items ++ [ built ];
-                              inherit (a2) errors;
-                            })
-                              (
-                                buildScope decl topInsts staticTreeBase parentScope targetKindKey cn (
-                                  resolveSpawnedEntry decl topInsts targetKindKey cn resMap.${cn}
-                                )
-                              )
-                          ) acc (h.names resMap)
-                      )
-                        (if b.isFunction spawnFn then spawnFn parentView else spawnFn)
-                  )
-                    (
-                      if decl.kinds ? ${h.renderKind (kd.path ++ [ targetKindName ])} then
-                        h.renderKind (kd.path ++ [ targetKindName ])
-                      else
-                        targetKindName
-                    )
-                )
-                  kd.spawns.${targetKindName}
-              )
-              {
-                items = [ ];
-                errors = [ ];
-              }
-              (h.names kd.spawns)
-          )
-      )
-        (mkScopeViewWith staticTreeBase.instData parentScope)
+      spawned: nested:
+      (kids: {
+        direct = map (kid: kid.scope) kids;
+        scopes = b.concatMap (kid: [ kid.scope ] ++ kid.descendants) kids;
+        errors = b.concatMap (x: x.errors) spawned ++ b.concatMap (kid: kid.errors) kids;
+      })
+        (inOrder (b.concatMap (x: x.kids) spawned ++ nested))
     )
-      decl.kinds.${parentScope.kindKey};
+      (map (
+        spawner:
+        (found: {
+          inherit (found) errors;
+          kids = h.mapAttrsToList (
+            name: entry:
+            buildScope cx scope view spawner.kindKey name (resolveSpawned cx spawner.kindKey name entry)
+          ) found.matched;
+        })
+          (spawner.run scope view)
+      ) (b.attrValues cx.spawners.${scope.kindKey}))
+      (
+        b.concatMap (
+          kind:
+          if b.isAttrs scope.nestedRaw.${kind} then
+            h.mapAttrsToList (
+              name: raw:
+              (kindKey: buildScope cx scope view kindKey name (evalInstance cx kindKey name (stripSpawnRaw raw)))
+                (h.renderKind (scope.kind ++ [ kind ]))
+            ) scope.nestedRaw.${kind}
+          else
+            [ ]
+        ) cx.kinds.${scope.kindKey}.childKinds
+      );
 
+  # `parentView` is the public record of `parent`; both are null at the root.
   buildScope =
-    decl: topInsts: staticTreeBase: parent: kindKey: name: instRes:
+    cx: parent: parentView: kindKey: name: inst:
     (
-      kd:
-      (
-        seg:
+      kind: id:
+      (built: {
+        inherit (built) scope;
+        descendants = built.kids.scopes;
+        order = if inst.order == null then 0 else inst.order;
+        errors = inst.errors ++ built.kids.errors;
+      })
         (
-          path:
-          (
-            id:
-            (
-              instRef:
-              (built: {
-                inherit (built) scope;
-                descendants = built.kids.scopes;
-                order = if instRes.order == null then 0 else instRes.order;
-                errors = instRes.errors ++ built.kids.errors;
-              })
-                (
-                  h.fix (st: {
-                    scope = {
-                      __scope = {
-                        inherit id name path;
-                        kind = kd.path;
-                      };
-                      __instRef = instRef;
-                      _key = "scope:${id}";
-                      inherit
-                        id
-                        name
-                        kindKey
-                        parent
-                        ;
-                      kind = kd.path;
-                      inherit (instRes) data;
-                      inherit (instRes)
-                        use
-                        drop
-                        set
-                        order
-                        nestedRaw
-                        ;
-                      depth = if parent == null then 0 else parent.depth + 1;
-                      up = (if parent == null then [ ] else parent.up) ++ [ st.scope ];
-                      rup = [ st.scope ] ++ (if parent == null then [ ] else parent.rup);
-                      children = st.kids.direct;
-                      descendants = st.kids.scopes;
-                    };
-                    kids = expandChildren decl topInsts staticTreeBase st.scope;
-                  })
-                )
-            )
-              (
-                s.attachMethods {
-                  __inst = {
-                    kind = kd.path;
-                    inherit name;
-                  };
-                  _key = "inst:${kindKey}:${name}";
-                  kind = kd.path;
-                  inherit name;
-                }
-              )
-          )
-            (if parent == null then "root" else h.renderScope path)
+          h.fix (st: {
+            scope = {
+              __scope = {
+                inherit id name kind;
+                path =
+                  if parent == null then
+                    [ ]
+                  else
+                    parent.__scope.path
+                    ++ [
+                      { inherit kind name; }
+                    ];
+              };
+              __instRef = d2.mkInstRef kind name;
+              _key = "scope:${id}";
+              inherit
+                id
+                name
+                kind
+                kindKey
+                parent
+                ;
+              inherit (inst)
+                data
+                use
+                drop
+                set
+                order
+                nestedRaw
+                ;
+              depth = if parent == null then 0 else parent.depth + 1;
+              up = (if parent == null then [ ] else parent.up) ++ [ st.scope ];
+              rup = [ st.scope ] ++ (if parent == null then [ ] else parent.rup);
+              children = st.kids.direct;
+              descendants = st.kids.scopes;
+            };
+            kids = expandChildren cx st.scope (viewOf cx.instData st.scope parentView);
+          })
         )
-          (if parent == null then [ ] else parent.__scope.path ++ [ seg ])
-      )
-        {
-          kind = kd.path;
-          inherit name;
-        }
     )
-      decl.kinds.${kindKey};
+      cx.kinds.${kindKey}.path
+      (
+        if parent == null then
+          "root"
+        else if parent.parent == null then
+          "${kindKey}:${name}"
+        else
+          "${parent.id}/${kindKey}:${name}"
+      );
 
-  # ── Stage 3c: EDB Fact extraction for unified Tupu Datalog! ──
+  # ── Stage 3c: EDB facts for the Datalog solver ──
   isOpaqueType =
     schemaNode:
     schemaNode != null
@@ -1125,396 +950,298 @@ let
       )
         (t.toType schemaNode);
 
-  extractValueAtoms =
-    nodeId: fPath: schemaNode: val:
+  # Facts of one field, compiled once per kind: `node: value: { atoms; opaque; }`.
+  # An opaque value has no `val` fact; an invariant that reads the field reports it.
+  fieldFacts =
+    path: schema:
     (
-      fKey:
-      if val == null then
-        {
-          atoms = [ ];
-          opaque = [ ];
-        }
-      else if isOpaqueType schemaNode then
-        {
-          atoms = [
-            [
-              "hasField"
-              fKey
-              nodeId
-            ]
-          ];
-          opaque = [
-            {
-              field = fKey;
-              node = nodeId;
-            }
-          ];
-        }
-      else if h.isInstRef val || h.isScope val then
-        {
-          atoms = [
-            [
-              "hasField"
-              fKey
-              nodeId
-            ]
-            [
-              "ref"
-              fKey
-              nodeId
-              (h.renderKind (if h.isInstRef val then val.__inst.kind else val.__scope.kind))
-              (if h.isInstRef val then val.__inst.name else val.__scope.name)
-            ]
-          ];
-          opaque = [ ];
-        }
-      else if b.isString val || b.isInt val || b.isBool val then
-        {
-          atoms = [
-            [
-              "hasField"
-              fKey
-              nodeId
-            ]
-            [
-              "val"
-              fKey
-              nodeId
-              val
-            ]
-          ];
-          opaque = [ ];
-        }
-      else if b.isPath val then
-        {
-          atoms = [
-            [
-              "hasField"
-              fKey
-              nodeId
-            ]
-            [
-              "val"
-              fKey
-              nodeId
-              (toString val)
-            ]
-          ];
-          opaque = [ ];
-        }
-      else if b.isList val then
-        (
-          elemSchema:
-          b.foldl'
-            (
-              acc: x:
-              (sub: {
-                atoms = acc.atoms ++ sub.atoms;
-                opaque = acc.opaque ++ sub.opaque;
-              })
-                (extractValueAtoms nodeId fPath elemSchema x)
-            )
-            {
-              atoms = [
-                [
-                  "hasField"
-                  fKey
-                  nodeId
-                ]
-              ]
-              ++ h.optional (val != [ ] && !(isOpaqueType elemSchema)) [
-                "val"
-                fKey
-                nodeId
-                (t.jsonSafe val)
-              ];
-              opaque = [ ];
-            }
-            val
-        )
-          (if schemaNode != null && t.isType schemaNode then (t.toType schemaNode).elemType else null)
-      else if h.isPlainAttrs val then
-        if schemaNode != null && !(t.isType schemaNode) && b.isAttrs schemaNode then
-          b.foldl'
-            (
-              acc: k:
-              (sub: {
-                atoms = acc.atoms ++ sub.atoms;
-                opaque = acc.opaque ++ sub.opaque;
-              })
-                (extractValueAtoms nodeId (fPath ++ [ k ]) (schemaNode.${k} or null) val.${k})
-            )
-            {
-              atoms = [
-                [
-                  "hasField"
-                  fKey
-                  nodeId
-                ]
-              ];
-              opaque = [
-                {
-                  field = fKey;
-                  node = nodeId;
-                }
-              ];
-            }
-            (h.names val)
-        else
-          {
-            atoms = [
-              [
-                "hasField"
-                fKey
-                nodeId
-              ]
-            ];
-            opaque = [
-              {
-                field = fKey;
-                node = nodeId;
-              }
-            ];
-          }
-      else
-        {
-          atoms = [
-            [
-              "hasField"
-              fKey
-              nodeId
-            ]
-          ];
-          opaque = [
-            {
-              field = fKey;
-              node = nodeId;
-            }
-          ];
-        }
-    )
-      (h.renderKind fPath);
-
-  extractNodeDataFacts =
-    decl: nodeId: kindKey: name: data:
-    (
-      kd:
+      fKey: isGroup: isOpaque: element: isElementOpaque: node: val:
       (
-        redacted:
-        b.foldl'
-          (
-            acc: k:
-            (sub: {
-              atoms = acc.atoms ++ sub.atoms;
-              opaque = acc.opaque ++ sub.opaque;
-            })
-              (extractValueAtoms nodeId [ k ] (kd.fields.${k} or null) redacted.${k})
-          )
+        present: blind: join:
+        if val == null then
           {
-            atoms = [
-              [
-                "node"
-                nodeId
-              ]
-              [
-                "nodeOf"
-                nodeId
-                kindKey
-                name
-              ]
-              [
-                "val"
-                "name"
-                nodeId
-                name
-              ]
-              [
-                "hasField"
-                "name"
-                nodeId
-              ]
-            ]
-            ++ map (superK: [
-              "kind"
-              superK
-              nodeId
-            ]) (decl.supertypes.${kindKey} or [ kindKey ]);
+            atoms = [ ];
             opaque = [ ];
           }
-          (h.names redacted)
+        else if isOpaque then
+          {
+            atoms = [ present ];
+            opaque = [ blind ];
+          }
+        else if val ? __inst || val ? __scope then
+          {
+            atoms = [
+              present
+              [
+                "ref"
+                fKey
+                node
+                (h.renderKind (val.__inst or val.__scope).kind)
+                (val.__inst or val.__scope).name
+              ]
+            ];
+            opaque = [ ];
+          }
+        else if b.isString val || b.isInt val || b.isBool val || b.isPath val then
+          {
+            atoms = [
+              present
+              [
+                "val"
+                fKey
+                node
+                (if b.isPath val then toString val else val)
+              ]
+            ];
+            opaque = [ ];
+          }
+        else if b.isList val then
+          join (
+            [ present ]
+            ++ h.optional (val != [ ] && !isElementOpaque) [
+              "val"
+              fKey
+              node
+              (t.jsonSafe val)
+            ]
+          ) [ ] (map (element node) val)
+        else if isGroup && h.isPlainAttrs val then
+          join [ present ] [ blind ] (
+            h.mapAttrsToList (k: fieldFacts (path ++ [ k ]) (schema.${k} or null) node) val
+          )
+        else
+          {
+            atoms = [ present ];
+            opaque = [ blind ];
+          }
       )
-        (t.redactTree kd.fields data)
+        [
+          "hasField"
+          fKey
+          node
+        ]
+        {
+          field = fKey;
+          inherit node;
+        }
+        (
+          atoms: opaque: parts: {
+            atoms = atoms ++ b.concatMap (x: x.atoms) parts;
+            opaque = opaque ++ b.concatMap (x: x.opaque) parts;
+          }
+        )
     )
-      decl.kinds.${kindKey};
+      (h.renderKind path)
+      (b.isAttrs schema && !(t.isType schema))
+      (isOpaqueType schema)
+      (fieldFacts path (if t.isType schema then (t.toType schema).elemType else null))
+      (isOpaqueType (if t.isType schema then (t.toType schema).elemType else null));
 
-  nearestFactsForScope =
-    decl: scope:
-    b.concatMap (
-      kKey:
-      (
-        found:
-        h.optional (found != null) [
-          "nearest"
-          kKey
-          scope.id
-          found.id
-        ]
-      )
-        (h.first (anc: b.elem anc.kindKey (decl.subtypes.${kKey} or [ kKey ])) scope.rup)
-    ) (h.names decl.kinds);
+  # A node is a scope, or a data-only instance that no scope spawns (`yen.gpu.nvidia`).
+  nodeOf = cx: id: kindKey: name: data: {
+    inherit id kindKey name;
+    inherit (cx.kinds.${kindKey}) supers;
+    fields = h.mapAttrsToList (k: cx.kinds.${kindKey}.facts.${k} id) (cx.kinds.${kindKey}.redact data);
+  };
 
-  extractScopeFacts =
-    decl: scope:
-    (base: {
-      atoms = [
-        [
-          "scope"
-          scope.id
-        ]
-        [
-          "instance"
-          scope.id
-          scope.kindKey
-          scope.name
-        ]
+  # The relations of a scope and of a node: `relation -> scope or node -> atoms`.
+  scopeRelations = nearestOf: {
+    scope = sc: [
+      [
+        "scope"
+        sc.id
       ]
-      ++ h.optional (scope.parent != null) [
+    ];
+    instance = sc: [
+      [
+        "instance"
+        sc.id
+        sc.kindKey
+        sc.name
+      ]
+    ];
+    parent =
+      sc:
+      h.optional (sc.parent != null) [
         "parent"
-        scope.id
-        scope.parent.id
-      ]
-      ++ map (anc: [
+        sc.id
+        sc.parent.id
+      ];
+    ancestor =
+      sc:
+      map (anc: [
         "ancestor"
-        scope.id
+        sc.id
         anc.id
-      ]) (b.tail scope.rup)
-      ++ h.optional (scope.children != [ ]) [
+      ]) (b.tail sc.rup);
+    hasChild =
+      sc:
+      h.optional (sc.children != [ ]) [
         "hasChild"
-        scope.id
+        sc.id
+      ];
+    nearest =
+      sc:
+      h.mapAttrsToList (kKey: id: [
+        "nearest"
+        kKey
+        sc.id
+        id
+      ]) nearestOf.${sc.id};
+  };
+  nodeRelations = {
+    node = n: [
+      [
+        "node"
+        n.id
       ]
-      ++ nearestFactsForScope decl scope
-      ++ base.atoms;
-      inherit (base) opaque;
-    })
-      (extractNodeDataFacts decl scope.id scope.kindKey scope.name scope.data);
+    ];
+    nodeOf = n: [
+      [
+        "nodeOf"
+        n.id
+        n.kindKey
+        n.name
+      ]
+    ];
+    kind =
+      n:
+      map (superK: [
+        "kind"
+        superK
+        n.id
+      ]) n.supers;
+  };
+  nameAtoms = n: [
+    [
+      "val"
+      "name"
+      n.id
+      n.name
+    ]
+    [
+      "hasField"
+      "name"
+      n.id
+    ]
+  ];
+  valueAtoms = n: nameAtoms n ++ b.concatMap (x: x.atoms) n.fields;
 
-  # Emit `node`/`nodeOf`/`val`/`ref` facts ONLY for unspawned data-only instances
-  # (e.g. `yen.system.aarch64-darwin`, `yen.gpu.nvidia`, passive `yen.user.sso-bot`)
-  # so already-spawned scopes never get duplicate shadow nodes in Datalog queries!
-  extractDataOnlyFacts =
-    decl: byInst: topInsts:
-    b.foldl'
+  factsOf =
+    scopeRels: scopes: scopeNodes: dataNodes:
+    (nodes: nodeFacts: valued: {
+      # The whole set as one list, for `result.facts` and the certificates.
+      edbFacts =
+        b.concatLists (
+          h.zipWith (
+            sc: n:
+            scopeRels.scope sc
+            ++ scopeRels.instance sc
+            ++ scopeRels.parent sc
+            ++ scopeRels.ancestor sc
+            ++ scopeRels.hasChild sc
+            ++ scopeRels.nearest sc
+            ++ nodeFacts n
+          ) scopes scopeNodes
+        )
+        ++ b.concatMap nodeFacts dataNodes;
+      # The same set per relation. A relation that no rule reads is never built.
+      edb =
+        b.mapAttrs (_: rel: b.concatMap rel scopes) scopeRels
+        // b.mapAttrs (_: rel: b.concatMap rel nodes) nodeRelations
+        // {
+          val = valued.val or [ ];
+          ref = valued.ref or [ ];
+          hasField = valued.hasField or [ ];
+        };
+      opaqueFields = b.concatMap (n: b.concatMap (x: x.opaque) n.fields) nodes;
+    })
+      (scopeNodes ++ dataNodes)
       (
-        acc: tk:
-        b.foldl' (
-          a2: n:
-          if (byInst.${tk} or { }) ? ${n} then
-            a2
-          else
-            (res: {
-              atoms = a2.atoms ++ res.atoms;
-              opaque = a2.opaque ++ res.opaque;
-            })
-              (extractNodeDataFacts decl "inst:${tk}:${n}" tk n topInsts.${tk}.${n}.data)
-        ) acc (h.names (topInsts.${tk} or { }))
+        n:
+        nodeRelations.node n
+        ++ nodeRelations.nodeOf n
+        ++ nameAtoms n
+        ++ nodeRelations.kind n
+        ++ b.concatMap (x: x.atoms) n.fields
       )
+      (b.groupBy b.head (b.concatMap valueAtoms (scopeNodes ++ dataNodes)));
+
+  # The static context of one fleet: declarations, instance data, and compiled spawns.
+  contextOf =
+    decl:
+    h.fix (cx: {
+      inherit decl;
+      inherit (decl) subtypes supertypes;
+      kinds = b.mapAttrs (kindInfo decl) decl.kinds;
+      spawners = b.mapAttrs (_: kd: b.mapAttrs (spawnerOf cx kd.path) kd.spawns) decl.kinds;
+      top = evalTopInstances cx;
+      topInsts = cx.top.byKind;
+      instData = b.mapAttrs (_: b.mapAttrs (_: inst: inst.data)) cx.top.byKind;
+    });
+
+  rootInstance =
+    cx:
+    if (cx.topInsts.root or { }) != { } then
+      b.head (b.attrValues cx.topInsts.root)
+    else
+      evalInstance cx "root" "root" { };
+
+  byScopeId =
+    f: scopes:
+    b.listToAttrs (
+      map (sc: {
+        name = sc.id;
+        value = f sc;
+      }) scopes
+    );
+
+  treeOf =
+    cx: root: scopes:
+    (
+      byInst:
       {
-        atoms = [ ];
-        opaque = [ ];
+        inherit scopes byInst;
+        inherit (cx) instData subtypes supertypes;
+        topInstances = cx.topInsts;
+        root = root.scope;
+        byId = byScopeId (sc: sc) scopes;
+        scopeData = byScopeId (sc: sc.data) scopes;
+        scopeView = inheritDown scopes (viewOf cx.instData);
+        inheritDown = inheritDown scopes;
+        treeErrors = cx.top.errors ++ root.errors;
       }
-      decl.topKindNames;
+      //
+        factsOf
+          (scopeRelations (
+            inheritDown scopes (
+              sc: above:
+              (if above == null then { } else above) // h.genAttrs cx.kinds.${sc.kindKey}.supers (_: sc.id)
+            )
+          ))
+          scopes
+          (map (sc: nodeOf cx sc.id sc.kindKey sc.name sc.data) scopes)
+          (
+            b.concatMap (
+              tk:
+              h.mapAttrsToList (name: inst: nodeOf cx "inst:${tk}:${name}" tk name inst.data) (
+                b.removeAttrs cx.topInsts.${tk} (b.attrNames (byInst.${tk} or { }))
+              )
+            ) cx.decl.topKindNames
+          )
+    )
+      (b.mapAttrs (_: b.groupBy (sc: sc.name)) (b.groupBy (sc: sc.kindKey) scopes));
 
   buildTree =
     decl:
     (
-      topRes:
-      (
-        instData:
-        (
-          staticTreeBase:
-          (
-            rootInst:
-            (
-              rootBuilt:
-              (
-                allScopes:
-                (
-                  byInstMap:
-                  (
-                    scopeFactsRes:
-                    (dataOnlyRes: {
-                      inherit instData;
-                      topInstances = topRes.byKind;
-                      root = rootBuilt.scope;
-                      scopes = allScopes;
-                      byId = b.listToAttrs (
-                        map (sc: {
-                          name = sc.id;
-                          value = sc;
-                        }) allScopes
-                      );
-                      scopeData = b.listToAttrs (
-                        map (sc: {
-                          name = sc.id;
-                          value = sc.data;
-                        }) allScopes
-                      );
-                      scopeView = b.listToAttrs (
-                        map (sc: {
-                          name = sc.id;
-                          value = mkScopeViewWith instData sc;
-                        }) allScopes
-                      );
-                      byInst = byInstMap;
-                      inherit (decl) subtypes supertypes;
-                      edbFacts = scopeFactsRes.atoms ++ dataOnlyRes.atoms;
-                      opaqueFields = scopeFactsRes.opaque ++ dataOnlyRes.opaque;
-                      treeErrors = topRes.errors ++ rootBuilt.errors;
-                    })
-                      (extractDataOnlyFacts decl byInstMap topRes.byKind)
-                  )
-                    (
-                      b.foldl'
-                        (
-                          acc: sc:
-                          (res: {
-                            atoms = acc.atoms ++ res.atoms;
-                            opaque = acc.opaque ++ res.opaque;
-                          })
-                            (extractScopeFacts decl sc)
-                        )
-                        {
-                          atoms = [ ];
-                          opaque = [ ];
-                        }
-                        allScopes
-                    )
-                )
-                  (b.mapAttrs (_: xs: b.groupBy (sc: sc.name) xs) (b.groupBy (sc: sc.kindKey) allScopes))
-              )
-                ([ rootBuilt.scope ] ++ rootBuilt.descendants)
-            )
-              (buildScope decl topRes.byKind staticTreeBase null "root" "root" rootInst)
-          )
-            (
-              if (topRes.byKind.root or { }) != { } then
-                topRes.byKind.root.${b.head (h.names topRes.byKind.root)}
-              else
-                evalInstance decl "root" "root" { }
-            )
-        )
-          {
-            inherit instData;
-            inherit (decl) subtypes supertypes;
-          }
+      cx:
+      (root: treeOf cx root ([ root.scope ] ++ root.descendants)) (
+        buildScope cx null null "root" "root" (rootInstance cx)
       )
-        (b.mapAttrs (_: m: b.mapAttrs (_: x: x.data) m) topRes.byKind)
     )
-      (evalTopInstances decl);
+      (contextOf decl);
 in
 {
-  inherit
-    buildTree
-    mkScopeViewWith
-    ;
+  inherit buildTree;
 }

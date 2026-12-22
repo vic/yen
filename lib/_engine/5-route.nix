@@ -14,7 +14,6 @@ let
   c = self._core.cycle;
   d = self._core.datalog;
   sc = self._core.select_compile;
-  t3 = self._engine."3-tree";
 
   # ── Tree Driver request predicates ──
   requestKinds = [
@@ -99,36 +98,26 @@ let
   answerTreeReq =
     decl: tree: act: scope: q:
     if q ? nearest && h.isKindRef q.nearest then
-      (
-        found:
-        if found == null then
-          null
-        else
-          tree.scopeView.${found.id} or (t3.mkScopeViewWith tree.instData found)
+      (found: if found == null then null else tree.scopeView.${found.id}) (
+        h.first (
+          anc:
+          b.elem anc.kindKey (
+            decl.subtypes.${h.renderKind q.nearest.__kind} or [ (h.renderKind q.nearest.__kind) ]
+          )
+        ) scope.rup
       )
-        (
-          h.first (
-            anc:
-            b.elem anc.kindKey (
-              decl.subtypes.${h.renderKind q.nearest.__kind} or [ (h.renderKind q.nearest.__kind) ]
-            )
-          ) scope.rup
-        )
     else if q ? parent then
-      if scope.parent == null then
-        null
-      else
-        tree.scopeView.${scope.parent.id} or (t3.mkScopeViewWith tree.instData scope.parent)
+      if scope.parent == null then null else tree.scopeView.${scope.parent.id}
     else if q ? children then
-      map (c: tree.scopeView.${c.id} or (t3.mkScopeViewWith tree.instData c)) (
+      map (c: tree.scopeView.${c.id}) (
         b.filter (c: scopeMatchesSel decl tree act c q.children) scope.children
       )
     else if q ? descendants then
-      map (c: tree.scopeView.${c.id} or (t3.mkScopeViewWith tree.instData c)) (
+      map (c: tree.scopeView.${c.id}) (
         b.filter (c: scopeMatchesSel decl tree act c q.descendants) scope.descendants
       )
     else if q ? scopesOf && h.isInstRef q.scopesOf then
-      map (scObj: tree.scopeView.${scObj.id} or (t3.mkScopeViewWith tree.instData scObj)) (
+      map (scObj: tree.scopeView.${scObj.id}) (
         tree.byInst.${h.renderKind q.scopesOf.__inst.kind}.${q.scopesOf.__inst.name} or [ ]
       )
     else if q ? holds then
@@ -153,14 +142,12 @@ let
         ) (tree.instData.${subK} or { })
       ) (decl.subtypes.${h.renderKind q.instances.__kind} or [ (h.renderKind q.instances.__kind) ])
     else if q ? scopes then
-      map (scObj: tree.scopeView.${scObj.id} or (t3.mkScopeViewWith tree.instData scObj)) (
+      map (scObj: tree.scopeView.${scObj.id}) (
         b.filter (scObj: scopeMatchesSel decl tree act scObj q.scopes) tree.scopes
       )
     else if q ? graph then
       {
-        scopes = map (
-          scObj: tree.scopeView.${scObj.id} or (t3.mkScopeViewWith tree.instData scObj)
-        ) tree.scopes;
+        scopes = map (scObj: tree.scopeView.${scObj.id}) tree.scopes;
         instances = tree.instData;
         inherit (act) active;
       }
@@ -312,7 +299,7 @@ let
                       boundaryStep mw.boundary (
                         ancestorKindArgs decl tree cur
                         // {
-                          scope = tree.scopeView.${cur.id} or (t3.mkScopeViewWith tree.instData cur);
+                          scope = tree.scopeView.${cur.id};
                           __targetKind = if nextRecv == null then null else nextRecv.kindKey;
                           __targetDeclaredOn =
                             if nextRecv == null then
@@ -361,7 +348,7 @@ let
           )
         ) acc (decl.supertypes.${anc.kindKey} or [ anc.kindKey ])
       )
-        (tree.scopeView.${anc.id} or (t3.mkScopeViewWith tree.instData anc))
+        (tree.scopeView.${anc.id})
     ) { } (b.filter (x: !(x.isMember or false)) scope.rup);
 
   emptyValForSink = sinkDecl: ((sinkDecl.reduce or r.list) [ ]).value;
@@ -388,11 +375,7 @@ let
       // {
         scope = view;
         self = view;
-        parent =
-          if scope.parent == null then
-            null
-          else
-            (tree.scopeView.${scope.parent.id} or (t3.mkScopeViewWith tree.instData scope.parent));
+        parent = if scope.parent == null then null else (tree.scopeView.${scope.parent.id});
         sinks = sinksMap;
         inherit settings;
         tree = treeSrc;
@@ -400,7 +383,7 @@ let
       }
       // (if memberCtx == null then { } else memberCtx)
     )
-      (tree.scopeView.${scope.id} or (t3.mkScopeViewWith tree.instData scope))
+      (tree.scopeView.${scope.id})
       (h.genAttrs decl.allSinkNames (sinkSourceVal decl act memo scope))
       (ancestorKindArgs decl tree scope)
       (c.mkTree (q: if knownReq q then answerTreeReq decl tree act scope q else null))
@@ -919,7 +902,7 @@ let
                 settings = bnd.roleSettings;
                 exports = memberExports.${asm.name}.${rn}.${bnd.scope.id} or { };
               })
-                (tree.scopeView.${bnd.scope.id} or (t3.mkScopeViewWith tree.instData bnd.scope))
+                (tree.scopeView.${bnd.scope.id})
             ) roleBnds
           )
       )
