@@ -14,43 +14,33 @@ let
       else
         v
     ) c;
-  leavesOf =
-    path: dir:
-    b.concatLists (
-      b.attrValues (
-        b.mapAttrs (
-          n: kind:
-          if kind == "directory" then
-            leavesOf (path ++ [ n ]) (dir + "/${n}")
-          else if b.match ".*\\.nix" n != null then
-            [
-              {
-                inherit path;
-                file = dir + "/${n}";
-                rel = b.concatStringsSep "/" (path ++ [ n ]);
-                leaf = path ++ [ (stem n) ];
-              }
-            ]
-          else
-            [ ]
-        ) (b.readDir dir)
-      )
-    );
-  clashesIn =
-    all:
-    b.filter (
-      p:
-      p.a.file != p.c.file
-      && b.length p.a.leaf <= b.length p.c.leaf
-      && b.genList (b.elemAt p.c.leaf) (b.length p.a.leaf) == p.a.leaf
-    ) (b.concatMap (a: map (c: { inherit a c; }) all) all);
-  checked =
-    all:
-    if clashesIn all == [ ] then
-      all
+  # `x.nix` beside a directory `x` with leaves would define one attr in two files.
+  apart =
+    dir: entries: n: leaves:
+    if leaves != [ ] && entries ? "${n}.nix" then
+      b.abort "yen: path clash: ${toString dir}/${n}.nix and ${toString (b.head leaves).file}"
     else
-      b.abort "yen: path clash: ${(b.head (clashesIn all)).a.file} and ${(b.head (clashesIn all)).c.file}";
-  libLeaves = b.sort (x: y: x.rel < y.rel) (checked (leavesOf [ ] ./lib));
+      leaves;
+  leavesIn =
+    path: dir: entries:
+    b.concatMap (
+      n:
+      if entries.${n} == "directory" then
+        apart dir entries n (leavesOf (path ++ [ n ]) (dir + "/${n}"))
+      else if b.match ".*\\.nix" n != null then
+        [
+          {
+            inherit path;
+            file = dir + "/${n}";
+            rel = b.concatStringsSep "/" (path ++ [ n ]);
+            leaf = path ++ [ (stem n) ];
+          }
+        ]
+      else
+        [ ]
+    ) (b.attrNames entries);
+  leavesOf = path: dir: leavesIn path dir (b.readDir dir);
+  libLeaves = leavesOf [ ] ./lib;
   engineHash = b.hashString "sha256" (
     b.toJSON (
       map (l: {
@@ -61,7 +51,7 @@ let
   );
   unite =
     base: leaves: self:
-    b.foldl' (acc: l: union acc (nest l.leaf (import l.file self))) base (checked leaves);
+    b.foldl' (acc: l: union acc (nest l.leaf (import l.file self))) base leaves;
   baseMeta = {
     _meta = {
       inherit engineHash;
