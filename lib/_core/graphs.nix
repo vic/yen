@@ -6,7 +6,7 @@ let
 
   fromEdges = edges: b.mapAttrs (_: es: h.uniq (map (e: e.to) es)) (b.groupBy (e: e.from) edges);
 
-  nodesOf = g: h.uniq (h.names g ++ b.concatLists (b.attrValues g));
+  nodesOf = g: b.attrNames g ++ h.uniq (b.filter (n: !(g ? ${n})) (b.concatLists (b.attrValues g)));
 
   reverseGraph =
     g:
@@ -100,7 +100,7 @@ let
     else
       (res: {
         inherit (res) seen;
-        comps = st.comps ++ [ (b.sort (x: y: x < y) res.comp) ];
+        comps = st.comps ++ [ (b.sort b.lessThan res.comp) ];
       })
         (
           collectComp rg {
@@ -119,7 +119,13 @@ let
 
   # If edge u -> v means "u depends on v", Kosaraju on g / rg returns components
   # ordered so dependencies come strictly BEFORE dependents.
-  sccs = g: sccsWith (reverseGraph g) (topo g);
+  # Without a cycle every node is its own component.
+  sccs =
+    g:
+    (
+      a: if a.cycles == [ ] then map (n: [ n ]) (h.reverse a.order) else sccsWith (reverseGraph g) a.order
+    )
+      (analyze g);
 
   waveStepWith =
     g: remaining: next:

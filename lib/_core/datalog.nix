@@ -165,24 +165,34 @@ let
       }) rows
     );
 
-  # Rows by the values of the `key` columns. With `of` columns: the values these columns share.
+  keyAt =
+    cols:
+    if b.length cols == 1 then
+      row: k (b.elemAt row (b.head cols))
+    else
+      row: k (map (b.elemAt row) cols);
+
+  # Rows grouped by their `key` columns, then `of`: the values these columns share, or `by`: rows
+  # grouped by these columns. A row of another size, or one whose `same` columns differ, is left out.
   indexBy =
     rows: spec:
-    (
-      groups:
-      if !(spec ? of) then
-        groups
-      else if b.length spec.of == 1 then
-        b.mapAttrs (_: valuesAt (b.head spec.of)) groups
+    b.mapAttrs (
+      _: rs:
+      if spec ? by then
+        (fit: if spec.by == [ ] then fit else b.groupBy (keyAt spec.by) fit) (
+          if spec.same == [ ] then
+            rs
+          else
+            b.filter (row: b.all (cs: b.elemAt row (b.head cs) == b.elemAt row (b.elemAt cs 1)) spec.same) rs
+        )
       else
-        b.mapAttrs (
-          _: rs:
-          valuesAt (b.head spec.of) (
+        valuesAt (b.head spec.of) (
+          if b.length spec.of == 1 then
+            rs
+          else
             b.filter (row: b.all (c: b.elemAt row c == b.elemAt row (b.head spec.of)) spec.of) rs
-          )
-        ) groups
-    )
-      (b.groupBy (row: if b.length row == spec.size then k (map (b.elemAt row) spec.key) else "") rows);
+        )
+    ) (b.groupBy (row: if b.length row == spec.size then k (map (b.elemAt row) spec.key) else "") rows);
 
   tableOf =
     specs: set:
@@ -224,7 +234,7 @@ let
     else if p.width != 0 && db.${p.rel} ? dom then
       db.${p.rel}.dom
     else
-      (db.${p.rel}.idx.${p.name}).${p.key} or { };
+      db.${p.rel}.idx.${p.name}.${p.key} or { };
 
   # The values of the one variable: intersect the domains, then remove the banned and the failing ones.
   valuesOf =
@@ -261,26 +271,47 @@ let
     bound: env: t:
     if t ? var then b.elemAt env.${bound.${t.var}.at} bound.${t.var}.col else t;
 
-  agreeing =
-    step: rows:
-    if step.same == [ ] then
-      rows
-    else
-      b.filter (row: b.all (cs: b.elemAt row (b.head cs) == b.elemAt row (b.elemAt cs 1)) step.same) rows;
-
   joinStep =
-    bound: step: tab: envs:
-    if step.key == [ ] then
-      (rows: b.concatMap (env: map (row: env // { ${step.at} = row; }) rows) envs) (
-        agreeing step (b.filter (row: b.length row == step.size) tab.rows)
+    bound: step: groups: envs:
+    if !(groups ? ${step.key}) then
+      [ ]
+    else if step.vars == [ ] then
+      b.concatMap (env: map (row: env // { ${step.at} = row; }) groups.${step.key}) envs
+    else if b.length step.vars == 1 then
+      (
+        rows: at: col:
+        b.concatMap (
+          env: map (row: env // { ${step.at} = row; }) (rows.${k (b.elemAt env.${at} col)} or [ ])
+        ) envs
       )
+        groups.${step.key}
+        bound.${b.head step.vars}.at
+        bound.${b.head step.vars}.col
     else
-      b.concatMap (
-        env:
-        map (row: env // { ${step.at} = row; }) (
-          agreeing step (tab.idx.${step.name}).${k (map (valueIn bound env) step.key)} or [ ]
-        )
-      ) envs;
+      (
+        rows: places:
+        b.concatMap (
+          env:
+          map (row: env // { ${step.at} = row; }) (
+            rows.${k (map (p: b.elemAt env.${p.at} p.col) places)} or [ ]
+          )
+        ) envs
+      )
+        groups.${step.key}
+        (map (v: bound.${v}) step.vars);
+
+  memberStep =
+    cx: bound: step: envs:
+    if step.domain == null then
+      b.filter (env: holdsIn cx.${step.db} (map (valueIn bound env) step.atom) == step.want) envs
+    else
+      (
+        domain: at: col:
+        b.filter (env: domain ? ${k (b.elemAt env.${at} col)} == step.want) envs
+      )
+        (domainIn cx.${step.db} step.domain)
+        bound.${b.head step.vars}.at
+        bound.${b.head step.vars}.col;
 
   aggValue =
     op: values:
@@ -318,9 +349,12 @@ let
     if envs == [ ] then
       envs
     else if step.kind == "join" then
-      if cx.${step.db} ? ${step.rel} then joinStep bound step cx.${step.db}.${step.rel} envs else [ ]
+      if cx.${step.db} ? ${step.rel} then
+        joinStep bound step cx.${step.db}.${step.rel}.idx.${step.name} envs
+      else
+        [ ]
     else if step.kind == "member" then
-      b.filter (env: holdsIn cx.${step.db} (map (valueIn bound env) step.atom) == step.want) envs
+      memberStep cx bound step envs
     else if step.kind == "test" then
       b.filter (env: (cx.ext.${step.rel} (map (valueIn bound env) step.args) == true) == step.want) envs
     else if step.kind == "bind" then
@@ -350,7 +384,8 @@ let
     else if m ? dom then
       m.dom
     else
-      index (map (look: look v.var) (lookupsOf v m));
+      (at: col: index (map (env: b.elemAt env.${at} col) m.envs)) v.body.bound.${v.var}.at
+        v.body.bound.${v.var}.col;
 
   proofsBy =
     width: v: m:

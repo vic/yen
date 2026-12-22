@@ -104,23 +104,31 @@ let
         if cols.right == [ ] || b.any (c: (b.elemAt atom c).var != v) cols.right then
           null
         else
-          {
-            rel = b.head atom;
+          indexed atom cols.wrong {
+            of = cols.right;
+          }
+          // {
             width = if cols.wrong == [ ] then b.length atom - 1 else 0;
-            key = k (map (b.elemAt atom) cols.wrong);
-            name = k [
-              (b.length atom)
-              cols.wrong
-              cols.right
-            ];
-            value = {
-              size = b.length atom;
-              key = cols.wrong;
-              of = cols.right;
-            };
           }
       )
         (b.partition (c: b.elemAt atom c ? var) (columnsOf atom));
+
+  # How a plan reads an index: `name` and `value` declare it, `key` picks the group of the constants.
+  indexed =
+    atom: constCols: extra:
+    (value: {
+      rel = b.head atom;
+      key = k (map (b.elemAt atom) constCols);
+      name = k value;
+      inherit value;
+    })
+      (
+        extra
+        // {
+          size = b.length atom;
+          key = constCols;
+        }
+      );
 
   testOf = want: atom: {
     inherit want;
@@ -221,6 +229,15 @@ let
 
   stepTest = want: x: testOf want x.atom // { kind = "test"; };
 
+  # A bound atom over one variable is a lookup in its domain; any other bound atom is a row lookup.
+  stepMember = want: db: x: {
+    kind = "member";
+    inherit want db;
+    inherit (x) atom vars;
+    domain = if oneVar x.vars then patternOf (b.head x.vars) x.atom else null;
+  };
+  oneVar = vars: vars != [ ] && b.all (v: v == b.head vars) vars;
+
   # Every filter and negation whose variables are bound runs before the next join.
   settle =
     st:
@@ -243,12 +260,7 @@ let
                 st.steps
                 ++ map (stepTest true) tests.right
                 ++ map (stepTest false) bans.right
-                ++ map (x: {
-                  kind = "member";
-                  want = false;
-                  db = "full";
-                  inherit (x) atom;
-                }) negs.right;
+                ++ map (stepMember false "full") negs.right;
             }
           )
             (b.partition (isBound st.bound) st.tests)
@@ -292,8 +304,10 @@ let
         st.pos
       ).x;
 
+  readFrom = st: if st.delta == null then "full" else "delta";
+
   joinWith =
-    st: x: keyCols: freeCols: at:
+    st: x: cols: freeCols: at:
     (
       binds:
       st
@@ -302,31 +316,26 @@ let
         pos = b.filter (y: y.i != x.i) st.pos;
         bound = st.bound // binds;
         steps = st.steps ++ [
-          {
-            kind = "join";
-            rel = b.head x.atom;
-            db = if st.delta == null then "full" else "delta";
-            inherit at;
-            size = b.length x.atom;
-            key = map (b.elemAt x.atom) keyCols;
-            # a variable twice in one atom: both columns must agree
-            same =
-              if b.length (b.attrNames binds) == b.length freeCols then
-                [ ]
-              else
-                map (c: [
-                  c
-                  binds.${(b.elemAt x.atom c).var}.col
-                ]) freeCols;
-            name = k [
-              (b.length x.atom)
-              keyCols
-            ];
-            value = {
-              size = b.length x.atom;
-              key = keyCols;
-            };
-          }
+          (
+            indexed x.atom cols.wrong {
+              by = cols.right;
+              # a variable twice in one atom: both columns must agree
+              same =
+                if b.length (b.attrNames binds) == b.length freeCols then
+                  [ ]
+                else
+                  map (c: [
+                    c
+                    binds.${(b.elemAt x.atom c).var}.col
+                  ]) freeCols;
+            }
+            // {
+              kind = "join";
+              db = readFrom st;
+              vars = map (c: (b.elemAt x.atom c).var) cols.right;
+              inherit at;
+            }
+          )
         ];
       }
     )
@@ -348,17 +357,11 @@ let
         // {
           delta = null;
           pos = b.filter (y: y.i != x.i) st.pos;
-          steps = st.steps ++ [
-            {
-              kind = "member";
-              want = true;
-              db = if st.delta == null then "full" else "delta";
-              inherit (x) atom;
-            }
-          ];
+          steps = st.steps ++ [ (stepMember true (readFrom st) x) ];
         }
       else
-        joinWith st x cols.right cols.wrong (b.elemAt x.atom (b.head cols.wrong)).var
+        joinWith st x (b.partition (c: b.elemAt x.atom c ? var) cols.right) cols.wrong
+          (b.elemAt x.atom (b.head cols.wrong)).var
     )
       (b.partition (c: !(isFree st.bound (b.elemAt x.atom c))) (columnsOf x.atom));
 
@@ -391,7 +394,8 @@ let
     )
       (
         planBody cx {
-          inherit (ag) pos neg;
+          pos = b.partition cx.isExt ag.pos;
+          neg = b.partition cx.isExt ag.neg;
           inherit (st) bound;
           aggs = [ ];
           delta = null;
@@ -411,28 +415,23 @@ let
 
   planBody =
     cx: q:
-    (
-      pos: neg:
-      (st: {
-        inherit (st) steps bound;
-        errors = st.errors ++ unsafeAtoms st;
-      })
-        (
-          settle (
-            b.foldl' (aggregate cx) (order cx {
-              inherit (q) bound delta;
-              pos = itemsOf pos.wrong;
-              tests = itemsOf pos.right;
-              bans = itemsOf neg.right;
-              negs = itemsOf neg.wrong;
-              steps = [ ];
-              errors = [ ];
-            }) q.aggs
-          )
+    (st: {
+      inherit (st) steps bound;
+      errors = st.errors ++ unsafeAtoms st;
+    })
+      (
+        settle (
+          b.foldl' (aggregate cx) (order cx {
+            inherit (q) bound delta;
+            pos = itemsOf q.pos.wrong;
+            tests = itemsOf q.pos.right;
+            bans = itemsOf q.neg.right;
+            negs = itemsOf q.neg.wrong;
+            steps = [ ];
+            errors = [ ];
+          }) q.aggs
         )
-    )
-      (b.partition cx.isExt q.pos)
-      (b.partition cx.isExt q.neg);
+      );
 
   unboundHeads =
     rule: bound:
@@ -453,6 +452,7 @@ let
     cx: delta: rule: head: pos: neg:
     (single: body: {
       inherit rule single body;
+      parts = { inherit pos neg; };
       inherit (head) var width;
       rel = b.head rule.head;
       pos = pos.wrong;
@@ -467,8 +467,8 @@ let
       )
       (
         planBody cx {
-          inherit (rule) pos neg aggs;
-          inherit delta;
+          inherit (rule) aggs;
+          inherit pos neg delta;
           bound = { };
         }
       );
@@ -490,7 +490,8 @@ let
           // {
             single = if v.single == null then null else v.single // { delta = i; };
             body = planBody cx {
-              inherit (v.rule) pos neg aggs;
+              inherit (v.parts) pos neg;
+              inherit (v.rule) aggs;
               delta = i;
               bound = { };
             };
@@ -572,7 +573,9 @@ let
     b.concatMap (
       step:
       if step.kind == "join" then
-        h.optional (step.key != [ ]) step
+        [ step ]
+      else if step.kind == "member" then
+        h.optional (step.domain ? name) step.domain
       else if step.kind == "agg" then
         stepSpecs step.sub
       else
