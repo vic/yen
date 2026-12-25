@@ -174,6 +174,15 @@ let
     else
       row: k (map (b.elemAt row) cols);
 
+  rowKeyOf =
+    key:
+    if key == [ ] then
+      _: "[]"
+    else if b.length key == 1 then
+      (c: row: k [ (b.elemAt row c) ]) (b.head key)
+    else
+      row: k (map (b.elemAt row) key);
+
   # Rows grouped by their `key` columns, then `of`: the values these columns share, or `by`: rows
   # grouped by these columns. A row of another size, or one whose `same` columns differ, is left out.
   indexBy =
@@ -198,14 +207,7 @@ let
           )
       ) (b.groupBy (row: if b.length row == spec.size then rowKey row else "") rows)
     )
-      (
-        if spec.key == [ ] then
-          _: "[]"
-        else if b.length spec.key == 1 then
-          (c: row: k [ (b.elemAt row c) ]) (b.head spec.key)
-        else
-          row: k (map (b.elemAt row) spec.key)
-      );
+      (rowKeyOf spec.key);
 
   unaryOf =
     rows:
@@ -453,18 +455,19 @@ let
       };
     }) leader.runs rules;
 
+  runDerived = width: run: derivedBy width run.v run.m;
+
   # What the runs of one relation derive, by key.
   derivedOf =
     width: runs:
     if runs == [ ] then
       { }
     else if b.length runs == 1 then
-      derivedBy width (b.head runs).v (b.head runs).m
+      runDerived width (b.head runs)
     else if b.length runs == 2 then
-      derivedBy width (b.head runs).v (b.head runs).m
-      // derivedBy width (b.elemAt runs 1).v (b.elemAt runs 1).m
+      runDerived width (b.head runs) // runDerived width (b.elemAt runs 1)
     else
-      b.zipAttrsWith (_: vs: b.elemAt vs (b.length vs - 1)) (map (run: derivedBy width run.v run.m) runs);
+      b.zipAttrsWith (_: vs: b.elemAt vs (b.length vs - 1)) (map (runDerived width) runs);
 
   # The view of a table whose keys match the keys of a group with this width.
   keysOf =
