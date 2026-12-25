@@ -74,7 +74,7 @@ let
               e:
               yen.errWith e.origin "ports sink expects `{ port; proto?; bind?; owner?; }`" {
                 code = "reduce-type";
-                inherit (e) from;
+                from = e.from;
                 got = b.typeOf e.value;
                 fix = "emit `{ port = 8080; }` or `{ port = 8080; proto = \"tcp\"; bind = \"0.0.0.0\"; owner = \"api\"; }`";
               }

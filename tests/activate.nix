@@ -43,7 +43,7 @@ let
             b.listToAttrs (
               map
                 (u: {
-                  inherit (u) name;
+                  name = u.name;
                   value = u;
                 })
                 [

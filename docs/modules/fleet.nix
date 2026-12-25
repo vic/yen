@@ -76,13 +76,7 @@ let
   deepMerge =
     lhs: rhs:
     if isPlainAttrs lhs && isPlainAttrs rhs then
-      b.foldl' (
-        acc: k:
-        acc
-        // {
-          ${k} = if acc ? ${k} then deepMerge acc.${k} rhs.${k} else rhs.${k};
-        }
-      ) lhs (b.attrNames rhs)
+      lhs // b.mapAttrs (k: v: if lhs ? ${k} then deepMerge lhs.${k} v else v) rhs
     else if b.isList lhs && b.isList rhs then
       lhs ++ rhs
     else
@@ -90,26 +84,19 @@ let
 
   dedupModKeys =
     mods:
-    (b.foldl'
-      (
-        acc: m:
-        if b.isAttrs m && m ? key then
-          if b.elem m.key acc.seen then
-            acc
-          else
-            {
-              seen = acc.seen ++ [ m.key ];
-              items = acc.items ++ [ m ];
-            }
-        else
-          acc // { items = acc.items ++ [ m ]; }
-      )
-      {
-        seen = [ ];
-        items = [ ];
+    map (x: x.m) (
+      b.genericClosure {
+        startSet = b.genList (
+          i:
+          (m: {
+            key = if b.isAttrs m && m ? key then "k:${toString m.key}" else "i:${toString i}";
+            inherit m;
+          })
+            (b.elemAt mods i)
+        ) (b.length mods);
+        operator = _: [ ];
       }
-      mods
-    ).items;
+    );
 
   stubModArgs = {
     lib = {
@@ -179,6 +166,14 @@ let
   bindsAt =
     indent: name: fileLines: n:
     b.match "${indent}([A-Za-z_.]+\\.)?${name} =.*" (b.elemAt fileLines (n - 1)) != null;
+  # Lazy per-file line cache for std files so each file is read and split at most once.
+  stdFileLines = b.listToAttrs (
+    map (p: {
+      name = toString p;
+      value = splitLines (b.readFile p);
+    }) ([ (rootDir + "/std/default.nix") ] ++ stdFiles)
+  );
+  linesOfFile = file: stdFileLines.${toString file} or (splitLines (b.readFile file));
   defLine =
     name: pos:
     (
@@ -188,7 +183,7 @@ let
       else
         b.head (b.filter (bindsAt "  " name fileLines) (numbered fileLines) ++ [ pos.line ])
     )
-      (splitLines (b.readFile pos.file));
+      (linesOfFile pos.file);
   stdDef =
     group: name: value:
     if b.isPath value then
@@ -210,22 +205,29 @@ let
   kindDefs =
     file:
     (
-      kinds:
+      kinds: fileRel: fileLines:
       b.filter
-        (d: bindsAt "[[:space:]]*" d.name (splitLines (b.readFile (rootDir + "/${d.file}"))) d.line)
+        (
+          d:
+          bindsAt "[[:space:]]*" d.name (
+            if d.file == fileRel then fileLines else splitLines (b.readFile (rootDir + "/${d.file}"))
+          ) d.line
+        )
         (
           map (
             k:
             (pos: {
               file = relPath pos.file;
-              inherit (pos) line;
+              line = pos.line;
               name = k;
             })
               (b.unsafeGetAttrPos k kinds)
           ) (b.attrNames kinds)
         )
     )
-      (fileKinds file);
+      (fileKinds file)
+      (relPath file)
+      (splitLines (b.readFile file));
   # Every sink a std module or kit file declares, read from its attribute position.
   sinkDefs =
     file:
@@ -239,7 +241,7 @@ let
           def =
             (pos: {
               file = relPath pos.file;
-              inherit (pos) line;
+              line = pos.line;
               name = s;
             })
               (b.unsafeGetAttrPos s kinds.${k}.sinks);
@@ -250,7 +252,7 @@ let
   stdDefs = {
     kinds = b.listToAttrs (
       map (d: {
-        inherit (d) name;
+        name = d.name;
         value = d;
       }) (b.concatMap kindDefs stdFiles)
     );
@@ -290,23 +292,24 @@ let
   stdSinkNames = b.concatMap (
     k: map (s: "yen.kinds.${k}.sinks.${s}") (b.attrNames stdDefs.sinks.${k})
   ) (b.attrNames stdDefs.sinks);
+  stdSinkBlanks = map (_: "") stdSinkNames;
+  allStdLinkBlanks = map (_: "") allStdLinks;
   # Prose (fences removed, linked std entries removed) that still names a std entry.
   hasBareStd =
     text:
     (
       prose:
       b.match ".*std\\.(kits|modules|lib)\\.[A-Za-z].*" prose != null
-      || b.any (n: b.replaceStrings [ n ] [ "" ] prose != prose) stdSinkNames
+      || b.replaceStrings stdSinkNames stdSinkBlanks prose != prose
     )
-      (b.replaceStrings allStdLinks (map (_: "") allStdLinks) (stripFences text));
+      (b.replaceStrings allStdLinks allStdLinkBlanks (stripFences text));
   unlinkedStdPages = pages: map (p: p.name) (b.filter (p: hasBareStd p.body) pages);
   # Every std def with a line must point at a line that binds its name.
   missedStdDefs =
     b.filter
       (
         def:
-        def ? line
-        && !(bindsAt "[[:space:]]*" def.name (splitLines (b.readFile (rootDir + "/${def.file}"))) def.line)
+        def ? line && !(bindsAt "[[:space:]]*" def.name (linesOfFile (rootDir + "/${def.file}")) def.line)
       )
       (
         b.concatMap b.attrValues [
@@ -387,7 +390,16 @@ let
       x: if b.isList x && b.length x >= 2 && b.isString (b.elemAt x 1) then [ (b.elemAt x 1) ] else [ ]
     ) (b.split ''([]][(]|href=")(/[^)"#]*)'' text);
 
-  uniqueList = xs: b.foldl' (acc: x: if b.elem x acc then acc else acc ++ [ x ]) [ ] xs;
+  uniqueList =
+    xs:
+    b.attrNames (
+      b.listToAttrs (
+        map (name: {
+          inherit name;
+          value = null;
+        }) xs
+      )
+    );
 
   hasPrefix = pre: s: b.substring 0 (b.stringLength pre) s == pre;
 

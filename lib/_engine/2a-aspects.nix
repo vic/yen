@@ -96,11 +96,14 @@ let
         inherit path;
       };
 
+  strictMetaSet = h.keySet strictAspectMetaKeys;
+  deepStrictMetaSet = h.keySet deepStrictMetaKeys;
+
   hasExplicitChildAspectAt =
     depth: raw:
     h.isPlainAttrs raw
     && (
-      b.any (k: b.elem k (if depth == 0 then strictAspectMetaKeys else deepStrictMetaKeys)) (h.names raw)
+      b.intersectAttrs (if depth == 0 then strictMetaSet else deepStrictMetaSet) raw != { }
       || b.any (k: hasExplicitChildAspectAt (depth + 1) raw.${k}) (h.names raw)
     );
 
@@ -110,7 +113,7 @@ let
     raw:
     h.isPlainAttrs raw
     && (
-      b.any (k: b.elem k strictAspectMetaKeys) (h.names raw)
+      b.intersectAttrs strictMetaSet raw != { }
       || (raw ? set && (b.isList raw.set || (b.isAttrs raw.set && raw.set ? __yenBind)))
       || (raw ? on && (b.isList raw.on || (b.isAttrs raw.on && !(hasExplicitChildAspect raw.on))))
     );
@@ -323,35 +326,16 @@ let
     )
       (classifyAspectNodes allSinkNames nodes);
 
-  shallowAspectTreeAt =
-    allSinkNames: mods: path:
+  shallowAspectTree =
+    allSinkNames: mods:
     (
       rootNodes:
-      if path == [ ] then
-        h.genAttrs (h.uniq (b.concatMap h.names rootNodes)) (
-          k:
-          shallowAspectTreeAtWith allSinkNames (b.concatMap (
-            n: if n ? ${k} && b.isAttrs n.${k} then [ n.${k} ] else [ ]
-          ) rootNodes) [ k ]
-        )
-      else
-        (
-          headSeg: tailPath:
-          shallowAspectTreeAtWith allSinkNames (b.foldl'
-            (
-              curNodes: seg:
-              (cls: stepAspectNodes allSinkNames cls.subNames curNodes seg) (
-                classifyAspectNodes allSinkNames curNodes
-              )
-            )
-            (b.concatMap (
-              n: if n ? ${headSeg} && b.isAttrs n.${headSeg} then [ n.${headSeg} ] else [ ]
-            ) rootNodes)
-            tailPath
-          ) path
-        )
-          (b.head path)
-          (b.tail path)
+      h.genAttrs (h.uniqStrings (b.concatMap h.names rootNodes)) (
+        k:
+        shallowAspectTreeAtWith allSinkNames (b.concatMap (
+          n: if n ? ${k} && b.isAttrs n.${k} then [ n.${k} ] else [ ]
+        ) rootNodes) [ k ]
+      )
     )
       (b.filter b.isAttrs (map (m: m.yen.aspects or null) mods));
 
@@ -424,7 +408,7 @@ let
           }
         else
           (res: {
-            inherit (res) schema;
+            schema = res.schema;
             errors = acc.errors ++ res.errors;
           })
             (mergeSettingsNode key f.origin [ ] acc.schema f.body.settings)
@@ -728,9 +712,7 @@ let
     b.concatLists (
       h.mapAttrsToList (
         kKey: kd:
-        if kd.use == [ ] && kd.drop == [ ] && kd.set == [ ] && kd.on == { } && kd.on != [ ] then
-          [ ]
-        else if kd.use == [ ] && kd.drop == [ ] && kd.set == [ ] && (kd.on == { } || kd.on == [ ]) then
+        if kd.use == [ ] && kd.drop == [ ] && kd.set == [ ] && (kd.on == { } || kd.on == [ ]) then
           [ ]
         else
           [
@@ -826,7 +808,7 @@ in
 {
   inherit
     mkAspectRef
-    shallowAspectTreeAt
+    shallowAspectTree
     extractAspectsWith
     ;
 }

@@ -11,7 +11,15 @@ let
     else
       null;
   uniqSorted =
-    xs: b.sort b.lessThan (b.foldl' (acc: x: if b.elem x acc then acc else acc ++ [ x ]) [ ] xs);
+    xs:
+    b.attrNames (
+      b.listToAttrs (
+        map (name: {
+          inherit name;
+          value = null;
+        }) xs
+      )
+    );
 in
 {
   yen.kits.agenix.roles = {
@@ -85,7 +93,7 @@ in
                           age.secrets = b.mapAttrs (
                             _: entry:
                             {
-                              inherit (entry) file;
+                              file = entry.file;
                             }
                             // (b.intersectAttrs {
                               owner = true;
@@ -141,26 +149,31 @@ in
       };
       out =
         { settings, peers, ... }:
-        (allSecretNames: {
+        (bySecret: {
           ${settings.outKey} = b.listToAttrs (
             map (sName: {
               name = "${sName}${settings.suffix}";
-              value.publicKeys =
-                settings.operators
-                ++ b.concatMap (
-                  h:
-                  if b.elem sName h.exports.secretNames && h.exports.publicKey != null then
-                    [ h.exports.publicKey ]
-                  else
-                    [ ]
-                ) peers.host.all;
-            }) allSecretNames
+              value.publicKeys = settings.operators ++ map (x: x.key) (bySecret.${sName} or [ ]);
+            }) (uniqSorted (b.concatMap (h: h.exports.secretNames) peers.host.all))
           );
           ${settings.pendingOutKey} = b.concatMap (
             h: if h.exports.publicKey == null then [ h.scope.name ] else [ ]
           ) peers.host.all;
         })
-          (uniqSorted (b.concatMap (h: h.exports.secretNames) peers.host.all));
+          (
+            b.groupBy (x: x.secret) (
+              b.concatMap (
+                h:
+                if h.exports.publicKey == null then
+                  [ ]
+                else
+                  map (secret: {
+                    inherit secret;
+                    key = h.exports.publicKey;
+                  }) h.exports.secretNames
+              ) peers.host.all
+            )
+          );
     };
   };
 }

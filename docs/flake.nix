@@ -7,6 +7,10 @@
       url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    nixperf = {
+      url = "github:ryantm/nixperf";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -138,108 +142,7 @@
           ${body}
         '';
 
-      devCommands = pkgs: [
-        (cmdBin pkgs "fmt" ''
-          git ls-files -z '*.nix' | while IFS= read -r -d "" f; do [ -f "$f" ] && printf '%s\0' "$f"; done | xargs -0 nixfmt
-        '')
-        (cmdBin pkgs "fmt-check" ''
-          git ls-files -z '*.nix' | while IFS= read -r -d "" f; do [ -f "$f" ] && printf '%s\0' "$f"; done | timeout 60 xargs -0 nixfmt --check
-          statix check -c statix.toml .
-        '')
-        (cmdBin pkgs "lint" ''
-          actionlint .github/workflows/*.yml
-          shellcheck docs/issue/*.sh
-        '')
-        (cmdBin pkgs "engine-test" ''
-          res=$(nix-instantiate --eval --strict --json ./tests/_run.nix -A summary)
-          echo "$res" | jq .
-          test "$(echo "$res" | jq -r .ok)" = "true"
-          nix flake check --no-build "path:$PWD"
-        '')
-        (cmdBin pkgs "std-test" ''
-          res=$(nix eval --json "path:$PWD?dir=std#tests.summary")
-          echo "$res" | jq .
-          test "$(echo "$res" | jq -r .ok)" = "true"
-          nix flake check --no-build "path:$PWD?dir=std"
-        '')
-        (cmdBin pkgs "agent-test" ''
-          res=$(nix eval --json "path:$PWD?dir=agent#tests.summary")
-          echo "$res" | jq .
-          test "$(echo "$res" | jq -r .ok)" = "true"
-          nix flake check --no-build "path:$PWD?dir=agent"
-        '')
-        # Each template evaluated as `nix flake init` copies it, with `yen` pointing at this tree.
-        (cmdBin pkgs "template-test" ''
-          names=("$@")
-          if [ ''${#names[@]} -eq 0 ]; then
-            mapfile -t names < <(ls templates)
-          fi
-          for t in "''${names[@]}"; do
-            echo "== template $t"
-            test -d "templates/$t" || { echo "no template $t" >&2; exit 1; }
-            dir=$(mktemp -d)
-            cp -r "templates/$t/." "$dir/"
-            if [ -f "$dir/flake.nix" ]; then
-              over=(--no-write-lock-file --override-input yen "path:$PWD")
-              if grep -q 'yen-std' "$dir/flake.nix"; then
-                over+=(--override-input yen-std "path:$PWD/std")
-              fi
-              res=$(nix eval --json "''${over[@]}" "path:$dir#yen.ok")
-              echo "yen.ok = $res"
-              test "$res" = "true"
-              nix flake check --no-build "''${over[@]}" "path:$dir"
-            else
-              res=$(nix-instantiate --eval --strict --json --arg yenSrc "$PWD" "$dir/default.nix" -A ok)
-              echo "ok = $res"
-              test "$res" = "true"
-            fi
-            rm -rf "$dir"
-          done
-        '')
-        (cmdBin pkgs "lean-test" ''
-          nix flake check -L "path:$PWD?dir=lean"
-        '')
-        (cmdBin pkgs "docs-write" ''
-          nix run "path:$PWD?dir=docs#write-files"
-        '')
-        (cmdBin pkgs "docs-test" ''
-          res=$(nix-instantiate --eval --strict --json ./docs/default.nix -A tests.summary)
-          echo "$res" | jq .
-          test "$(echo "$res" | jq -r .ok)" = "true"
-        '')
-        (cmdBin pkgs "docs-e2e" ''
-          res=$(nix eval --json "path:$PWD?dir=docs#e2e.summary")
-          echo "$res" | jq .
-          test "$(echo "$res" | jq -r .ok)" = "true"
-        '')
-        (cmdBin pkgs "docs-check" ''
-          nix flake check -L "path:$PWD?dir=docs"
-        '')
-        (cmdBin pkgs "docs-dev" ''
-          nix run "path:$PWD?dir=docs#write-files"
-          cd docs
-          CI=true pnpm install --config.confirmModulesPurge=false
-          pnpm dev
-        '')
-        (cmdBin pkgs "docs-build" ''
-          nix run "path:$PWD?dir=docs#write-files"
-          cd docs
-          CI=true pnpm install --frozen-lockfile --config.confirmModulesPurge=false
-          pnpm build
-        '')
-        (cmdBin pkgs "issue-eval" ''
-          bash docs/issue/run.sh "$@"
-        '')
-        (cmdBin pkgs "issue-comment" ''
-          gh issue comment "$1" --edit-last --body-file "$2" || gh issue comment "$1" --body-file "$2"
-        '')
-        (cmdBin pkgs "ci" ''
-          for c in fmt-check lint engine-test std-test agent-test template-test lean-test docs-test docs-e2e docs-check docs-build; do
-            echo "== $c"
-            "$c"
-          done
-        '')
-      ];
+      devCommands = pkgs: map (t: cmdBin pkgs t.name t.body) pureDocs.devTasks;
     in
     {
       inherit (pureDocs)
@@ -279,10 +182,12 @@
           }
       );
       devShells = forSystems (
-        _: pkgs: {
+        sys: pkgs: {
           default = pkgs.mkShell {
             name = "yen-docs";
             packages = [
+              inputs.nixperf.packages.${sys}.nixperf
+              pkgs.just
               pkgs.nodejs_24
               pkgs.pnpm
               pkgs.jq

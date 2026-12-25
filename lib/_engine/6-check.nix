@@ -22,59 +22,61 @@ let
           )
         ) decl.kinds
       )
-      ++ b.concatLists (
-        h.mapAttrsToList (
-          _: asp:
-          b.concatMap (
-            e:
-            if b.isFunction e.value then
-              b.filter (k: b.elem k decl.allSinkNames) (b.attrNames (b.functionArgs e.value))
-            else
-              [ ]
-          ) asp.sinks
-          ++ b.concatMap (
-            cy:
-            if b.isFunction cy.fn then
-              b.filter (k: b.elem k decl.allSinkNames) (b.attrNames (b.functionArgs cy.fn))
-            else
-              [ ]
-          ) asp.cycles
-        ) decl.aspects
-      )
-      ++ b.concatLists (
-        h.mapAttrsToList (
-          _: kit:
+      ++
+        (
+          sinkSet:
           b.concatLists (
             h.mapAttrsToList (
-              _: rd:
+              _: asp:
               b.concatMap (
-                k:
-                if b.isFunction rd.${k} then
-                  b.filter (a: b.elem a decl.allSinkNames) (b.attrNames (b.functionArgs rd.${k}))
+                e:
+                if b.isFunction e.value then
+                  b.attrNames (b.intersectAttrs sinkSet (b.functionArgs e.value))
                 else
                   [ ]
-              ) (h.names rd)
-            ) (kit.roles or { })
+              ) asp.sinks
+              ++ b.concatMap (
+                cy:
+                if b.isFunction cy.fn then b.attrNames (b.intersectAttrs sinkSet (b.functionArgs cy.fn)) else [ ]
+              ) asp.cycles
+            ) decl.aspects
           )
-        ) decl.kits
-      )
-      ++ (
-        if decl.flake != null && b.isFunction decl.flake then
-          b.filter (k: b.elem k decl.allSinkNames) (b.attrNames (b.functionArgs decl.flake))
-        else
-          [ ]
-      )
+          ++ b.concatLists (
+            h.mapAttrsToList (
+              _: kit:
+              b.concatLists (
+                h.mapAttrsToList (
+                  _: rd:
+                  b.concatMap (
+                    k:
+                    if b.isFunction rd.${k} then
+                      b.attrNames (b.intersectAttrs sinkSet (b.functionArgs rd.${k}))
+                    else
+                      [ ]
+                  ) (h.names rd)
+                ) (kit.roles or { })
+              )
+            ) decl.kits
+          )
+          ++ (
+            if decl.flake != null && b.isFunction decl.flake then
+              b.attrNames (b.intersectAttrs sinkSet (b.functionArgs decl.flake))
+            else
+              [ ]
+          )
+        )
+          (h.keySet decl.allSinkNames)
     );
 
   deadSinkWarnings =
     decl: routed:
     (
-      readers:
+      readerSet:
       b.concatMap (
         sn:
         (
           receivers:
-          h.optional (receivers != [ ] && !(b.elem sn readers)) {
+          h.optional (receivers != [ ] && !(readerSet ? ${sn})) {
             code = "dead-sink";
             sink = sn;
             inherit receivers;
@@ -84,7 +86,7 @@ let
           (h.names (routed.memo.${sn} or { }))
       ) decl.allSinkNames
     )
-      (readSinksOf decl);
+      (h.keySet (readSinksOf decl));
 
   invMessageOf =
     fn:
@@ -278,63 +280,90 @@ let
 
   runInvariants =
     loaded: decl: known: act: opaqueFields: allErrors:
-    (
-      compiled: shapeErrors: messages:
+    if decl.invariants == { } then
+      questions (d.solve { inherit (known) edb facts; } [ ]) known.edb.nodeOf { }
+      // {
+        ok = true;
+        violations = [ ];
+        incomplete = [ ];
+        opaque = [ ];
+        certified = true;
+        certificate = null;
+        lean = d.leanVerdict { } [ ] known.facts;
+        seal = {
+          binding = {
+            engine = self._meta.engineHash;
+            modules = loaded.modulesHash;
+          };
+          ok = allErrors == [ ] && act.undefined == [ ];
+          violations = [ ];
+          incomplete = [ ];
+          opaque = [ ];
+          certified = true;
+        };
+        invErrors = [ ];
+      }
+    else
       (
-        solved: opaque:
+        compiled:
         (
-          violations: incomplete: certified:
+          shapeErrors: messages:
           (
-            ok:
-            questions solved known.edb.nodeOf decl.invariants
-            // {
-              inherit
-                ok
-                violations
-                incomplete
-                opaque
-                certified
-                ;
-              certificate = if decl.invariants == { } then null else solved.certificate;
-              lean = d.leanVerdict { } compiled.rules known.facts;
-              seal = {
-                binding = {
-                  engine = self._meta.engineHash;
-                  modules = loaded.modulesHash;
-                };
-                ok = ok && allErrors == [ ] && act.undefined == [ ];
-                inherit
-                  violations
-                  incomplete
-                  opaque
-                  certified
-                  ;
-              };
-              invErrors = shapeErrors ++ solved.errors;
-            }
-          )
+            solved: opaque:
             (
-              violations == [ ]
-              && incomplete == [ ]
-              && opaque == [ ]
-              && shapeErrors == [ ]
-              && solved.errors == [ ]
+              violations: incomplete: certified:
+              (
+                ok:
+                questions solved known.edb.nodeOf decl.invariants
+                // {
+                  inherit
+                    ok
+                    violations
+                    incomplete
+                    opaque
+                    certified
+                    ;
+                  inherit (solved) certificate;
+                  lean = d.leanVerdict { } compiled.rules known.facts;
+                  seal = {
+                    binding = {
+                      engine = self._meta.engineHash;
+                      modules = loaded.modulesHash;
+                    };
+                    ok = ok && allErrors == [ ] && act.undefined == [ ];
+                    inherit
+                      violations
+                      incomplete
+                      opaque
+                      certified
+                      ;
+                  };
+                  invErrors = shapeErrors ++ solved.errors;
+                }
+              )
+                (
+                  violations == [ ]
+                  && incomplete == [ ]
+                  && opaque == [ ]
+                  && shapeErrors == [ ]
+                  && solved.errors == [ ]
+                )
+            )
+              (map (violationOf messages) (solved.db.bad.rows or [ ]))
+              (map (violationOf messages) (b.filter (a: b.head a == "bad") solved.model.undefined))
+              (d.verifyCertificate solved.rules solved.certificate)
+          )
+            (d.solve { inherit (known) edb facts; } compiled.rules)
+            (
+              (fields: if fields == { } then [ ] else b.filter (op: fields ? ${op.field}) opaqueFields) (
+                referencedFieldsIn compiled.rules
+              )
             )
         )
-          (map (violationOf messages) (solved.db.bad.rows or [ ]))
-          (map (violationOf messages) (b.filter (a: b.head a == "bad") solved.model.undefined))
-          (decl.invariants == { } || d.verifyCertificate solved.rules solved.certificate)
+          (invShapeErrors decl.invariants ++ compiled.errors)
+          (invMessagesOf decl.invariants)
       )
-        (d.solve { inherit (known) edb facts; } compiled.rules)
-        (
-          (fields: if fields == { } then [ ] else b.filter (op: fields ? ${op.field}) opaqueFields) (
-            referencedFieldsIn compiled.rules
-          )
-        )
-    )
-      (compileInvariants decl.invariants)
-      (invShapeErrors decl.invariants ++ (compileInvariants decl.invariants).errors)
-      (invMessagesOf decl.invariants);
+        (compileInvariants decl.invariants);
 
   checkAll =
     loaded: decl: tree: act: routed:

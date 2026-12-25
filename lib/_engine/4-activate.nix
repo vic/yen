@@ -245,7 +245,9 @@ let
     decl: h.uniqStrings (map (aKey: "aspect:${aKey}") (h.names decl.aspects) ++ roleTargets decl);
 
   # Bridge rules `[ "has" tk S ] :- [ "has:${tk}" S ]` ONLY if a user rule reads 2-ary `has`!
-  readsHas = rules: b.elem "has" (map b.head (b.concatMap (rule: rule.pos ++ rule.neg) rules));
+  readsHas =
+    rules:
+    b.any (rule: b.any (a: b.head a == "has") rule.pos || b.any (a: b.head a == "has") rule.neg) rules;
   bridgeHasRules =
     decl:
     map (
@@ -330,7 +332,7 @@ let
                 roleUse = role.use or [ ];
                 roleSet = role.set or [ ];
                 roleDecl = role.decl;
-                inherit (role) exportsSchema;
+                exportsSchema = role.exportsSchema;
               }) ids;
               errors =
                 h.optional (count < role.min) (
@@ -386,28 +388,31 @@ let
   bindsOf =
     binders: activeAt: rolesAt: scope: above:
     (active: roles: inherited: {
-      below =
+      below = b.concatLists [
         inherited
-        ++ layersOf "set@${scope.id}" (10 + scope.depth) scope.set
-        ++ b.concatMap (
+        (layersOf "set@${scope.id}" (10 + scope.depth) scope.set)
+        (b.concatMap (
           x: layersOf "set:${x.aKey}@${scope.id}" (10 + scope.depth) binders.${x.aKey}.set
-        ) active
-        ++ b.concatMap (
+        ) active)
+        (b.concatMap (
           bnd:
           layersOf "roleSet:${bnd.assemblyName}.${bnd.roleName}@${scope.id}" (10 + scope.depth) bnd.roleSet
-        ) roles;
+        ) roles)
+      ];
       byAspect = b.groupBy (layer: toString layer.aspect) (
-        inherited
-        ++ b.concatMap (x: layersOf "set:${x.aKey}@${scope.id}" 100 binders.${x.aKey}.set) active
-        ++ layersOf "set@${scope.id}" 150 scope.set
-        ++ b.concatMap (x: layersOf "use:${x.aKey}@${scope.id}" 200 binders.${x.aKey}.use) active
-        ++ b.concatMap (
-          bnd: layersOf "roleUse:${bnd.assemblyName}.${bnd.roleName}@${scope.id}" 225 bnd.roleUse
-        ) roles
-        ++ b.concatMap (
-          bnd: layersOf "roleSet:${bnd.assemblyName}.${bnd.roleName}@${scope.id}" 250 bnd.roleSet
-        ) roles
-        ++ layersOf "use@${scope.id}" 300 scope.use
+        b.concatLists [
+          inherited
+          (b.concatMap (x: layersOf "set:${x.aKey}@${scope.id}" 100 binders.${x.aKey}.set) active)
+          (layersOf "set@${scope.id}" 150 scope.set)
+          (b.concatMap (x: layersOf "use:${x.aKey}@${scope.id}" 200 binders.${x.aKey}.use) active)
+          (b.concatMap (
+            bnd: layersOf "roleUse:${bnd.assemblyName}.${bnd.roleName}@${scope.id}" 225 bnd.roleUse
+          ) roles)
+          (b.concatMap (
+            bnd: layersOf "roleSet:${bnd.assemblyName}.${bnd.roleName}@${scope.id}" 250 bnd.roleSet
+          ) roles)
+          (layersOf "use@${scope.id}" 300 scope.use)
+        ]
       );
     })
       (b.filter (x: binders ? ${x.aKey}) (activeAt.${scope.id} or [ ]))
@@ -461,7 +466,7 @@ let
             e
             // {
               aspect = cx.aKey;
-              inherit (cx) scope;
+              scope = cx.scope;
             }
           ) red.errors
           ++ t.checkWith cx.subtypes "aspect:${cx.aKey}@${cx.scope}" path ty red.value;
@@ -486,7 +491,7 @@ let
               // {
                 code = if e.code == "layer-conflict" then "settings-conflict" else e.code;
                 aspect = cx.aKey;
-                inherit (cx) scope;
+                scope = cx.scope;
               }
             ) merged.errors
             ++ checked.errors;

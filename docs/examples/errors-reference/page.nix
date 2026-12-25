@@ -24,13 +24,15 @@ let
     );
 
   extractCodesFromFile =
-    file:
-    b.concatMap (
-      line: (m: if m != null then [ (b.head m) ] else [ ]) (b.match ".*code = \"([a-z0-9-]+)\".*" line)
-    ) (b.filter b.isString (b.split "\n" (b.readFile file)));
+    file: map b.head (b.filter b.isList (b.split "code = \"([a-z0-9-]+)\"" (b.readFile file)));
 
-  allLibCodes = b.foldl' (acc: c: if b.elem c acc then acc else acc ++ [ c ]) [ ] (
-    b.sort (x: y: x < y) (b.concatMap extractCodesFromFile (nixFilesIn (rootDir + "/lib")))
+  allLibCodes = b.attrNames (
+    b.listToAttrs (
+      map (name: {
+        inherit name;
+        value = null;
+      }) (b.concatMap extractCodesFromFile (nixFilesIn (rootDir + "/lib")))
+    )
   );
 
   documented = {

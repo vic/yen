@@ -65,14 +65,14 @@ in
           peers = map (
             o:
             {
-              inherit (o.exports) publicKey;
+              publicKey = o.exports.publicKey;
               allowedIPs = [ o.exports.tunnelIp ];
             }
-            // (if o.exports.endpoint != null then { inherit (o.exports) endpoint; } else { })
+            // (if o.exports.endpoint != null then { endpoint = o.exports.endpoint; } else { })
           ) (b.filter (o: !(yen.same o.scope p.machine)) peers.peer.all);
         }
-        // (if p.listenPort != null then { inherit (p) listenPort; } else { })
-        // (if p.privateKeyFile != null then { inherit (p) privateKeyFile; } else { });
+        // (if p.listenPort != null then { listenPort = p.listenPort; } else { })
+        // (if p.privateKeyFile != null then { privateKeyFile = p.privateKeyFile; } else { });
       }) { } (own machine settings);
   };
 }

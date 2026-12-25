@@ -45,9 +45,9 @@ in
               name = c.scope.name;
               value = {
                 path = "${settings.baseDir}/${c.scope.name}";
-                inherit (settings) user;
+                user = settings.user;
               }
-              // (if settings.authorizedKeys != [ ] then { inherit (settings) authorizedKeys; } else { });
+              // (if settings.authorizedKeys != [ ] then { authorizedKeys = settings.authorizedKeys; } else { });
             }) peers.client.all
           );
         };

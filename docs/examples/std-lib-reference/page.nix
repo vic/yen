@@ -11,13 +11,28 @@ let
   splitLines = s: b.filter b.isString (b.split "\n" s);
   defs = d.stdDefs.lib;
   names = b.sort (x: y: defs.${x}.line < defs.${y}.line) (b.attrNames defs);
+  fileLines = b.listToAttrs (
+    map
+      (f: {
+        name = f;
+        value = splitLines (b.readFile (rootDir + "/${f}"));
+      })
+      (
+        b.attrNames (
+          b.listToAttrs (
+            map (n: {
+              name = defs.${n}.file;
+              value = null;
+            }) names
+          )
+        )
+      )
+  );
   # The `#:` line right above the binding of each builder.
   docOf =
     n:
     (m: if m == null then null else b.head m) (
-      b.match "[[:space:]]*#: (.*)" (
-        b.elemAt (splitLines (b.readFile (rootDir + "/${defs.${n}.file}"))) (defs.${n}.line - 2)
-      )
+      b.match "[[:space:]]*#: (.*)" (b.elemAt fileLines.${defs.${n}.file} (defs.${n}.line - 2))
     );
   # `std.lib.<n>` spans in a doc line become source links.
   linkLib =

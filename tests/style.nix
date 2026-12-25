@@ -45,40 +45,74 @@ let
   linesOf = text: b.filter b.isString (b.split "\n" text);
   stripIndented =
     text:
+    if b.replaceStrings [ "''" ] [ "" ] text == text then
+      text
+    else
+      (
+        parts:
+        b.concatStringsSep " " (
+          b.genList (i: if i / 2 * 2 == i then b.elemAt parts i else "") (b.length parts)
+        )
+      )
+        (b.filter b.isString (b.split "''" (b.replaceStrings [ "'''" "''\$" ] [ "" "" ] text)));
+
+  badAllowedImport = [
+    "with"
+    "rec"
+    "throw"
+    "abort"
+    "assert"
+  ];
+  badNoImport = badAllowedImport ++ [ "import" ];
+
+  identChars = b.listToAttrs (
+    b.genList (i: {
+      name = b.substring i 1 "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+      value = true;
+    }) 64
+  );
+  tokensOf =
+    text:
     (
       parts:
-      b.concatStringsSep "\"\"" (
-        b.genList (i: if i / 2 * 2 == i then b.elemAt parts i else "") (b.length parts)
+      (
+        n:
+        b.foldl' (
+          acc: i:
+          (
+            prev: next:
+            if
+              (if prev == "" then i == 0 else !(identChars ? ${b.substring (b.stringLength prev - 1) 1 prev}))
+              && (if next == "" then 2 * i + 2 == n - 1 else !(identChars ? ${b.substring 0 1 next}))
+            then
+              (tok: acc // { ${tok} = (acc.${tok} or 0) + 1; }) (b.head (b.elemAt parts (2 * i + 1)))
+            else
+              acc
+          )
+            (b.elemAt parts (2 * i))
+            (b.elemAt parts (2 * i + 2))
+        ) { } (b.genList (i: i) ((n - 1) / 2))
       )
+        (b.length parts)
     )
-      (b.filter b.isString (b.split "''" (b.replaceStrings [ "'''" "''\$" ] [ "" "" ] text)));
-  isCommentLine = line: b.match "[[:space:]]*#.*" line != null;
-  stripComment = line: if isCommentLine line then "" else b.head (b.split "#.*" line);
-  stripQuotes =
-    s: b.concatStringsSep "\"\"" (b.filter b.isString (b.split "\"([^\"\\\\]|\\\\.)*\"" s));
-  cleanLine = line: stripQuotes (stripComment line);
-
-  hasToken = tok: line: b.match "(^|.*[^[:alnum:]_-])${tok}([^[:alnum:]_-].*|$)" line != null;
-  countToken = tok: lines: b.length (b.filter (hasToken tok) lines);
-
-  checkCleanLines = allowImport: path: lines: {
-    inherit path;
-    lets = countToken "let" lines;
-    bad = b.filter (tok: countToken tok lines > 0) (
-      [
-        "with"
-        "rec"
-        "throw"
-        "abort"
-        "assert"
-      ]
-      ++ (if allowImport then [ ] else [ "import" ])
-    );
-  };
+      (
+        b.split "(let|with|rec|throw|abort|assert|import)" (
+          b.concatStringsSep " " (
+            b.filter b.isString (b.split "\"([^\"\\\\]|\\\\.)*\"|#[^\n]*" (stripIndented text))
+          )
+        )
+      );
 
   checkOneFile =
     allowImport: f:
-    checkCleanLines allowImport f.path (map cleanLine (linesOf (stripIndented (b.readFile f.file))));
+    (counts: {
+      inherit (f) path;
+      lets = counts."let" or 0;
+      bad = b.filter (tok: (counts.${tok} or 0) > 0) (
+        if allowImport then badAllowedImport else badNoImport
+      );
+    })
+      (tokensOf (b.readFile f.file));
 
   libResults = map (checkOneFile false) libFiles;
   testResults = map (checkOneFile false) (b.filter (f: !(isEntrypoint f.path)) testFiles);

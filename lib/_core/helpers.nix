@@ -1,12 +1,11 @@
 # Shared core helpers: single canonical copy of collection, ref, error, suggestion, and data helpers.
-_:
+self:
 let
   b = builtins;
 
   # ── lists & attrsets ──
   toList = x: if b.isList x then x else [ x ];
   optional = cond: x: if cond then [ x ] else [ ];
-  optionals = cond: xs: if cond then xs else [ ];
   first =
     p: xs:
     b.foldl' (
@@ -58,9 +57,15 @@ let
       )
     );
   uniqStrings =
-    xs: if b.length xs < 2 then xs else map (n: n.key) (firstPerKey (map (key: { inherit key; }) xs));
+    xs:
+    if b.length xs < 2 then
+      xs
+    else if b.length xs == 2 then
+      if b.head xs == b.elemAt xs 1 then [ (b.head xs) ] else xs
+    else
+      map (n: n.key) (firstPerKey (map (key: { inherit key; }) xs));
   # The names of several attrsets, each once, in order of first appearance.
-  namesIn = b.foldl' (acc: m: acc ++ b.attrNames (b.removeAttrs m acc)) [ ];
+  namesIn = ms: uniqStrings (b.concatMap b.attrNames ms);
   uniq =
     xs:
     if b.all b.isString xs then
@@ -103,7 +108,7 @@ let
     // b.mapAttrs (k: v: if isPlainAttrs a.${k} && isPlainAttrs v then recursiveMerge a.${k} v else v) (
       b.intersectAttrs a c
     );
-  fix = f: f (fix f);
+  fix = self._core.fix;
 
   # One `{ value; errors; }` result per key, joined into one result.
   joinResults = errors: results: {
@@ -112,7 +117,7 @@ let
   };
 
   # ── canonical ref identity (zero string tags) ──
-  renderKind = path: b.concatStringsSep "." path;
+  renderKind = path: if b.length path == 1 then b.head path else b.concatStringsSep "." path;
 
   refKey =
     x:
@@ -156,16 +161,19 @@ let
   isAssemblyRoleRef = x: x ? __assemblyRole;
   isRef =
     x:
-    x ? __kind
-    || x ? __field
-    || x ? __sink
-    || x ? __inst
-    || x ? __scope
-    || x ? __aspect
-    || x ? __kit
-    || x ? __kitRole
-    || x ? __assembly
-    || x ? __assemblyRole;
+    b.isAttrs x
+    && (
+      x ? __kind
+      || x ? __field
+      || x ? __sink
+      || x ? __inst
+      || x ? __scope
+      || x ? __aspect
+      || x ? __kit
+      || x ? __kitRole
+      || x ? __assembly
+      || x ? __assemblyRole
+    );
 
   isCallable =
     x: b.isFunction x || (x ? __functor && !(x ? __rel) && !(isRef x) && isCallable x.__functor);
@@ -235,27 +243,30 @@ let
     };
 
   chars = s: b.genList (i: b.substring i 1 s) (b.stringLength s);
+  min3 =
+    a: c: d:
+    (m: if d < m then d else m) (if a < c then a else c);
   # One row of the edit distance matrix: each cell is the least of its left, upper, and diagonal way.
   levStep =
-    cs: prev: ch:
+    cs: idxs: prev: ch:
     b.foldl' (
       row: j:
       row
       ++ [
-        (b.head (
-          b.sort b.lessThan [
-            (b.elemAt row j + 1)
-            (b.elemAt prev (j + 1) + 1)
-            (b.elemAt prev j + (if b.elemAt cs j == ch then 0 else 1))
-          ]
+        (min3 (b.elemAt row j + 1) (b.elemAt prev (j + 1) + 1) (
+          b.elemAt prev j + (if b.elemAt cs j == ch then 0 else 1)
         ))
       ]
-    ) [ (b.head prev + 1) ] (b.genList (j: j) (b.length cs));
+    ) [ (b.head prev + 1) ] idxs;
   levenshtein =
     s: t:
-    b.elemAt (b.foldl' (levStep (chars s)) (b.genList (i: i) (b.stringLength s + 1)) (chars t)) (
-      b.stringLength s
-    );
+    (
+      cs:
+      b.elemAt (b.foldl' (levStep cs (b.genList (j: j) (b.length cs))) (b.genList (i: i) (
+        b.length cs + 1
+      )) (chars t)) (b.length cs)
+    )
+      (chars s);
 
   # Candidates as `[ distance word ]`, nearest first, then by name.
   rankNear =
@@ -332,7 +343,6 @@ in
   inherit
     toList
     optional
-    optionals
     first
     reverse
     genAttrs
@@ -373,7 +383,6 @@ in
     isForwardSpec
     same
     sameRefOrScope
-    pointsToVal
     errWith
     err
     near

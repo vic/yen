@@ -64,6 +64,7 @@ in
 {
   inherit fleet;
   pages = fleet.out.pages or { };
+  devTasks = fleet.out.devTasks or [ ];
   repoFiles = fleet.out.repoFiles or { };
   siteFiles = fleet.out.siteFiles or { };
   tests = {

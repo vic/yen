@@ -256,33 +256,49 @@ let
       matNode path (
         b.foldl' (mergeFlex path) (trieOfDef path (b.head defs)) (map (trieOfDef path) (b.tail defs))
       )
-    else
+    else if b.length defs == 2 then
       (
-        merged:
+        a: c:
         (twice: {
-          value = merged.all // b.mapAttrs (_: x: x.value) twice;
+          value = a.value // c.value // b.mapAttrs (_: x: x.value) twice;
           errors = b.concatMap (x: x.errors) (b.attrValues twice);
         })
           (
             b.mapAttrs (
               k: _:
-              mergeDefs (path ++ [ k ]) (
-                map (def: def // { value = def.value.${k}; }) (b.filter (def: def.value ? ${k}) defs)
-              )
-            ) merged.twice
+              mergeDefs (path ++ [ k ]) [
+                (a // { value = a.value.${k}; })
+                (c // { value = c.value.${k}; })
+              ]
+            ) (b.intersectAttrs a.value c.value)
+          )
+      )
+        (b.head defs)
+        (b.elemAt defs 1)
+    else
+      (
+        grouped:
+        (resolved: {
+          value = b.mapAttrs (_: x: x.value) resolved;
+          errors = b.concatMap (x: x.errors) (b.attrValues resolved);
+        })
+          (
+            b.mapAttrs (
+              k: vs:
+              if b.length vs == 1 then
+                {
+                  value = (b.head vs).value;
+                  errors = [ ];
+                }
+              else
+                mergeDefs (path ++ [ k ]) vs
+            ) grouped
           )
       )
         (
-          b.foldl'
-            (acc: def: {
-              all = acc.all // def.value;
-              twice = acc.twice // b.intersectAttrs acc.all def.value;
-            })
-            {
-              all = { };
-              twice = { };
-            }
-            defs
+          b.zipAttrsWith (_: vs: vs) (
+            map (def: b.mapAttrs (_: value: def // { inherit value; }) def.value) defs
+          )
         );
   trieOfDef = path: def: toTrieNode def.origin def.idx path def.value;
 
@@ -354,21 +370,32 @@ let
   # ── Kind flattening and `extends` inheritance ──
   flattenKindsAt =
     prefix: kindMap:
-    b.foldl' (acc: k: acc // flattenKindsAt (prefix ++ [ k ]) kindMap.${k}.kinds) (b.listToAttrs (
-      h.mapAttrsToList (
-        k: decl:
-        (key: {
-          name = key;
-          value = {
-            path = prefix ++ [ k ];
-            inherit key;
-            raw = attrsOr decl;
-            badDecl = !b.isAttrs decl;
-          };
-        })
-          (h.renderKind (prefix ++ [ k ]))
-      ) kindMap
-    )) (b.filter (k: b.isAttrs (kindMap.${k}.kinds or null)) (b.attrNames kindMap));
+    (
+      base: nested:
+      if nested == [ ] then
+        base
+      else
+        b.foldl' (acc: k: acc // flattenKindsAt (prefix ++ [ k ]) kindMap.${k}.kinds) base nested
+    )
+      (b.listToAttrs (
+        h.mapAttrsToList (
+          k: decl:
+          (
+            path:
+            (key: {
+              name = key;
+              value = {
+                inherit path key;
+                raw = attrsOr decl;
+                badDecl = !b.isAttrs decl;
+              };
+            })
+              (if prefix == [ ] then k else h.renderKind path)
+          )
+            (prefix ++ [ k ])
+        ) kindMap
+      ))
+      (b.filter (k: b.isAttrs (kindMap.${k}.kinds or null)) (b.attrNames kindMap));
 
   directSupers =
     raw:
@@ -1079,7 +1106,7 @@ let
         b.genList (i: {
           name = if b.length asp.invariants == 1 then "aspect:${aKey}" else "aspect:${aKey}#${toString i}";
           value = b.elemAt asp.invariants i;
-          inherit (asp) origins;
+          origins = asp.origins;
         }) (b.length asp.invariants)
       ) aspects
     );
@@ -1139,7 +1166,7 @@ let
       // {
         kinds = kRefs;
         inherit (kRefs) root;
-        aspects = aspMod.shallowAspectTreeAt decl.shallowSinks mods [ ];
+        aspects = aspMod.shallowAspectTree decl.shallowSinks mods;
         kits = h.genAttrs (shallowSectionKeys decl.defs "kits") (
           kn: kitsMod.mkKitRef kn (shallowKitRef mods decl.kinds decl.shallowSinks kn)
         );
@@ -1232,26 +1259,27 @@ let
             value = x.origins;
           }) p.ownedInvariants
         );
-      declErrors =
+      declErrors = b.concatLists [
         (if b.any (m: h.isOpaqueLeaf m.yen) mods then p.trie.errors else [ ])
-        ++ p.rawKinds.errors
-        ++ p.inheritance.errors
-        ++ map (k: h.unknown "yen" [ "yen" k ] k (reservedTop ++ p.topKindNames)) (
+        p.rawKinds.errors
+        p.inheritance.errors
+        (map (k: h.unknown "yen" [ "yen" k ] k (reservedTop ++ p.topKindNames)) (
           b.filter (k: p.unknownTop ? ${k}) (
             h.uniqStrings (b.concatMap (m: b.attrNames (attrsOr m.yen)) mods)
           )
-        )
-        ++ b.concatLists (h.mapAttrsToList (k: d: validateKind p.kinds k d.raw) p.flatKinds)
-        ++ collisionErrors p.kinds p.allSinkNames
-        ++ refEnvCollisions p.topKindNames
-        ++ p.aspects.errors
-        ++ p.rawKits.errors
-        ++ p.rawAssemblies.errors
-        ++ p.assemblies.errors
-        ++ p.helpers.errors
-        ++ p.invariants.errors
-        ++ p.labels.errors
-        ++ p.flake.errors;
+        ))
+        (b.concatLists (h.mapAttrsToList (k: d: validateKind p.kinds k d.raw) p.flatKinds))
+        (collisionErrors p.kinds p.allSinkNames)
+        (refEnvCollisions p.topKindNames)
+        p.aspects.errors
+        p.rawKits.errors
+        p.rawAssemblies.errors
+        p.assemblies.errors
+        p.helpers.errors
+        p.invariants.errors
+        p.labels.errors
+        p.flake.errors
+      ];
     })
       (partsOf mods);
 in

@@ -1,2 +1,3 @@
 # repeated_keys: the Yen idiom writes `yen.aspects.<name> = ...` once per aspect in one file; merging them is noise.
-disabled = [ "repeated_keys" ]
+# manual_inherit_from: conflicts with nixperf PERF095 (`y = x.y;` avoids an extra Env frame per loop iteration).
+disabled = [ "repeated_keys", "manual_inherit_from" ]

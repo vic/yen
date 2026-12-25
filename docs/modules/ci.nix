@@ -175,6 +175,21 @@ in
     };
   };
 
+  # Performance lint + PR regression gate against base commit using nixperf.
+  yen.aspects.ci-perf = {
+    at = yen.root;
+    workflow.perf-check = job {
+      timeout = 20;
+      steps = [
+        {
+          name = "performance lint and PR regression gate (nixperf)";
+          env.PERF_BASE_REF = "\${{ github.event.pull_request.base.sha }}";
+          run = "nix develop ./docs -c perf-check";
+        }
+      ];
+    };
+  };
+
   # Every CI job starts in parallel: verify no job declares `needs`.
   yen.aspects.ci-order = {
     at = yen.root;

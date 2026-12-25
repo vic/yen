@@ -31,87 +31,86 @@ let
     ext:
     b.mapAttrs (
       _: rules:
-      (atoms: {
-        inherit atoms;
-        deps = b.listToAttrs atoms;
-        isPlain =
-          b.length atoms == b.length (b.concatMap (r: r.pos ++ r.neg) rules)
-          && b.all (r: r.aggs == [ ]) rules;
-      })
+      (
+        allBody:
         (
-          b.concatMap (
-            a:
-            if ext ? ${b.head a} then
-              [ ]
-            else
-              [
-                {
-                  name = b.head a;
+          atomNames:
+          (deps: {
+            inherit atomNames deps;
+            depNames = b.attrNames deps;
+            isPlain = b.all (r: r.aggs == [ ]) rules && b.length atomNames == b.length allBody;
+          })
+            (
+              b.listToAttrs (
+                map (name: {
+                  inherit name;
                   value = null;
-                }
-              ]
-          ) (b.concatMap bodyOf rules)
+                }) atomNames
+              )
+            )
         )
+          (b.filter (rel: !(ext ? ${rel})) (map b.head allBody))
+      )
+        (b.concatMap bodyOf rules)
     );
 
   # Depth first over the sorted relations. A relation joins the current wave unless it reads a member
   # of it. Meeting a relation that is still `open` is a cycle.
   visit =
-    reads: st: dep:
-    if st.seen ? ${dep.name} then
+    reads: st: name:
+    if st.seen ? ${name} then
       st
-    else if !(reads ? ${dep.name}) then
+    else if !(reads ? ${name}) then
       st
       // {
         seen = st.seen // {
-          ${dep.name} = null;
+          ${name} = null;
         };
-        wave = st.wave ++ [ dep.name ];
+        wave = st.wave ++ [ name ];
         members = st.members // {
-          ${dep.name} = null;
+          ${name} = null;
         };
       }
     else
       (
-        open: deps:
+        read:
         (
-          inner:
-          (joins: {
-            cyclic = inner.cyclic || b.intersectAttrs deps open != { };
-            seen = inner.seen // {
-              ${dep.name} = null;
-            };
-            inherit (st) open;
-            waves = if joins then inner.waves else inner.waves ++ [ { rels = inner.wave; } ];
-            wave = if joins then inner.wave ++ [ dep.name ] else [ dep.name ];
-            members = (if joins then inner.members else { }) // {
-              ${dep.name} = null;
-            };
-          })
-            (b.intersectAttrs deps inner.members == { })
-        )
+          open: deps:
           (
-            if b.removeAttrs deps (b.attrNames st.seen) == { } then
-              st
-            else
-              b.foldl' (visit reads) (
-                st
-                // {
-                  inherit open;
-                  seen = st.seen // {
-                    ${dep.name} = null;
-                  };
-                }
-              ) reads.${dep.name}.atoms
+            inner:
+            (joins: {
+              cyclic = inner.cyclic || b.intersectAttrs deps open != { };
+              seen = inner.seen // {
+                ${name} = null;
+              };
+              inherit (st) open;
+              waves = if joins then inner.waves else inner.waves ++ [ { rels = inner.wave; } ];
+              wave = if joins then inner.wave ++ [ name ] else [ name ];
+              members = (if joins then inner.members else { }) // {
+                ${name} = null;
+              };
+            })
+              (b.intersectAttrs deps inner.members == { })
           )
-      )
-        (
-          st.open
-          // {
-            ${dep.name} = null;
-          }
+            (
+              if b.all (d: st.seen ? ${d}) read.depNames then
+                st
+              else
+                b.foldl' (visit reads) (
+                  st
+                  // {
+                    inherit open;
+                    seen = st.seen // {
+                      ${name} = null;
+                    };
+                  }
+                ) read.depNames
+            )
         )
-        reads.${dep.name}.deps;
+          (st.open // { ${name} = null; })
+          read.deps
+      )
+        reads.${name};
 
   # With recursion the components come from Kosaraju; a recursive one is a stratum of its own.
   componentStep =
@@ -155,26 +154,20 @@ let
         acc:
         if acc.cyclic then
           (names: b.foldl' (componentStep names) noWaves (g.sccs names)) (
-            b.mapAttrs (_: read: map (dep: dep.name) read.atoms) reads
+            b.mapAttrs (_: read: read.depNames) reads
           )
         else
           acc
       )
         (
-          b.foldl' (visit reads)
-            (
-              noWaves
-              // {
-                seen = { };
-                open = { };
-                cyclic = false;
-              }
-            )
-            (
-              map (name: { inherit name; }) (
-                b.attrNames (b.foldl' (acc: read: acc // read.deps) reads (b.attrValues reads))
-              )
-            )
+          b.foldl' (visit reads) (
+            noWaves
+            // {
+              seen = { };
+              open = { };
+              cyclic = false;
+            }
+          ) (b.attrNames (b.zipAttrsWith (_: _: null) ([ reads ] ++ map (r: r.deps) (b.attrValues reads))))
         )
     );
 
@@ -506,7 +499,7 @@ let
       x:
       h.errWith "datalog" "unsafe literal `${b.head x.atom}` uses unbound variable(s)" {
         code = "unsafe-rule";
-        inherit (x) atom;
+        atom = x.atom;
         fix = "bind every variable in a positive atom before negating or comparing it";
       }
     ) (st.negs ++ st.tests ++ st.bans);
@@ -539,7 +532,7 @@ let
         "head variable `${v}` in `${b.head rule.head}` is not bound by any positive atom"
         {
           code = "unsafe-rule";
-          inherit (rule) head;
+          head = rule.head;
           var = v;
           fix = "bind `${v}` in `pos` or an aggregate before using it in the rule head";
         }
@@ -589,7 +582,7 @@ let
             single = if v.single == null then null else v.single // { delta = i; };
             body = planBody cx {
               inherit (v.parts) pos neg;
-              inherit (v.rule) aggs;
+              aggs = v.rule.aggs;
               delta = i;
               bound = { };
             };
@@ -634,9 +627,9 @@ let
       k [
         (
           if b.intersectAttrs read.deps leaderOf == { } then
-            read.atoms
+            read.atomNames
           else
-            map (dep: dep // { name = leaderOf.${dep.name} or dep.name; }) read.atoms
+            map (n: leaderOf.${n} or n) read.atomNames
         )
         (map (r: [
           (b.tail r.head)
@@ -654,39 +647,92 @@ let
     })
       (map (planVariant cx null) rules);
 
-  # `acc`: { groups; leaders; leaderOf; }, the leader group per signature and the leader per relation.
-  shareStep =
-    cx: reads: rulesOf: acc: rel:
-    if !(rulesOf ? ${rel}) then
-      acc
-    else
+  # Share equal-signature relations across an entire wave at once via `groupBy` (zero quadratic fold).
+  shareWave =
+    cx: reads: rulesOf: acc: rels:
+    (
+      part:
       (
-        sig:
-        if sig != null && acc.leaders ? ${sig} && acc.leaders.${sig}.errors == [ ] then
-          {
-            inherit (acc) leaders;
-            leaderOf = acc.leaderOf // {
-              ${rel} = acc.leaders.${sig}.rel;
-            };
-            groups = acc.groups ++ [
-              {
-                inherit rel;
-                leader = acc.leaders.${sig}.rel;
-                rules = rulesOf.${rel};
-                variants = [ ];
-                errors = [ ];
-              }
-            ];
-          }
-        else
-          (group: {
-            inherit (acc) leaderOf;
-            leaders = if sig == null then acc.leaders else acc.leaders // { ${sig} = group; };
-            groups = acc.groups ++ [ group ];
-          })
-            (planGroup cx rel rulesOf.${rel})
+        bySig:
+        (sigResults: {
+          leaders = acc.leaders // b.listToAttrs (b.concatMap (r: r.leaders) sigResults);
+          leaderOf = acc.leaderOf // b.listToAttrs (b.concatMap (r: r.leaderOf) sigResults);
+          groups =
+            map (e: planGroup cx e.rel rulesOf.${e.rel}) part.wrong ++ b.concatMap (r: r.groups) sigResults;
+        })
+          (
+            b.attrValues (
+              b.mapAttrs (
+                sig: es:
+                if acc.leaders ? ${sig} && acc.leaders.${sig}.errors == [ ] then
+                  (leader: {
+                    leaders = [ ];
+                    leaderOf = map (e: {
+                      name = e.rel;
+                      value = leader;
+                    }) es;
+                    groups = map (e: {
+                      rel = e.rel;
+                      inherit leader;
+                      rules = rulesOf.${e.rel};
+                      variants = [ ];
+                      errors = [ ];
+                    }) es;
+                  })
+                    acc.leaders.${sig}.rel
+                else
+                  (
+                    first:
+                    if first.errors == [ ] then
+                      {
+                        leaders = [
+                          {
+                            name = sig;
+                            value = first;
+                          }
+                        ];
+                        leaderOf = map (e: {
+                          name = e.rel;
+                          value = first.rel;
+                        }) (b.tail es);
+                        groups = [
+                          first
+                        ]
+                        ++ map (e: {
+                          rel = e.rel;
+                          leader = first.rel;
+                          rules = rulesOf.${e.rel};
+                          variants = [ ];
+                          errors = [ ];
+                        }) (b.tail es);
+                      }
+                    else
+                      {
+                        leaders = [
+                          {
+                            name = sig;
+                            value = first;
+                          }
+                        ];
+                        leaderOf = [ ];
+                        groups = [ first ] ++ map (e: planGroup cx e.rel rulesOf.${e.rel}) (b.tail es);
+                      }
+                  )
+                    (planGroup cx (b.head es).rel rulesOf.${(b.head es).rel})
+              ) bySig
+            )
+          )
       )
-        (signatureOf cx acc.leaderOf rel reads.${rel} rulesOf.${rel});
+        (b.groupBy (e: e.sig) part.right)
+    )
+      (
+        b.partition (e: e.sig != null) (
+          map (rel: {
+            inherit rel;
+            sig = signatureOf cx acc.leaderOf rel reads.${rel} rulesOf.${rel};
+          }) (b.filter (rel: rulesOf ? ${rel}) rels)
+        )
+      );
 
   readsRec = cx: b.any (a: cx.scc ? ${b.head a});
 
@@ -739,12 +785,7 @@ let
             errors = b.concatMap (x: x.errors) wave.groups;
           };
       })
-        (
-          b.foldl' (shareStep cx reads rulesOf) {
-            inherit (acc) leaders leaderOf;
-            groups = [ ];
-          } s.rels
-        );
+        (shareWave cx reads rulesOf acc s.rels);
 
   specsOf =
     variants:
@@ -783,22 +824,25 @@ let
   planProgram =
     ext: counts: rules:
     (
-      rulesOf: reads:
-      (planned: {
-        inherit (planned) strata;
-        specs = specsOf (b.concatMap (s: s.variants) planned.strata);
-        errors = b.concatMap (s: s.errors) planned.strata;
-      })
-        (
-          b.foldl' (planStep (context ext counts counts) reads rulesOf rules) {
-            strata = [ ];
-            leaders = { };
-            leaderOf = { };
-          } (wavesOf reads)
-        )
+      rulesOf:
+      (
+        reads:
+        (planned: {
+          inherit (planned) strata;
+          specs = specsOf (b.concatMap (s: s.variants) planned.strata);
+          errors = b.concatMap (s: s.errors) planned.strata;
+        })
+          (
+            b.foldl' (planStep (context ext counts counts) reads rulesOf rules) {
+              strata = [ ];
+              leaders = { };
+              leaderOf = { };
+            } (wavesOf reads)
+          )
+      )
+        (readsOf ext rulesOf)
     )
-      (b.groupBy (r: b.head r.head) rules)
-      (readsOf ext (b.groupBy (r: b.head r.head) rules));
+      (b.groupBy (r: b.head r.head) rules);
 
   # Rules without their negated relations, as join steps for a closure over `known`.
   # A negated external predicate stays: it decides on bound values, so it never depends on the model.

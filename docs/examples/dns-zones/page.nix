@@ -32,7 +32,7 @@ let
   errorRows =
     r:
     map (
-      e: { inherit (e) from code error; } // (if e ? near then { inherit (e) near; } else { })
+      e: { inherit (e) from code error; } // (if e ? near then { near = e.near; } else { })
     ) r.errors;
 in
 {

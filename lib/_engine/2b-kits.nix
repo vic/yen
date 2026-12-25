@@ -235,7 +235,7 @@ let
                         value = acc.value // {
                           ${k} = t.applyDefaults ty ty.default;
                         };
-                        inherit (acc) errors;
+                        errors = acc.errors;
                       }
                     else
                       {
@@ -327,7 +327,7 @@ let
                         value = acc.value // {
                           ${k} = t.applyDefaults ty ty.default;
                         };
-                        inherit (acc) errors;
+                        errors = acc.errors;
                       }
                     else
                       {

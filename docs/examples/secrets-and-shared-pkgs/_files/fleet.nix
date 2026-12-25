@@ -41,7 +41,7 @@ in
       {
         sops.secrets = b.listToAttrs (
           map (s: {
-            inherit (s) name;
+            name = s.name;
             value.sopsFile = s.sopsFile;
           }) host.needSecrets
         );

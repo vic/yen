@@ -380,7 +380,7 @@ let
                                 raw = acc.raw // {
                                   ${fName} = callProvider arg w.fn;
                                 };
-                                inherit (acc) errors;
+                                errors = acc.errors;
                               })
                                 (
                                   acc.raw
@@ -410,7 +410,7 @@ let
                                   ++ map (w: {
                                     from = w.origin;
                                     aspect = w.origin;
-                                    inherit (w) origin;
+                                    origin = w.origin;
                                     value = callProvider (
                                       acc.raw
                                       // {
@@ -424,7 +424,7 @@ let
                               )
                           else
                             {
-                              inherit (acc) raw;
+                              raw = acc.raw;
                               errors = acc.errors ++ [
                                 (h.errWith "${tk}:${instName}" "conflicting writes to field `${fName}` on `${tk}:${instName}`" {
                                   code = "two-answers";
@@ -481,7 +481,7 @@ let
                   origin = "assembly:${pr.asm.name}.${pr.roleObj.name}";
                   settings = pr.roleObj.settings;
                   slots = pr.asm.slots or { };
-                  inherit (np) fn;
+                  fn = np.fn;
                   deps = h.uniq (fnArgNames ++ np.reads);
                 })
                   (if h.isCallable np.fn then b.attrNames (h.fnArgs np.fn) else [ ])
@@ -870,7 +870,7 @@ let
       (map (
         spawner:
         (found: {
-          inherit (found) errors;
+          errors = found.errors;
           kids = h.mapAttrsToList (
             name: entry:
             buildScope cx scope view spawner.kindKey name (resolveSpawned cx spawner.kindKey name entry)
@@ -1163,13 +1163,15 @@ let
         b.concatLists (
           h.zipWith (
             sc: n:
-            scopeRels.scope sc
-            ++ scopeRels.instance sc
-            ++ scopeRels.parent sc
-            ++ scopeRels.ancestor sc
-            ++ scopeRels.hasChild sc
-            ++ scopeRels.nearest sc
-            ++ nodeFacts n
+            b.concatLists [
+              (scopeRels.scope sc)
+              (scopeRels.instance sc)
+              (scopeRels.parent sc)
+              (scopeRels.ancestor sc)
+              (scopeRels.hasChild sc)
+              (scopeRels.nearest sc)
+              (nodeFacts n)
+            ]
           ) scopes scopeNodes
         )
         ++ b.concatMap nodeFacts dataNodes;
@@ -1187,11 +1189,13 @@ let
       (scopeNodes ++ dataNodes)
       (
         n:
-        nodeRelations.node n
-        ++ nodeRelations.nodeOf n
-        ++ nameAtoms n
-        ++ nodeRelations.kind n
-        ++ perField fieldAtoms n
+        b.concatLists [
+          (nodeRelations.node n)
+          (nodeRelations.nodeOf n)
+          (nameAtoms n)
+          (nodeRelations.kind n)
+          (perField fieldAtoms n)
+        ]
       )
       (b.groupBy b.head (b.concatMap valueAtoms (scopeNodes ++ dataNodes)));
 
