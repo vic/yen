@@ -178,23 +178,34 @@ let
   # grouped by these columns. A row of another size, or one whose `same` columns differ, is left out.
   indexBy =
     rows: spec:
-    b.mapAttrs (
-      _: rs:
-      if spec ? by then
-        (fit: if spec.by == [ ] then fit else b.groupBy (keyAt spec.by) fit) (
-          if spec.same == [ ] then
-            rs
-          else
-            b.filter (row: b.all (cs: b.elemAt row (b.head cs) == b.elemAt row (b.elemAt cs 1)) spec.same) rs
-        )
-      else
-        valuesAt (b.head spec.of) (
-          if b.length spec.of == 1 then
-            rs
-          else
-            b.filter (row: b.all (c: b.elemAt row c == b.elemAt row (b.head spec.of)) spec.of) rs
-        )
-    ) (b.groupBy (row: if b.length row == spec.size then k (map (b.elemAt row) spec.key) else "") rows);
+    (
+      rowKey:
+      b.mapAttrs (
+        _: rs:
+        if spec ? by then
+          (fit: if spec.by == [ ] then fit else b.groupBy (keyAt spec.by) fit) (
+            if spec.same == [ ] then
+              rs
+            else
+              b.filter (row: b.all (cs: b.elemAt row (b.head cs) == b.elemAt row (b.elemAt cs 1)) spec.same) rs
+          )
+        else
+          valuesAt (b.head spec.of) (
+            if b.length spec.of == 1 then
+              rs
+            else
+              b.filter (row: b.all (c: b.elemAt row c == b.elemAt row (b.head spec.of)) spec.of) rs
+          )
+      ) (b.groupBy (row: if b.length row == spec.size then rowKey row else "") rows)
+    )
+      (
+        if spec.key == [ ] then
+          _: "[]"
+        else if b.length spec.key == 1 then
+          (c: row: k [ (b.elemAt row c) ]) (b.head spec.key)
+        else
+          row: k (map (b.elemAt row) spec.key)
+      );
 
   unaryOf =
     rows:
@@ -225,13 +236,16 @@ let
   # Facts in any order, maybe twice. A set view reads them as they come; a join needs sorted rows.
   factTable =
     specs: facts:
-    (set: rows: {
-      inherit rows set;
-      unary = unaryOf facts;
-      idx = b.mapAttrs (_: spec: indexBy (if spec ? of then facts else rows) spec) specs;
-    })
-      (index facts)
-      (b.attrValues (index facts));
+    (
+      set:
+      (rows: {
+        inherit rows set;
+        unary = unaryOf facts;
+        idx = b.mapAttrs (_: spec: indexBy (if spec ? of then facts else rows) spec) specs;
+      })
+        (b.attrValues set)
+    )
+      (index facts);
 
   # A table whose rows are all `rel v … v`: `dom` holds the values by key.
   domTable =
@@ -288,7 +302,7 @@ let
     )
       (
         (doms: b.removeAttrs (b.foldl' b.intersectAttrs (b.head doms) (b.tail doms))) (
-          h.optionals (s.delta != null) [ (domainIn cx.delta (b.elemAt s.reads s.delta)) ]
+          h.optional (s.delta != null) (domainIn cx.delta (b.elemAt s.reads s.delta))
           ++ map (domainIn cx.full) s.reads
         ) (b.concatMap (p: b.attrNames (domainIn cx.full p)) s.bans)
       );
@@ -442,10 +456,15 @@ let
   # What the runs of one relation derive, by key.
   derivedOf =
     width: runs:
-    if b.length runs == 1 then
+    if runs == [ ] then
+      { }
+    else if b.length runs == 1 then
       derivedBy width (b.head runs).v (b.head runs).m
+    else if b.length runs == 2 then
+      derivedBy width (b.head runs).v (b.head runs).m
+      // derivedBy width (b.elemAt runs 1).v (b.elemAt runs 1).m
     else
-      b.foldl' (acc: run: acc // derivedBy width run.v run.m) { } runs;
+      b.zipAttrsWith (_: vs: b.elemAt vs (b.length vs - 1)) (map (run: derivedBy width run.v run.m) runs);
 
   # The view of a table whose keys match the keys of a group with this width.
   keysOf =
@@ -522,7 +541,7 @@ let
       }) groups
     );
 
-  countFresh = tables: b.length (b.concatMap (tab: b.attrNames tab.fresh) tables);
+  countFresh = tables: b.foldl' (acc: tab: acc + b.length (b.attrNames tab.fresh)) 0 tables;
 
   # Proofs of one round in key order: relations sort like the keys of their atoms.
   stagedProofs =
@@ -890,7 +909,7 @@ let
               (execAllStrata {
                 ext = allExt;
                 inherit budget;
-                inherit (planned) specs;
+                specs = planned.specs;
               })
               {
                 db = tablesOf planned.specs edb;
@@ -1116,12 +1135,12 @@ let
           (solved: {
             proved = map (e: {
               atom = map k e.atom;
-              inherit (e) stage;
+              stage = e.stage;
               rule = keyRule e.rule;
             }) solved.certificate.true;
             refuted = map (e: {
               atom = map k e.atom;
-              inherit (e) stage;
+              stage = e.stage;
             }) solved.certificate.false;
           })
             (

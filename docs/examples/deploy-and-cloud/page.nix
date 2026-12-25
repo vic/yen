@@ -36,7 +36,7 @@ let
       b.attrNames v
     else
       {
-        inherit (v) deployment;
+        deployment = v.deployment;
         modules = map unwrap v.imports;
       }
   ) res.out.colmena;

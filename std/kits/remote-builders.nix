@@ -83,12 +83,12 @@
               }
               // (
                 if bItem.exports.supportedFeatures != [ ] then
-                  { inherit (bItem.exports) supportedFeatures; }
+                  { supportedFeatures = bItem.exports.supportedFeatures; }
                 else
                   { }
               )
-              // (if settings.protocol != null then { inherit (settings) protocol; } else { })
-              // (if settings.sshKey != null then { inherit (settings) sshKey; } else { })
+              // (if settings.protocol != null then { protocol = settings.protocol; } else { })
+              // (if settings.sshKey != null then { sshKey = settings.sshKey; } else { })
             ) peers.builder.all;
           };
         };

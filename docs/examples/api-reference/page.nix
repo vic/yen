@@ -97,48 +97,99 @@ let
       ) fileLines
     );
   relPath = file: b.substring (b.stringLength (toString rootDir) + 1) (-1) file;
-  # the `inherit` that owns line `line`: the nearest line at or above it that starts one
-  ownerOf =
-    fileLines: line:
-    b.head (
-      b.filter (m: m != null) (
-        map (n: b.match "[[:space:]]*inherit( \\(([A-Za-z]+)\\))?.*" (b.elemAt fileLines (n - 1))) (
-          b.genList (k: line - k) line
+  # Precompute `inherit` anchors once per file instead of scanning backwards per symbol.
+  inheritEntries =
+    fileLines:
+    b.concatLists (
+      b.genList (
+        i:
+        (
+          m:
+          if m == null then
+            [ ]
+          else
+            [
+              {
+                line = i + 1;
+                inherit m;
+              }
+            ]
         )
-      )
-      ++ [ null ]
+          (b.match "[[:space:]]*inherit( \\(([A-Za-z]+)\\))?.*" (b.elemAt fileLines i))
+      ) (b.length fileLines)
     );
+  ownerOf = entries: line: b.foldl' (acc: e: if e.line <= line then e.m else acc) null entries;
+  # Precompute top-level two-space bindings (`  name = ...`) once per file for O(1) lookup.
+  bindingsIn =
+    fileLines:
+    b.listToAttrs (
+      b.concatLists (
+        b.genList (
+          i:
+          (
+            m:
+            if m == null then
+              [ ]
+            else
+              [
+                {
+                  name = b.head m;
+                  value = i + 1;
+                }
+              ]
+          )
+            (b.match "  ([A-Za-z0-9_-]+) =.*" (b.elemAt fileLines i))
+        ) (b.length fileLines)
+      )
+    );
+  mkFileInfo = fileLines: {
+    lines = fileLines;
+    aliases = aliasesIn fileLines;
+    owners = inheritEntries fileLines;
+    bindings = bindingsIn fileLines;
+  };
+  apiFile = toString (rootDir + "/lib/api.nix");
+  # Lazy per-file cache so lines, aliases, inherit anchors, and bindings are computed at most once.
+  libFileInfo = b.listToAttrs (
+    map (p: {
+      name = toString p;
+      value = mkFileInfo (if toString p == apiFile then lines else splitLines (b.readFile p));
+    }) (nixFiles (rootDir + "/lib"))
+  );
   resolve =
     name: file: line:
     (
-      fileLines:
-      (
-        owner:
-        if isBinding name (b.elemAt fileLines (line - 1)) || owner == null then
-          {
-            file = relPath file;
-            inherit line;
-          }
-        else if b.elemAt owner 1 != null && aliasesIn fileLines ? ${b.elemAt owner 1} then
-          (pos: resolve name pos.file pos.line) (
-            b.unsafeGetAttrPos name (
-              b.foldl' (acc: k: acc.${k}) yenPkg.loader.self (aliasesIn fileLines).${b.elemAt owner 1}
+      info:
+      if isBinding name (b.elemAt info.lines (line - 1)) then
+        {
+          file = relPath file;
+          inherit line;
+        }
+      else
+        (
+          owner:
+          if owner == null then
+            {
+              file = relPath file;
+              inherit line;
+            }
+          else if b.elemAt owner 1 != null && info.aliases ? ${b.elemAt owner 1} then
+            (pos: resolve name pos.file pos.line) (
+              b.unsafeGetAttrPos name (
+                b.foldl' (acc: k: acc.${k}) yenPkg.loader.self info.aliases.${b.elemAt owner 1}
+              )
             )
-          )
-        else
-          {
-            file = relPath file;
-            line = b.head (
-              b.filter (n: b.match "  ${name} =.*" (b.elemAt fileLines (n - 1)) != null) (numbered fileLines)
-              ++ [ line ]
-            );
-          }
-      )
-        (ownerOf fileLines line)
+          else
+            {
+              file = relPath file;
+              line = info.bindings.${name} or line;
+            }
+        )
+          (ownerOf info.owners line)
     )
-      (splitLines (b.readFile file));
+      (libFileInfo.${file} or (mkFileInfo (splitLines (b.readFile file))));
   # the symbol documented at api.nix line index i starts at the code line below it
-  defAt = i: name: resolve name (toString (rootDir + "/lib/api.nix")) (i + 2);
+  defAt = i: name: resolve name apiFile (i + 2);
   # doc line -> definition site, for the table links
   defs = b.listToAttrs (
     b.concatMap (
@@ -161,7 +212,7 @@ let
   defLinesOk = b.all (
     d:
     isBinding (lastSeg (b.head (b.match "yen\\.([A-Za-z0-9_.]+) .*" d))) (
-      b.elemAt (splitLines (b.readFile (rootDir + "/${defs.${d}.file}"))) (defs.${d}.line - 1)
+      b.elemAt libFileInfo.${toString (rootDir + "/${defs.${d}.file}")}.lines (defs.${d}.line - 1)
     )
   ) docLines;
 

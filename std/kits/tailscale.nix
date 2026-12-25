@@ -1,11 +1,10 @@
 # Kit `tailscale`: generic Tailscale and Headscale mesh wiring with opt-in firewall, trusted interface, and MagicDNS hostname exports.
 { yen, ... }:
 let
-  machineSinks = (yen.kinds.machine or { }).sinks or { };
   sinkSlot =
-    name:
-    if machineSinks ? ${name} then
-      yen.types.opt yen.types.sink machineSinks.${name}
+    s:
+    if ((yen.kinds.machine or { }).sinks or { }) ? ${s} then
+      yen.types.opt yen.types.sink yen.kinds.machine.sinks.${s}
     else
       yen.types.sink;
   resolvedHost =

@@ -21,7 +21,7 @@ let
       e:
       h.errWith e.origin "reduce.flat expects a list element" {
         code = "reduce-type";
-        inherit (e) from;
+        from = e.from;
         got = b.typeOf e.value;
         fix = "return a list `[ ... ]` or use `yen.many`";
       }

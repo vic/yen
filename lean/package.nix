@@ -3,13 +3,14 @@
 # and checkPhase runs Examples.lean (accepted and mutant certificates) and fails when
 # any theorem depends on `sorryAx`.
 {
+  lib,
   stdenv,
   lean4,
 }:
 stdenv.mkDerivation {
   pname = "yen-cert-check";
   version = "1.0.0";
-  src = ./.;
+  src = lib.cleanSource ./.;
   nativeBuildInputs = [ lean4 ];
   buildPhase = "HOME=$TMPDIR lake build yen-cert-check";
   doCheck = true;

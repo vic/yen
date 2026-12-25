@@ -236,7 +236,7 @@ let
               {
                 kind = at.receivers.${sn}.kindKey;
                 declaredOn = cx.decl.sinkDeclared.${at.receivers.${sn}.kindKey}.${sn} or at.receivers.${sn}.kindKey;
-                inherit (at.receivers.${sn}) depth;
+                depth = at.receivers.${sn}.depth;
               }
             else
               null
@@ -311,7 +311,7 @@ let
                   {
                     __yenEmit = {
                       sink = r.sinkRef;
-                      inherit (r) value;
+                      value = r.value;
                     };
                   }
                 else
@@ -836,7 +836,7 @@ let
     b.genericClosure {
       startSet = map (x: {
         key = "${x.elem.sink}@${x.receiver.id}";
-        inherit (x.elem) sink;
+        sink = x.elem.sink;
         scope = x.receiver;
       }) (b.filter (x: x.receiver != null) routed);
       operator = forwardTargets cx;

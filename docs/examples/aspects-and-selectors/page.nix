@@ -6,6 +6,7 @@
   ...
 }:
 let
+  b = builtins;
   d = yen.helpers.docs;
   res = yenPkg.eval {
     args = {
@@ -55,7 +56,9 @@ in
         && res.targets.host.db1.sinks.firewall == [ { tcp = [ 5432 ]; } ];
       aspect-typo-failed-closed =
         !typo.ok
-        && builtins.any (e: e.code == "unknown-sink" && builtins.elem "nixos" (e.near or [ ])) typo.errors;
+        && b.elem "nixos" (
+          b.concatMap (e: if e.code == "unknown-sink" then e.near or [ ] else [ ]) typo.errors
+        );
     };
     body = ''
       In Yen, each feature is an **aspect** that declares *where* it applies using `at`.

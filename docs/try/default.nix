@@ -142,90 +142,92 @@ let
       (
         onPair: offPair: queries: kinds:
         lines (
-          [
-            "# Yen REPL Tour"
-            ""
-            "`yen` holds the evaluation of the files in `editor`. Type any command below in `repl`."
-            "Type `yen.` + `Tab` to list fields; `:p <value>` prints recursively."
-            ""
-            "## Edit and reload"
-            ""
-            "1. Edit a file in `editor` and save with `:w`."
-            "2. Click `repl` and run `:r` to re-evaluate."
-            "3. Press `q` here to close this pane."
-            ""
-            "## Inspect this fleet"
-            ""
-            "1. Type checks, sink merges, and invariants:"
-            "   - `yen.ok`"
-            "   - `:p yen.errors`"
-            "2. Fleet inventory (`yen.types.secret` fields are redacted):"
-            "   - `yen.inventory`"
-          ]
-          ++ map (k: "   - `yen.inventory.${k}`") kinds
-          ++ [
-            "3. Schema (kinds, fields, sinks, kits, roles):"
-            "   - `:p yen.schema.kinds`"
-            "4. Aspect activation per scope:"
-            "   - `builtins.attrNames yen.active`"
-            "   - `activeOn ${str onPair.scope}`"
-            "5. Activation proofs (`explain` and `whyNot`):"
-            "   - `:p yen.explain ${str onPair.aspect} ${str onPair.scope}`"
-            "   - `:p (yen.explain ${str offPair.aspect} ${str offPair.scope}).whyNot`"
-            "6. Blast radius (scopes reading from this one):"
-            "   - `:p yen.impact ${str onPair.scope}`"
-            "7. Invariants and derivation certificate:"
-            "   - `:p yen.check.violations`"
-            "   - `yen.check.certified`"
-            "   - `:p yen.check.seal`"
-            "   - `yen.check.certificate == null`"
-            "8. Stored queries (`yen.queries`):"
-            "   - `builtins.attrNames yen.ask`"
-          ]
-          ++ (if queries == [ ] then [ ] else [ "   - `:p yen.ask.${b.head queries} { }`" ])
-          ++ [
-            "9. Dependency graph and Datalog facts:"
-            "   - `builtins.length yen.graph.edges`"
-          ]
-          ++ (if yen.graph.edges == [ ] then [ ] else [ "   - `:p builtins.head yen.graph.edges`" ])
-          ++ [
-            "   - `builtins.length yen.facts`"
-            "   - `:p yen.settings`"
-            "   - `scopes`"
-          ]
-          ++ (
-            if nixpkgs then
-              [
-                "10. NixOS outputs:"
-                "   - This fleet needs flake inputs (`nixpkgs`, `home-manager`) not present in the browser."
-                "   - On your machine, run `nix repl` in a Yen flake and type `:lf .`."
-              ]
-            else
-              [
-                "10. Fleet outputs, targets, warnings, and origins:"
-                "   - `:p yen.out`"
-                "   - `builtins.attrNames yen.targets`"
-                "   - `:p yen.warnings`"
-                "   - `:p yen.declaredIn`"
-              ]
-          )
-          ++ (
-            if checks then
-              [
-                "11. Documentation page checks:"
-                "   - `:p checks`"
-              ]
-            else
-              [ ]
-          )
-          ++ [
-            ""
-            "## Yen 2.0 highlights"
-            ""
-            "- `std.modules.nixos`: zero-boilerplate NixOS, embedded/standalone HM, and Darwin outputs."
-            "- `yen.cycle.block`: boundary middleware blocking listed sinks (used by `home.intercept`)."
-            "- Reactive `cycle = { tree, ... }:`: query `tree.instances yen.kinds.host` directly."
-            "- Inline `invariant` on aspects/roles and direct `yen.facts.has kit.roles.r H`."
+          b.concatLists [
+            [
+              "# Yen REPL Tour"
+              ""
+              "`yen` holds the evaluation of the files in `editor`. Type any command below in `repl`."
+              "Type `yen.` + `Tab` to list fields; `:p <value>` prints recursively."
+              ""
+              "## Edit and reload"
+              ""
+              "1. Edit a file in `editor` and save with `:w`."
+              "2. Click `repl` and run `:r` to re-evaluate."
+              "3. Press `q` here to close this pane."
+              ""
+              "## Inspect this fleet"
+              ""
+              "1. Type checks, sink merges, and invariants:"
+              "   - `yen.ok`"
+              "   - `:p yen.errors`"
+              "2. Fleet inventory (`yen.types.secret` fields are redacted):"
+              "   - `yen.inventory`"
+            ]
+            (map (k: "   - `yen.inventory.${k}`") kinds)
+            [
+              "3. Schema (kinds, fields, sinks, kits, roles):"
+              "   - `:p yen.schema.kinds`"
+              "4. Aspect activation per scope:"
+              "   - `builtins.attrNames yen.active`"
+              "   - `activeOn ${str onPair.scope}`"
+              "5. Activation proofs (`explain` and `whyNot`):"
+              "   - `:p yen.explain ${str onPair.aspect} ${str onPair.scope}`"
+              "   - `:p (yen.explain ${str offPair.aspect} ${str offPair.scope}).whyNot`"
+              "6. Blast radius (scopes reading from this one):"
+              "   - `:p yen.impact ${str onPair.scope}`"
+              "7. Invariants and derivation certificate:"
+              "   - `:p yen.check.violations`"
+              "   - `yen.check.certified`"
+              "   - `:p yen.check.seal`"
+              "   - `yen.check.certificate == null`"
+              "8. Stored queries (`yen.queries`):"
+              "   - `builtins.attrNames yen.ask`"
+            ]
+            (if queries == [ ] then [ ] else [ "   - `:p yen.ask.${b.head queries} { }`" ])
+            [
+              "9. Dependency graph and Datalog facts:"
+              "   - `builtins.length yen.graph.edges`"
+            ]
+            (if yen.graph.edges == [ ] then [ ] else [ "   - `:p builtins.head yen.graph.edges`" ])
+            [
+              "   - `builtins.length yen.facts`"
+              "   - `:p yen.settings`"
+              "   - `scopes`"
+            ]
+            (
+              if nixpkgs then
+                [
+                  "10. NixOS outputs:"
+                  "   - This fleet needs flake inputs (`nixpkgs`, `home-manager`) not present in the browser."
+                  "   - On your machine, run `nix repl` in a Yen flake and type `:lf .`."
+                ]
+              else
+                [
+                  "10. Fleet outputs, targets, warnings, and origins:"
+                  "   - `:p yen.out`"
+                  "   - `builtins.attrNames yen.targets`"
+                  "   - `:p yen.warnings`"
+                  "   - `:p yen.declaredIn`"
+                ]
+            )
+            (
+              if checks then
+                [
+                  "11. Documentation page checks:"
+                  "   - `:p checks`"
+                ]
+              else
+                [ ]
+            )
+            [
+              ""
+              "## Yen 2.0 highlights"
+              ""
+              "- `std.modules.nixos`: zero-boilerplate NixOS, embedded/standalone HM, and Darwin outputs."
+              "- `yen.cycle.block`: boundary middleware blocking listed sinks (used by `home.intercept`)."
+              "- Reactive `cycle = { tree, ... }:`: query `tree.instances yen.kinds.host` directly."
+              "- Inline `invariant` on aspects/roles and direct `yen.facts.has kit.roles.r H`."
+            ]
           ]
         )
       )
@@ -331,7 +333,7 @@ in
             p:
             if p ? yen then
               tour {
-                inherit (p) yen;
+                yen = p.yen;
                 nixpkgs = false;
                 checks = true;
               }
@@ -347,7 +349,7 @@ in
         yen = templateEval {
           inherit name;
         };
-        inherit (t) nixpkgs;
+        nixpkgs = t.nixpkgs;
         checks = false;
       }
     ) templates;

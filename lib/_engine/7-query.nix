@@ -65,7 +65,7 @@ let
           (
             kd:
             (sinkVals: {
-              inherit (scObj) id;
+              id = scObj.id;
               scopes = map (s: s.id) scList;
               sinks = sinkVals;
               module = {
@@ -405,7 +405,7 @@ let
             if decoded.errors != [ ] then
               {
                 ok = false;
-                inherit (decoded) errors;
+                errors = decoded.errors;
               }
             else
               qDecl.answer (decoded.value // { inherit result; })
@@ -434,7 +434,7 @@ let
     aspects = h.names decl.aspects;
     kits = b.mapAttrs (_: kd: h.names (kd.roles or { })) decl.kits;
     assemblies = b.mapAttrs (_: a: {
-      inherit (a) kit;
+      kit = a.kit;
       roles = h.names a.roles;
     }) decl.assemblies;
   };

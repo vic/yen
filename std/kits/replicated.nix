@@ -100,7 +100,7 @@ in
           b.genList (i: {
             port = settings.basePort + i;
             proto = settings.protocol;
-            inherit (settings) bind;
+            bind = settings.bind;
             owner = svcName;
           }) (if settings.replicas > 0 then settings.replicas else 0)
         )

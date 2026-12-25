@@ -30,7 +30,7 @@
       host:
       builtins.listToAttrs (
         map (p: {
-          inherit (p) name;
+          name = p.name;
           value = p;
         }) host.people
       );

@@ -103,7 +103,7 @@ let
           aggs = acc.aggs ++ out.aggs;
           rules = acc.rules ++ out.rules;
           exts = acc.exts // out.exts;
-          inherit (out) nextId;
+          nextId = out.nextId;
           unsat = acc.unsat || out.unsat;
           readsRoot = acc.readsRoot || out.readsRoot;
         })
