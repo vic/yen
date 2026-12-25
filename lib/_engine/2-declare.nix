@@ -257,49 +257,50 @@ let
         b.foldl' (mergeFlex path) (trieOfDef path (b.head defs)) (map (trieOfDef path) (b.tail defs))
       )
     else if b.length defs == 2 then
-      (
-        a: c:
-        (twice: {
-          value = a.value // c.value // b.mapAttrs (_: x: x.value) twice;
-          errors = b.concatMap (x: x.errors) (b.attrValues twice);
-        })
-          (
-            b.mapAttrs (
-              k: _:
-              mergeDefs (path ++ [ k ]) [
-                (a // { value = a.value.${k}; })
-                (c // { value = c.value.${k}; })
-              ]
-            ) (b.intersectAttrs a.value c.value)
-          )
-      )
-        (b.head defs)
-        (b.elemAt defs 1)
+      mergeTwoDefs path (b.head defs) (b.elemAt defs 1)
     else
+      mergeManyDefs path defs;
+
+  mergeTwoDefs =
+    path: a: c:
+    (twice: {
+      value = a.value // c.value // b.mapAttrs (_: x: x.value) twice;
+      errors = b.concatMap (x: x.errors) (b.attrValues twice);
+    })
       (
-        grouped:
-        (resolved: {
-          value = b.mapAttrs (_: x: x.value) resolved;
-          errors = b.concatMap (x: x.errors) (b.attrValues resolved);
-        })
+        b.mapAttrs (
+          k: _:
+          mergeDefs (path ++ [ k ]) [
+            (a // { value = a.value.${k}; })
+            (c // { value = c.value.${k}; })
+          ]
+        ) (b.intersectAttrs a.value c.value)
+      );
+
+  mergeManyDefs =
+    path: defs:
+    (resolved: {
+      value = b.mapAttrs (_: x: x.value) resolved;
+      errors = b.concatMap (x: x.errors) (b.attrValues resolved);
+    })
+      (
+        b.mapAttrs
           (
-            b.mapAttrs (
-              k: vs:
-              if b.length vs == 1 then
-                {
-                  value = (b.head vs).value;
-                  errors = [ ];
-                }
-              else
-                mergeDefs (path ++ [ k ]) vs
-            ) grouped
+            k: vs:
+            if b.length vs == 1 then
+              {
+                value = (b.head vs).value;
+                errors = [ ];
+              }
+            else
+              mergeDefs (path ++ [ k ]) vs
           )
-      )
-        (
-          b.zipAttrsWith (_: vs: vs) (
-            map (def: b.mapAttrs (_: value: def // { inherit value; }) def.value) defs
+          (
+            b.zipAttrsWith (_: vs: vs) (
+              map (def: b.mapAttrs (_: value: def // { inherit value; }) def.value) defs
+            )
           )
-        );
+      );
   trieOfDef = path: def: toTrieNode def.origin def.idx path def.value;
 
   # Section name -> its definitions. Reads only the keys of `yen`, never a value.
@@ -368,6 +369,22 @@ let
     );
 
   # ── Kind flattening and `extends` inheritance ──
+  flatKindEntry =
+    prefix: k: decl:
+    (
+      path:
+      (key: {
+        name = key;
+        value = {
+          inherit path key;
+          raw = attrsOr decl;
+          badDecl = !b.isAttrs decl;
+        };
+      })
+        (if prefix == [ ] then k else h.renderKind path)
+    )
+      (prefix ++ [ k ]);
+
   flattenKindsAt =
     prefix: kindMap:
     (
@@ -377,24 +394,7 @@ let
       else
         b.foldl' (acc: k: acc // flattenKindsAt (prefix ++ [ k ]) kindMap.${k}.kinds) base nested
     )
-      (b.listToAttrs (
-        h.mapAttrsToList (
-          k: decl:
-          (
-            path:
-            (key: {
-              name = key;
-              value = {
-                inherit path key;
-                raw = attrsOr decl;
-                badDecl = !b.isAttrs decl;
-              };
-            })
-              (if prefix == [ ] then k else h.renderKind path)
-          )
-            (prefix ++ [ k ])
-        ) kindMap
-      ))
+      (b.listToAttrs (h.mapAttrsToList (flatKindEntry prefix) kindMap))
       (b.filter (k: b.isAttrs (kindMap.${k}.kinds or null)) (b.attrNames kindMap));
 
   directSupers =

@@ -647,83 +647,64 @@ let
     })
       (map (planVariant cx null) rules);
 
-  # Share equal-signature relations across an entire wave at once via `groupBy` (zero quadratic fold).
+  followerGroup = leader: rulesOf: e: {
+    rel = e.rel;
+    inherit leader;
+    rules = rulesOf.${e.rel};
+    variants = [ ];
+    errors = [ ];
+  };
+
+  followerEntries =
+    leader:
+    map (e: {
+      name = e.rel;
+      value = leader;
+    });
+
+  # Plan one equal-signature bucket: reuse a prior clean leader, or elect the first relation.
+  shareBucket =
+    cx: rulesOf: leaders: sig: es:
+    if leaders ? ${sig} && leaders.${sig}.errors == [ ] then
+      (leader: {
+        leaders = [ ];
+        leaderOf = followerEntries leader es;
+        groups = map (followerGroup leader rulesOf) es;
+      })
+        leaders.${sig}.rel
+    else
+      (first: {
+        leaders = [
+          {
+            name = sig;
+            value = first;
+          }
+        ];
+        leaderOf = if first.errors == [ ] then followerEntries first.rel (b.tail es) else [ ];
+        groups = [
+          first
+        ]
+        ++ map (
+          if first.errors == [ ] then
+            followerGroup first.rel rulesOf
+          else
+            e: planGroup cx e.rel rulesOf.${e.rel}
+        ) (b.tail es);
+      })
+        (planGroup cx (b.head es).rel rulesOf.${(b.head es).rel});
+
+  # Share equal-signature relations across an entire wave at once via `groupBy`.
   shareWave =
     cx: reads: rulesOf: acc: rels:
     (
       part:
-      (
-        bySig:
-        (sigResults: {
-          leaders = acc.leaders // b.listToAttrs (b.concatMap (r: r.leaders) sigResults);
-          leaderOf = acc.leaderOf // b.listToAttrs (b.concatMap (r: r.leaderOf) sigResults);
-          groups =
-            map (e: planGroup cx e.rel rulesOf.${e.rel}) part.wrong ++ b.concatMap (r: r.groups) sigResults;
-        })
-          (
-            b.attrValues (
-              b.mapAttrs (
-                sig: es:
-                if acc.leaders ? ${sig} && acc.leaders.${sig}.errors == [ ] then
-                  (leader: {
-                    leaders = [ ];
-                    leaderOf = map (e: {
-                      name = e.rel;
-                      value = leader;
-                    }) es;
-                    groups = map (e: {
-                      rel = e.rel;
-                      inherit leader;
-                      rules = rulesOf.${e.rel};
-                      variants = [ ];
-                      errors = [ ];
-                    }) es;
-                  })
-                    acc.leaders.${sig}.rel
-                else
-                  (
-                    first:
-                    if first.errors == [ ] then
-                      {
-                        leaders = [
-                          {
-                            name = sig;
-                            value = first;
-                          }
-                        ];
-                        leaderOf = map (e: {
-                          name = e.rel;
-                          value = first.rel;
-                        }) (b.tail es);
-                        groups = [
-                          first
-                        ]
-                        ++ map (e: {
-                          rel = e.rel;
-                          leader = first.rel;
-                          rules = rulesOf.${e.rel};
-                          variants = [ ];
-                          errors = [ ];
-                        }) (b.tail es);
-                      }
-                    else
-                      {
-                        leaders = [
-                          {
-                            name = sig;
-                            value = first;
-                          }
-                        ];
-                        leaderOf = [ ];
-                        groups = [ first ] ++ map (e: planGroup cx e.rel rulesOf.${e.rel}) (b.tail es);
-                      }
-                  )
-                    (planGroup cx (b.head es).rel rulesOf.${(b.head es).rel})
-              ) bySig
-            )
-          )
-      )
-        (b.groupBy (e: e.sig) part.right)
+      (sigResults: {
+        leaders = acc.leaders // b.listToAttrs (b.concatMap (r: r.leaders) sigResults);
+        leaderOf = acc.leaderOf // b.listToAttrs (b.concatMap (r: r.leaderOf) sigResults);
+        groups =
+          map (e: planGroup cx e.rel rulesOf.${e.rel}) part.wrong ++ b.concatMap (r: r.groups) sigResults;
+      })
+        (b.attrValues (b.mapAttrs (shareBucket cx rulesOf acc.leaders) (b.groupBy (e: e.sig) part.right)))
     )
       (
         b.partition (e: e.sig != null) (
@@ -821,28 +802,26 @@ let
     scc = { };
   };
 
+  planProgramWith =
+    ext: counts: rules: rulesOf: reads:
+    (planned: {
+      inherit (planned) strata;
+      specs = specsOf (b.concatMap (s: s.variants) planned.strata);
+      errors = b.concatMap (s: s.errors) planned.strata;
+    })
+      (
+        b.foldl' (planStep (context ext counts counts) reads rulesOf rules) {
+          strata = [ ];
+          leaders = { };
+          leaderOf = { };
+        } (wavesOf reads)
+      );
+
   planProgram =
     ext: counts: rules:
-    (
-      rulesOf:
-      (
-        reads:
-        (planned: {
-          inherit (planned) strata;
-          specs = specsOf (b.concatMap (s: s.variants) planned.strata);
-          errors = b.concatMap (s: s.errors) planned.strata;
-        })
-          (
-            b.foldl' (planStep (context ext counts counts) reads rulesOf rules) {
-              strata = [ ];
-              leaders = { };
-              leaderOf = { };
-            } (wavesOf reads)
-          )
-      )
-        (readsOf ext rulesOf)
-    )
-      (b.groupBy (r: b.head r.head) rules);
+    (rulesOf: planProgramWith ext counts rules rulesOf (readsOf ext rulesOf)) (
+      b.groupBy (r: b.head r.head) rules
+    );
 
   # Rules without their negated relations, as join steps for a closure over `known`.
   # A negated external predicate stays: it decides on bound values, so it never depends on the model.

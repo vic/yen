@@ -205,29 +205,20 @@ let
   kindDefs =
     file:
     (
-      kinds: fileRel: fileLines:
-      b.filter
-        (
-          d:
-          bindsAt "[[:space:]]*" d.name (
-            if d.file == fileRel then fileLines else splitLines (b.readFile (rootDir + "/${d.file}"))
-          ) d.line
-        )
-        (
-          map (
-            k:
-            (pos: {
-              file = relPath pos.file;
-              line = pos.line;
-              name = k;
-            })
-              (b.unsafeGetAttrPos k kinds)
-          ) (b.attrNames kinds)
-        )
+      kinds:
+      b.filter (d: bindsAt "[[:space:]]*" d.name (linesOfFile (rootDir + "/${d.file}")) d.line) (
+        map (
+          k:
+          (pos: {
+            file = relPath pos.file;
+            line = pos.line;
+            name = k;
+          })
+            (b.unsafeGetAttrPos k kinds)
+        ) (b.attrNames kinds)
+      )
     )
-      (fileKinds file)
-      (relPath file)
-      (splitLines (b.readFile file));
+      (fileKinds file);
   # Every sink a std module or kit file declares, read from its attribute position.
   sinkDefs =
     file:

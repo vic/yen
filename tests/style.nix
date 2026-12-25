@@ -56,6 +56,12 @@ let
       )
         (b.filter b.isString (b.split "''" (b.replaceStrings [ "'''" "''\$" ] [ "" "" ] text)));
 
+  stripStringsAndComments =
+    text:
+    b.concatStringsSep " " (
+      b.filter b.isString (b.split "\"([^\"\\\\]|\\\\.)*\"|#[^\n]*" (stripIndented text))
+    );
+
   badAllowedImport = [
     "with"
     "rec"
@@ -71,37 +77,38 @@ let
       value = true;
     }) 64
   );
+
+  leftBoundaryOk =
+    i: prev:
+    if prev == "" then i == 0 else !(identChars ? ${b.substring (b.stringLength prev - 1) 1 prev});
+
+  rightBoundaryOk =
+    i: n: next:
+    if next == "" then 2 * i + 2 == n - 1 else !(identChars ? ${b.substring 0 1 next});
+
+  matchWords =
+    parts:
+    (
+      n:
+      b.concatMap (
+        i:
+        if
+          leftBoundaryOk i (b.elemAt parts (2 * i)) && rightBoundaryOk i n (b.elemAt parts (2 * i + 2))
+        then
+          b.elemAt parts (2 * i + 1)
+        else
+          [ ]
+      ) (b.genList (i: i) ((n - 1) / 2))
+    )
+      (b.length parts);
+
   tokensOf =
     text:
-    (
-      parts:
-      (
-        n:
-        b.foldl' (
-          acc: i:
-          (
-            prev: next:
-            if
-              (if prev == "" then i == 0 else !(identChars ? ${b.substring (b.stringLength prev - 1) 1 prev}))
-              && (if next == "" then 2 * i + 2 == n - 1 else !(identChars ? ${b.substring 0 1 next}))
-            then
-              (tok: acc // { ${tok} = (acc.${tok} or 0) + 1; }) (b.head (b.elemAt parts (2 * i + 1)))
-            else
-              acc
-          )
-            (b.elemAt parts (2 * i))
-            (b.elemAt parts (2 * i + 2))
-        ) { } (b.genList (i: i) ((n - 1) / 2))
+    b.mapAttrs (_: b.length) (
+      b.groupBy (tok: tok) (
+        matchWords (b.split "(let|with|rec|throw|abort|assert|import)" (stripStringsAndComments text))
       )
-        (b.length parts)
-    )
-      (
-        b.split "(let|with|rec|throw|abort|assert|import)" (
-          b.concatStringsSep " " (
-            b.filter b.isString (b.split "\"([^\"\\\\]|\\\\.)*\"|#[^\n]*" (stripIndented text))
-          )
-        )
-      );
+    );
 
   checkOneFile =
     allowImport: f:

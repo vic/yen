@@ -156,36 +156,30 @@ let
       value = mkFileInfo (if toString p == apiFile then lines else splitLines (b.readFile p));
     }) (nixFiles (rootDir + "/lib"))
   );
+  locOf = file: line: {
+    file = relPath file;
+    inherit line;
+  };
+  resolveOwner =
+    name: file: line: info: owner:
+    if owner == null then
+      locOf file line
+    else if b.elemAt owner 1 != null && info.aliases ? ${b.elemAt owner 1} then
+      (pos: resolve name pos.file pos.line) (
+        b.unsafeGetAttrPos name (
+          b.foldl' (acc: k: acc.${k}) yenPkg.loader.self info.aliases.${b.elemAt owner 1}
+        )
+      )
+    else
+      locOf file (info.bindings.${name} or line);
   resolve =
     name: file: line:
     (
       info:
       if isBinding name (b.elemAt info.lines (line - 1)) then
-        {
-          file = relPath file;
-          inherit line;
-        }
+        locOf file line
       else
-        (
-          owner:
-          if owner == null then
-            {
-              file = relPath file;
-              inherit line;
-            }
-          else if b.elemAt owner 1 != null && info.aliases ? ${b.elemAt owner 1} then
-            (pos: resolve name pos.file pos.line) (
-              b.unsafeGetAttrPos name (
-                b.foldl' (acc: k: acc.${k}) yenPkg.loader.self info.aliases.${b.elemAt owner 1}
-              )
-            )
-          else
-            {
-              file = relPath file;
-              line = info.bindings.${name} or line;
-            }
-        )
-          (ownerOf info.owners line)
+        resolveOwner name file line info (ownerOf info.owners line)
     )
       (libFileInfo.${file} or (mkFileInfo (splitLines (b.readFile file))));
   # the symbol documented at api.nix line index i starts at the code line below it

@@ -8,11 +8,15 @@ let
   dr = self._core.datalog_ref;
 
   # ── Dead-sink diagnostics (`warnings`): sinks with >= 1 emitter and 0 readers/forwards/`out` consumers ──
-  readSinksOf =
-    decl:
-    h.uniq (
+  fnSinks =
+    sinkSet: fn:
+    if b.isFunction fn then b.attrNames (b.intersectAttrs sinkSet (b.functionArgs fn)) else [ ];
+
+  readSinksWith =
+    decl: sinkSet:
+    b.concatLists [
       [ "out" ]
-      ++ b.concatLists (
+      (b.concatLists (
         h.mapAttrsToList (
           _: kd:
           b.concatLists (
@@ -21,52 +25,26 @@ let
             ) kd.sinks
           )
         ) decl.kinds
-      )
-      ++
-        (
-          sinkSet:
+      ))
+      (b.concatLists (
+        h.mapAttrsToList (
+          _: asp:
+          b.concatMap (e: fnSinks sinkSet e.value) asp.sinks
+          ++ b.concatMap (cy: fnSinks sinkSet cy.fn) asp.cycles
+        ) decl.aspects
+      ))
+      (b.concatLists (
+        h.mapAttrsToList (
+          _: kit:
           b.concatLists (
-            h.mapAttrsToList (
-              _: asp:
-              b.concatMap (
-                e:
-                if b.isFunction e.value then
-                  b.attrNames (b.intersectAttrs sinkSet (b.functionArgs e.value))
-                else
-                  [ ]
-              ) asp.sinks
-              ++ b.concatMap (
-                cy:
-                if b.isFunction cy.fn then b.attrNames (b.intersectAttrs sinkSet (b.functionArgs cy.fn)) else [ ]
-              ) asp.cycles
-            ) decl.aspects
+            h.mapAttrsToList (_: rd: b.concatMap (k: fnSinks sinkSet rd.${k}) (h.names rd)) (kit.roles or { })
           )
-          ++ b.concatLists (
-            h.mapAttrsToList (
-              _: kit:
-              b.concatLists (
-                h.mapAttrsToList (
-                  _: rd:
-                  b.concatMap (
-                    k:
-                    if b.isFunction rd.${k} then
-                      b.attrNames (b.intersectAttrs sinkSet (b.functionArgs rd.${k}))
-                    else
-                      [ ]
-                  ) (h.names rd)
-                ) (kit.roles or { })
-              )
-            ) decl.kits
-          )
-          ++ (
-            if decl.flake != null && b.isFunction decl.flake then
-              b.attrNames (b.intersectAttrs sinkSet (b.functionArgs decl.flake))
-            else
-              [ ]
-          )
-        )
-          (h.keySet decl.allSinkNames)
-    );
+        ) decl.kits
+      ))
+      (fnSinks sinkSet decl.flake)
+    ];
+
+  readSinksOf = decl: h.uniq (readSinksWith decl (h.keySet decl.allSinkNames));
 
   deadSinkWarnings =
     decl: routed:
@@ -278,6 +256,20 @@ let
     )
       (b.elemAt a 1);
 
+  mkSeal = loaded: ok: violations: incomplete: opaque: certified: {
+    binding = {
+      engine = self._meta.engineHash;
+      modules = loaded.modulesHash;
+    };
+    inherit
+      ok
+      violations
+      incomplete
+      opaque
+      certified
+      ;
+  };
+
   runInvariants =
     loaded: decl: known: act: opaqueFields: allErrors:
     if decl.invariants == { } then
@@ -290,17 +282,7 @@ let
         certified = true;
         certificate = null;
         lean = d.leanVerdict { } [ ] known.facts;
-        seal = {
-          binding = {
-            engine = self._meta.engineHash;
-            modules = loaded.modulesHash;
-          };
-          ok = allErrors == [ ] && act.undefined == [ ];
-          violations = [ ];
-          incomplete = [ ];
-          opaque = [ ];
-          certified = true;
-        };
+        seal = mkSeal loaded (allErrors == [ ] && act.undefined == [ ]) [ ] [ ] [ ] true;
         invErrors = [ ];
       }
     else
@@ -325,19 +307,9 @@ let
                     ;
                   inherit (solved) certificate;
                   lean = d.leanVerdict { } compiled.rules known.facts;
-                  seal = {
-                    binding = {
-                      engine = self._meta.engineHash;
-                      modules = loaded.modulesHash;
-                    };
-                    ok = ok && allErrors == [ ] && act.undefined == [ ];
-                    inherit
-                      violations
-                      incomplete
-                      opaque
-                      certified
-                      ;
-                  };
+                  seal = mkSeal loaded (
+                    ok && allErrors == [ ] && act.undefined == [ ]
+                  ) violations incomplete opaque certified;
                   invErrors = shapeErrors ++ solved.errors;
                 }
               )
